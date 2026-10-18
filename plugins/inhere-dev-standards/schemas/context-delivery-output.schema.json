@@ -1,0 +1,189 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "inhere-dev-standards://context-delivery-output/v5",
+  "type": "object",
+  "required": [
+    "command",
+    "delivery_contract",
+    "status",
+    "payload_sha256",
+    "payload_bytes",
+    "resource_count",
+    "session_fingerprint",
+    "resolution_scope_digest",
+    "resource_reuse_domain_digest",
+    "resident_state",
+    "binding_status"
+  ],
+  "properties": {
+    "command": {
+      "const": "load"
+    },
+    "delivery_contract": {
+      "const": "inhere-dev-standards://context-delivery-output/v5"
+    },
+    "status": {
+      "enum": [
+        "BASELINE",
+        "FULL",
+        "REUSED",
+        "DELTA"
+      ]
+    },
+    "payload_path": {
+      "type": "string",
+      "pattern": "^tmp/idev-std/d/[A-Za-z0-9_-]{22}/(payload|delta-[A-Za-z0-9_-]{22})\\.md$"
+    },
+    "payload_sha256": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "payload_bytes": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 268435456
+    },
+    "resource_count": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 256
+    },
+    "session_fingerprint": {
+      "type": "string",
+      "pattern": "^s2:[A-Za-z0-9_-]{22}$"
+    },
+    "resolution_scope_digest": {
+      "type": "string",
+      "pattern": "^s2:[A-Za-z0-9_-]{22}$"
+    },
+    "resource_reuse_domain_digest": {
+      "type": "string",
+      "pattern": "^s2:[A-Za-z0-9_-]{22}$"
+    },
+    "resident_state": {
+      "enum": [
+        "NONE",
+        "UNAVAILABLE",
+        "STALE",
+        "ACCEPTED"
+      ]
+    },
+    "binding_status": {
+      "type": "string",
+      "enum": [
+        "BOUND",
+        "UNBOUND"
+      ]
+    },
+    "payload": {
+      "type": "string"
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "delivery_id": {
+      "type": "string",
+      "pattern": "^s2:[A-Za-z0-9_-]{22}$"
+    }
+  },
+  "oneOf": [
+    {
+      "type": "object",
+      "required": [
+        "status",
+        "resident_state",
+        "delivery_id",
+        "payload_path"
+      ],
+      "properties": {
+        "status": {
+          "const": "FULL"
+        },
+        "resident_state": {
+          "enum": [
+            "NONE",
+            "UNAVAILABLE",
+            "STALE"
+          ]
+        },
+        "payload_path": {
+          "type": "string",
+          "pattern": "^tmp/idev-std/d/[A-Za-z0-9_-]{22}/payload\\.md$"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "status",
+        "resident_state",
+        "delivery_id",
+        "payload_path"
+      ],
+      "properties": {
+        "status": {
+          "const": "REUSED"
+        },
+        "resident_state": {
+          "const": "ACCEPTED"
+        },
+        "payload_path": {
+          "type": "string",
+          "pattern": "^tmp/idev-std/d/[A-Za-z0-9_-]{22}/payload\\.md$"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "status",
+        "resident_state",
+        "delivery_id",
+        "payload_path"
+      ],
+      "properties": {
+        "status": {
+          "const": "DELTA"
+        },
+        "resident_state": {
+          "const": "STALE"
+        },
+        "payload_path": {
+          "type": "string",
+          "pattern": "^tmp/idev-std/d/[A-Za-z0-9_-]{22}/delta-[A-Za-z0-9_-]{22}\\.md$"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "status",
+        "resident_state",
+        "binding_status",
+        "payload",
+        "warnings"
+      ],
+      "properties": {
+        "status": {
+          "const": "BASELINE"
+        },
+        "resident_state": {
+          "const": "NONE"
+        },
+        "binding_status": {
+          "const": "UNBOUND"
+        },
+        "payload": {
+          "type": "string",
+          "minLength": 1
+        },
+        "delivery_id": false,
+        "payload_path": false
+      }
+    }
+  ],
+  "additionalProperties": false
+}

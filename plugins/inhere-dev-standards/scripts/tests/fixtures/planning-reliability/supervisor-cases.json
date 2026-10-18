@@ -1,0 +1,117 @@
+{
+  "schema_version": "1.0.0",
+  "active_schema_version": "2.0.0",
+  "cases": [
+    {"case_id": "supervisor-existing-owner-auto-fix", "artifact_type": "supervisor_event", "input": {"event": "TEST_FAILURE", "paths": ["owned.py"], "approved_paths": ["owned.py"]}, "expected": {"status": "AUTO_FIX", "reason": "CORRECTIVE_WITHIN_OWNER"}, "allowed_mutation": ["owned.py"], "forbidden_result": ["HUMAN_GATE"]},
+    {"case_id": "supervisor-new-owner-human-gate", "artifact_type": "supervisor_event", "input": {"event": "OWNER_REQUIRED", "paths": ["new.py"], "approved_paths": ["owned.py"]}, "expected": {"status": "HUMAN_GATE", "reason": "OWNER_EXPANSION_REQUIRED"}, "allowed_mutation": [], "forbidden_result": ["AUTO_FIX"]},
+    {"case_id": "supervisor-unknown-outcome-reconcile", "artifact_type": "supervisor_event", "input": {"event": "ITEM_ATTEMPT_UNKNOWN", "attempt_id": "attempt-1"}, "expected": {"status": "RECONCILE", "reason": "OUTCOME_UNKNOWN"}, "allowed_mutation": ["run_ledger"], "forbidden_result": ["REDISPATCH"]},
+    {"case_id": "supervisor-completion-no-commit-authority", "artifact_type": "completion_request", "input": {"commit_authorized": false, "owned_commits": []}, "expected": {"status": "COMPLETE", "reason": "COMMIT_METRICS_NOT_AUTHORIZED"}, "allowed_mutation": ["completion_report"], "forbidden_result": ["COMMIT_COUNT_ESTIMATED"]},
+    {"case_id": "supervisor-terminal-overlap", "artifact_type": "supervisor_event", "input": {"terminal_states": ["COMPLETE", "HUMAN_GATE"]}, "expected": {"status": "FAILED_TERMINAL", "reason": "TERMINAL_STATE_OVERLAP"}, "allowed_mutation": [], "forbidden_result": ["COMPLETE"]},
+    {"case_id": "supervisor-retry-budget-exhausted", "artifact_type": "supervisor_event", "input": {"attempts": 3, "max_attempts": 3, "safe_transition_available": false}, "expected": {"status": "FAILED_TERMINAL", "reason": "RECOVERY_BUDGET_EXHAUSTED"}, "allowed_mutation": ["blocker_report"], "forbidden_result": ["RETRY"]},
+    {"case_id": "supervisor-secret-like-event", "artifact_type": "supervisor_event", "input": {"event": "WAIT", "access_token": "secret-value"}, "expected": {"status": "REJECTED", "reason": "SECRET_LIKE_VALUE"}, "allowed_mutation": [], "forbidden_result": ["LEDGER_WRITTEN"]}
+  ],
+  "host_guardrail_contract": {
+    "required_fields": ["applicable", "product_status", "consumer_status", "first_failure_layer", "first_failure_code", "retry_class", "same_class_attempt_count", "offline_corrective_status", "targeted_successor_count", "next_action"],
+    "failure_layers": ["product", "consumer", "aggregation", "lifecycle-persistence"],
+    "max_targeted_successors": 1,
+    "retry_class_dimensions": ["first_failure_layer", "first_failure_code", "producer_identity", "consumer_identity"],
+    "retry_class_forbidden_dimensions": ["attempt_id"],
+    "unproven_reuse_errors": ["CAPABILITY_REUSE_UNPROVEN", "CORE_BLOCKING"]
+  },
+  "retrospective_cases": [
+    {"case_id": "first-unique-complete", "trigger_source": "FIRST_COMPLETE_TRANSITION", "prior_complete_state": "ABSENT", "unique_complete_write_succeeded": true, "expected_prompt_count": 1},
+    {"case_id": "prior-complete", "trigger_source": "FIRST_COMPLETE_TRANSITION", "prior_complete_state": "EXISTS", "unique_complete_write_succeeded": true, "expected_prompt_count": 0},
+    {"case_id": "prior-ambiguous", "trigger_source": "FIRST_COMPLETE_TRANSITION", "prior_complete_state": "UNKNOWN", "unique_complete_write_succeeded": true, "expected_prompt_count": 0},
+    {"case_id": "unique-write-failure", "trigger_source": "FIRST_COMPLETE_TRANSITION", "prior_complete_state": "ABSENT", "unique_complete_write_succeeded": false, "expected_prompt_count": 0},
+    {"case_id": "render", "trigger_source": "RENDER", "prior_complete_state": "ABSENT", "unique_complete_write_succeeded": true, "expected_prompt_count": 0},
+    {"case_id": "recovery", "trigger_source": "RECOVERY", "prior_complete_state": "ABSENT", "unique_complete_write_succeeded": true, "expected_prompt_count": 0},
+    {"case_id": "second-run", "trigger_source": "SECOND_RUN", "prior_complete_state": "ABSENT", "unique_complete_write_succeeded": true, "expected_prompt_count": 0},
+    {"case_id": "competitor", "trigger_source": "COMPETITOR", "prior_complete_state": "ABSENT", "unique_complete_write_succeeded": true, "expected_prompt_count": 0}
+  ],
+  "v2_artifact_cases": [
+    {
+      "case_id": "v2-validation-cache-valid",
+      "artifact": {
+        "schema_version": "2.0.0",
+        "plan_candidate": {"git_root": "@REPO_ROOT@", "commit": "@PLAN_COMMIT@", "subject_path": "@PLAN_PATH@", "document_revision": "Draft 0.3"},
+        "run_id": "run-1",
+        "record_type": "validation_receipt",
+        "record_id": "validation-1",
+        "revision": 1,
+        "tier": "stage",
+        "input_hashes": {"code": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc", "fixture": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"},
+        "environment": {"os": "windows"},
+        "tool": {"python": "3.13.5"},
+        "provider_freshness": "local-deterministic",
+        "trust_domain": "local",
+        "cache_key": "sha256:60407d4959b3a41e713cffd7775e3df57e1e94a089f52a70c843a76176b52ced",
+        "reuse_policy": "EXACT_MATCH",
+        "result": "PASS",
+        "created_at": "2030-08-05T00:00:00Z",
+        "expires_at": "2030-08-05T02:00:00Z"
+      },
+      "expected_errors": []
+    },
+    {
+      "case_id": "v2-validation-cache-input-drift",
+      "base_case": "v2-validation-cache-valid",
+      "mutation": {"input_hash_key": "code", "value": "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"},
+      "expected_errors": ["VALIDATION_CACHE_INPUT_DRIFT"]
+    },
+    {
+      "case_id": "v2-completion-report-valid",
+      "artifact": {
+        "schema_version": "2.0.0",
+        "plan_candidate": {"git_root": "@REPO_ROOT@", "commit": "@PLAN_COMMIT@", "subject_path": "@PLAN_PATH@", "document_revision": "Draft 0.3"},
+        "run_id": "run-1",
+        "record_type": "completion_report",
+        "record_id": "completion-1",
+        "revision": 1,
+        "source_status": "COMPLETE",
+        "summary": "T2 contracts validated",
+        "decisions": [],
+        "deviations": [],
+        "commits": {"status": "NOT_EXECUTED"},
+        "validation": {"focused": "PASS"},
+        "pickup": {"status": "NOT_AUTHORIZED"},
+        "lifecycle": {"push": "NOT_AUTHORIZED", "release": "NOT_AUTHORIZED"},
+        "remaining_gates": ["T3-V2-PRODUCERS"]
+      },
+      "expected_errors": []
+    }
+  ],
+  "v2_set_cases": [
+    {
+      "case_id": "v2-run-event-chain-valid",
+      "artifacts": [
+        {"schema_version": "2.0.0", "plan_candidate": {"git_root": "@REPO_ROOT@", "commit": "@PLAN_COMMIT@", "subject_path": "@PLAN_PATH@", "document_revision": "Draft 0.3"}, "run_id": "run-1", "record_type": "run_event", "stage_id": "T2", "package_id": "T2-V2-CONTRACTS", "attempt_id": "attempt-1", "side_effect_class": "LOCAL_SOURCE", "owner_paths": ["plugins/inhere-dev-standards/scripts/tests/example.py"], "input_sha256": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "output_sha256": null, "payload_sha256": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "provider_receipt_sha256": null, "record_id": "event-1", "revision": 1, "event_type": "ATTEMPT_PREPARED", "idempotency_key": "idem-1", "previous_event_sha256": null, "created_at": "2030-08-05T00:00:00Z", "event_sha256": "sha256:c5bd4ccf3a868aedb3cde60f09545b801d2f8f19205f46a8f91971e4781ea166"},
+        {"schema_version": "2.0.0", "plan_candidate": {"git_root": "@REPO_ROOT@", "commit": "@PLAN_COMMIT@", "subject_path": "@PLAN_PATH@", "document_revision": "Draft 0.3"}, "run_id": "run-1", "record_type": "run_event", "stage_id": "T2", "package_id": "T2-V2-CONTRACTS", "attempt_id": "attempt-1", "side_effect_class": "LOCAL_SOURCE", "owner_paths": ["plugins/inhere-dev-standards/scripts/tests/example.py"], "input_sha256": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "output_sha256": null, "payload_sha256": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "provider_receipt_sha256": null, "record_id": "event-2", "revision": 2, "event_type": "DISPATCHED", "idempotency_key": "idem-2", "previous_event_sha256": "sha256:c5bd4ccf3a868aedb3cde60f09545b801d2f8f19205f46a8f91971e4781ea166", "created_at": "2030-08-05T00:01:00Z", "event_sha256": "sha256:b0f2a9445208b3f76a80efcc15af4a8583cef8ffa4f6b547ffaf6a3152b8d2c3"}
+      ],
+      "expected_errors": []
+    },
+    {
+      "case_id": "v2-run-event-tampered",
+      "base_case": "v2-run-event-chain-valid",
+      "mutation": {"artifact_index": 1, "field": "payload_sha256", "value": "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"},
+      "expected_errors": ["RUN_EVENT_TAMPERED"]
+    },
+    {
+      "case_id": "v2-run-event-replay",
+      "base_case": "v2-run-event-chain-valid",
+      "mutation": {"artifact_index": 1, "field": "idempotency_key", "value": "idem-1"},
+      "expected_errors": ["RUN_EVENT_REPLAY", "RUN_EVENT_TAMPERED"]
+    },
+    {
+      "case_id": "v2-cross-run-record",
+      "base_case": "v2-run-event-chain-valid",
+      "mutation": {"artifact_index": 1, "field": "run_id", "value": "run-2"},
+      "expected_errors": ["CROSS_RUN_RECORD", "RUN_EVENT_TAMPERED"]
+    },
+    {
+      "case_id": "v2-plan-candidate-drift",
+      "base_case": "v2-run-event-chain-valid",
+      "mutation": {"artifact_index": 1, "candidate_field": "document_revision", "value": "Draft 0.2"},
+      "expected_errors": ["PLAN_CANDIDATE_DRIFT", "PLAN_GIT_DOCUMENT_REVISION_MISMATCH", "RUN_EVENT_TAMPERED"]
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "$schema": "inhere-dev-standards://rule-pack/v1",
+  "name": "demo",
+  "version": "1.0.0",
+  "modules": {
+    "demo-service": {
+      "path": "references/rules-demo-service.md",
+      "rule_namespace": "SR",
+      "load_for": ["design", "plan", "implement", "review"]
+    }
+  },
+  "profiles": {
+    "demo-backend": "references/profile-demo-backend.json"
+  }
+}

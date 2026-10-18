@@ -1,0 +1,17 @@
+{
+  "$schema": "../schemas/profile.schema.json",
+  "id": "ai-workspace",
+  "description": "Common documentation, development, and AI collaboration standards",
+  "extends": [],
+  "modules": [
+    "documentation",
+    "development",
+    "ai-collaboration",
+    "ai-interaction",
+    "ai-collaboration-detail",
+    "ai-interaction-detail",
+    "development-commit",
+    "development-build",
+    "security"
+  ]
+}

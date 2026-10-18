@@ -1,0 +1,25 @@
+{
+  "name": "inhere-dev-standards",
+  "version": "0.27.0",
+  "description": "Central standards and workflow skills for Inhere development workspaces",
+  "author": {
+    "name": "Inhere"
+  },
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Inhere Dev Standards",
+    "shortDescription": "Central standards and workspace workflow skills",
+    "longDescription": "Load centralized development standards and use scenario-specific workflows for documents, supervised execution, and handoffs.",
+    "developerName": "Inhere",
+    "category": "Productivity",
+    "capabilities": [
+      "Interactive",
+      "Write"
+    ],
+    "defaultPrompt": [
+      "Load the standards for this workspace.",
+      "Create a design document with the standard workflow.",
+      "Create a concise handoff for the current work."
+    ]
+  }
+}

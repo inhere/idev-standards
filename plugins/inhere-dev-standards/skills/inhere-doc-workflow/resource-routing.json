@@ -1,0 +1,63 @@
+{
+  "schema_version": "2.0.0",
+  "common_references": [
+    "references/document-routing.md",
+    "references/gates.md"
+  ],
+  "planning_modes": {
+    "rigorous": "references/planning-core-rigorous.md",
+    "exploratory": "references/planning-exploratory.md"
+  },
+  "capabilities": {
+    "review-candidate-loop": "references/review-candidate-loop.md",
+    "plan-closure": "references/plan-closure.md",
+    "implementation-discovery": "references/implementation-discovery.md",
+    "version-surface": "references/version-surface.md"
+  },
+  "document_kinds": {
+    "design": {
+      "contract": "references/design-contract.md",
+      "planning_reference": "references/planning-core-rigorous.md",
+      "planning": true,
+      "capabilities": []
+    },
+    "plan": {
+      "contract": "references/plan-contract.md",
+      "planning_reference": "references/planning-core-rigorous.md",
+      "planning": true,
+      "capabilities": ["plan-closure"]
+    },
+    "review": {
+      "contract": "references/review-contract.md",
+      "planning_reference": "references/planning-core-rigorous.md",
+      "planning": true,
+      "capabilities": ["review-candidate-loop"]
+    },
+    "runbook": {
+      "contract": "references/runbook-contract.md",
+      "planning_reference": null,
+      "planning": false,
+      "capabilities": []
+    }
+  },
+  "explicit_aliases": {
+    "runbook": {
+      "document_kind": "runbook",
+      "capabilities": []
+    },
+    "supmode": {
+      "document_kind": null,
+      "capabilities": ["implementation-discovery"]
+    },
+    "version-surface": {
+      "document_kind": null,
+      "capabilities": ["version-surface"]
+    }
+  },
+  "compound_document_kinds": {
+    "plan+review": {
+      "document_kind": "review",
+      "capabilities": ["review-candidate-loop", "plan-closure"]
+    }
+  }
+}

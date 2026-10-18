@@ -1,0 +1,10 @@
+{
+  "$schema": "inhere-dev-standards://workspace-manifest/v1",
+  "profiles": [
+    "ai-workspace"
+  ],
+  "local_context": [
+    "workspace.md"
+  ],
+  "exceptions": []
+}

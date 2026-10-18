@@ -1,0 +1,4 @@
+interface:
+  display_name: "Inhere Standards Loader"
+  short_description: "Probe bindings and load standards from a runtime release"
+  default_prompt: "Use $inhere-load-standards to probe/load a bound workspace, or run read-only layered runtime pickup diagnosis when requested."

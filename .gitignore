@@ -1,0 +1,30 @@
+# Local working artifacts
+tmp/
+local/
+
+# Generated compatibility renders are not a source of truth.
+std-rules.generated.md
+*.generated.md
+
+# Python/tool caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+
+# Editor and operating-system metadata
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Beads / Dolt files (added by bd init)
+.dolt/
+*.db
+.beads-credential-key
+.beads/proxieddb/
+.beads.gate.lock
+
+# idevstd embedded runtime bundle (written by scripts/build-idevstd.sh/.ps1 --bundle-tag)
+internal/embedded/runtime.bundle
+internal/embedded/bundle.json

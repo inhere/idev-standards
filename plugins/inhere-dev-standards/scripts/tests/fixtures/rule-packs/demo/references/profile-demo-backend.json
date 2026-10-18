@@ -1,0 +1,7 @@
+{
+  "$schema": "../schemas/profile.schema.json",
+  "id": "demo-backend",
+  "description": "Demo pack profile for tests.",
+  "extends": ["go-tools"],
+  "modules": ["demo-service"]
+}

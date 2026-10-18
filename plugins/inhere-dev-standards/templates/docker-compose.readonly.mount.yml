@@ -1,0 +1,20 @@
+# Merge fragment for a caller-owned `agent` service. The caller remains
+# responsible for its image, command, credentials, workspace path, and release
+# promotion. IDEV_STD_RELEASES_ROOT must contain pure-SemVer child repositories;
+# each selected child is clean, detached, and includes a self-contained .git
+# object database; never point the collection at a source checkout.
+# The fixed PATH entry `idevstd` (built from cmd/idevstd) belongs in the
+# image at /opt/idev-std-bootstrap/idevstd next to the Bootstrap Adapter; it
+# is release-independent and is never part of the mounted collection.
+services:
+  agent:
+    environment:
+      IDEV_STD_RELEASES_ROOT: /opt/idev-std-releases
+    volumes:
+      - type: bind
+        source: ${IDEV_STD_RELEASES_ROOT:?set the absolute host runtime release collection root}
+        target: /opt/idev-std-releases
+        read_only: true
+      - type: bind
+        source: ${IDEV_WORKSPACE_ROOT:?set the absolute host workspace root}
+        target: /workspace

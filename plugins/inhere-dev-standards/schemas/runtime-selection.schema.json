@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "inhere-dev-standards://runtime-selection/v1",
+  "oneOf": [
+    {
+      "type": "object",
+      "required": [
+        "selection_contract", "bootstrap_adapter_version", "status", "binding_status",
+        "workspace_root", "manifest_path", "selection_source", "standards_release",
+        "standards_revision_pin", "runtime_repository_root", "plugin_root", "resolver_path",
+        "loader_skill_path", "trusted_launcher_path", "entry_mode", "command_mode",
+        "dispatch_required"
+      ],
+      "properties": {
+        "selection_contract": {"const": "inhere-dev-standards://runtime-selection/v1"},
+        "bootstrap_adapter_version": {"const": "1.0.0"},
+        "status": {"const": "SELECTED"},
+        "binding_status": {"enum": ["BOUND", "UNBOUND"]},
+        "workspace_root": {"type": "string", "minLength": 1},
+        "manifest_path": {"type": ["string", "null"]},
+        "selection_source": {
+          "enum": ["workspace-release-pin", "explicit-release", "explicit-plugin-root", "exact-environment", "installed-plugin"]
+        },
+        "standards_release": {"type": "string", "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"},
+        "standards_revision_pin": {"type": ["string", "null"], "pattern": "^[0-9a-f]{40}$"},
+        "runtime_repository_root": {"type": "string", "minLength": 1},
+        "plugin_root": {"type": "string", "minLength": 1},
+        "resolver_path": {"type": "string", "minLength": 1},
+        "loader_skill_path": {"type": "string", "minLength": 1},
+        "trusted_launcher_path": {"type": "string", "minLength": 1},
+        "entry_mode": {"enum": ["universal", "trusted"]},
+        "command_mode": {"type": "string", "minLength": 1},
+        "dispatch_required": {"type": "boolean"}
+      },
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "required": ["selection_contract", "bootstrap_adapter_version", "status", "error", "resolved_paths"],
+      "properties": {
+        "selection_contract": {"const": "inhere-dev-standards://runtime-selection/v1"},
+        "bootstrap_adapter_version": {"const": "1.0.0"},
+        "status": {"const": "ERROR"},
+        "error": {
+          "type": "object",
+          "required": ["code", "message"],
+          "properties": {
+            "code": {"type": "string", "minLength": 1},
+            "message": {"type": "string", "minLength": 1}
+          },
+          "additionalProperties": false
+        },
+        "resolved_paths": {"type": "object", "additionalProperties": {"type": "string"}}
+      },
+      "additionalProperties": false
+    }
+  ]
+}

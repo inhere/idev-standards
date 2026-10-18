@@ -1,0 +1,8 @@
+{
+  "skill": "inhere-create-handoff",
+  "templates": {
+    "gofer-memory": {"path": "assets/templates/gofer-memory.md", "version": "1.0.0"},
+    "beads-memory": {"path": "assets/templates/beads-memory.md", "version": "1.0.0"},
+    "handoff-file": {"path": "assets/templates/handoff-file.md", "version": "1.0.0"}
+  }
+}

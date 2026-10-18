@@ -1,0 +1,186 @@
+{
+  "schema_version": "1.0.0",
+  "active_schema_version": "2.0.0",
+  "cases": [
+    {"case_id": "document-mode-default-rigorous", "artifact_type": "document_work_request", "input": {"requested_mode": null, "user_evidence": null}, "expected": {"status": "DETERMINATE", "reason": "RIGOROUS_DEFAULT"}, "allowed_mutation": [], "forbidden_result": ["EXPLORATORY"]},
+    {"case_id": "document-mode-exploratory-requires-user", "artifact_type": "document_work_request", "input": {"requested_mode": "EXPLORATORY", "user_evidence": null}, "expected": {"status": "REJECTED", "reason": "EXPLORATORY_REQUIRES_USER_EVIDENCE"}, "allowed_mutation": [], "forbidden_result": ["EXPLORATORY_ACCEPTED"]},
+    {"case_id": "document-track-indeterminate-is-full", "artifact_type": "delivery_track_request", "input": {"logic_files": null, "logic_lines": null, "risk": "UNKNOWN"}, "expected": {"status": "FULL", "reason": "DELIVERY_TRACK_INDETERMINATE"}, "allowed_mutation": [], "forbidden_result": ["QUICK", "LITE"]},
+    {"case_id": "document-change-surface-empty", "artifact_type": "change_surface_request", "input": {"owned_paths": []}, "expected": {"status": "REJECTED", "reason": "CHANGE_SURFACE_EMPTY"}, "allowed_mutation": [], "forbidden_result": ["PASS"]},
+    {"case_id": "document-path-traversal", "artifact_type": "change_surface_request", "input": {"owned_paths": ["../outside.py"]}, "expected": {"status": "REJECTED", "reason": "PATH_TRAVERSAL"}, "allowed_mutation": [], "forbidden_result": ["PASS"]},
+    {"case_id": "document-secret-like-value", "artifact_type": "subject_manifest_request", "input": {"metadata": {"api_token": "secret-value"}}, "expected": {"status": "REJECTED", "reason": "SECRET_LIKE_VALUE"}, "allowed_mutation": [], "forbidden_result": ["ARTIFACT_WRITTEN"]},
+    {"case_id": "document-duplicate-key", "artifact_type": "strict_json_request", "input": {"raw_json": "{\"owner\":\"A\",\"owner\":\"B\"}"}, "expected": {"status": "REJECTED", "reason": "DUPLICATE_JSON_KEY"}, "allowed_mutation": [], "forbidden_result": ["PARSED"]},
+    {"case_id": "document-hash-drift", "artifact_type": "subject_manifest_request", "input": {"declared_sha256": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "actual_sha256": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}, "expected": {"status": "REJECTED", "reason": "ARTIFACT_HASH_DRIFT"}, "allowed_mutation": [], "forbidden_result": ["PASS"]},
+    {"case_id": "document-unknown-major", "artifact_type": "subject_manifest", "input": {"schema_version": "2.0.0"}, "expected": {"status": "REJECTED", "reason": "ARTIFACT_SCHEMA_MAJOR_UNSUPPORTED"}, "allowed_mutation": [], "forbidden_result": ["PASS"]},
+    {"case_id": "document-unknown-minor", "artifact_type": "subject_manifest", "input": {"schema_version": "1.99.0"}, "expected": {"status": "REJECTED", "reason": "ARTIFACT_SCHEMA_MINOR_UNSUPPORTED"}, "allowed_mutation": [], "forbidden_result": ["PASS"]},
+    {"case_id": "version-surface-unknown", "artifact_type": "version_surface_registry", "input": {"surface_id": "version-surface-unknown"}, "expected": {"status": "REJECTED", "reason": "VERSION_SURFACE_UNKNOWN"}, "allowed_mutation": [], "forbidden_result": ["PASS", "VERSION_MUTATION"]},
+    {"case_id": "version-surface-duplicate", "artifact_type": "version_surface_registry", "input": {"surface_ids": ["version-surface-plugin-manifest", "version-surface-plugin-manifest"]}, "expected": {"status": "REJECTED", "reason": "VERSION_SURFACE_DUPLICATE"}, "allowed_mutation": [], "forbidden_result": ["PASS", "VERSION_MUTATION"]},
+    {"case_id": "version-surface-unowned", "artifact_type": "version_surface_registry", "input": {"owner": null}, "expected": {"status": "REJECTED", "reason": "VERSION_SURFACE_UNOWNED"}, "allowed_mutation": [], "forbidden_result": ["PASS", "VERSION_MUTATION"]},
+    {"case_id": "version-surface-history-tag-mismatch", "artifact_type": "version_surface_registry", "input": {"tag": "v0.7.0", "manifest_version": "0.6.0"}, "expected": {"status": "REJECTED", "reason": "VERSION_HISTORY_TAG_MISMATCH"}, "allowed_mutation": [], "forbidden_result": ["PASS", "TAG_MOVE"]},
+    {"case_id": "version-surface-gate-member-drift", "artifact_type": "version_surface_lifecycle", "input": {"gate_identity": "DRIFTED"}, "expected": {"status": "REJECTED", "reason": "VERSION_SURFACE_GATE_DRIFT"}, "allowed_mutation": [], "forbidden_result": ["PASS", "VERSION_SURFACE_TRANSITION_INVALID"]},
+    {"case_id": "version-surface-transition-before-stage", "artifact_type": "version_surface_lifecycle", "input": {"surface_stage": "W4", "authorized_stage_receipts": ["W3b"]}, "expected": {"status": "REJECTED", "reason": "VERSION_SURFACE_TRANSITION_INVALID"}, "allowed_mutation": [], "forbidden_result": ["PASS", "VERSION_SURFACE_GATE_DRIFT"]},
+    {"case_id": "version-surface-caller-declared-stage", "artifact_type": "version_surface_lifecycle", "input": {"allowed_target_stages": ["W7"], "stage_receipts": []}, "expected": {"status": "REJECTED", "reason": "VERSION_SURFACE_TRANSITION_INVALID"}, "allowed_mutation": [], "forbidden_result": ["PASS"]},
+    {"case_id": "version-surface-transition-third-value", "artifact_type": "version_surface_lifecycle", "input": {"observed_value": "9.9.9"}, "expected": {"status": "REJECTED", "reason": "VERSION_SURFACE_TRANSITION_INVALID"}, "allowed_mutation": [], "forbidden_result": ["PASS"]},
+    {"case_id": "version-surface-transition-missing", "artifact_type": "version_surface_lifecycle", "input": {"registry_exact_cover": false, "missing_count": 1}, "expected": {"status": "REJECTED", "reason": "VERSION_SURFACE_TRANSITION_INVALID"}, "allowed_mutation": [], "forbidden_result": ["PASS"]},
+    {"case_id": "version-surface-transition-duplicate", "artifact_type": "version_surface_lifecycle", "input": {"duplicate_surface_id": "version-surface-plugin-manifest"}, "expected": {"status": "REJECTED", "reason": "VERSION_SURFACE_TRANSITION_INVALID"}, "allowed_mutation": [], "forbidden_result": ["PASS"]}
+  ],
+  "plan_markdown_cases": [
+    {"case_id": "plan-capability-direct-reuse-valid", "mutation": "none", "expected_errors": []},
+    {"case_id": "plan-capability-thin-adapter-valid", "mutation": "none", "expected_errors": []},
+    {"case_id": "plan-capability-owner-extension-valid", "mutation": "none", "expected_errors": []},
+    {"case_id": "plan-capability-minimal-new-module-valid", "mutation": "none", "expected_errors": []},
+    {"case_id": "plan-capability-no-new-sentinel-valid", "mutation": "candidate-sentinel-only", "expected_errors": []},
+    {"case_id": "plan-capability-section-missing", "mutation": "remove-capability-section", "expected_errors": ["CAPABILITY_DISCOVERY_MISSING"]},
+    {"case_id": "plan-capability-decisions-table-missing", "mutation": "remove-decisions-table", "expected_errors": ["CAPABILITY_DISCOVERY_MISSING"]},
+    {"case_id": "plan-capability-candidates-table-missing", "mutation": "remove-candidates-table", "expected_errors": ["CAPABILITY_DISCOVERY_MISSING"]},
+    {"case_id": "plan-capability-rejected-table-missing", "mutation": "remove-rejected-table", "expected_errors": ["CAPABILITY_DISCOVERY_MISSING"]},
+    {"case_id": "plan-capability-candidate-link-invalid", "mutation": "candidate-link-missing", "expected_errors": ["CAPABILITY_REUSE_UNPROVEN"]},
+    {"case_id": "plan-capability-none-conflict", "mutation": "candidate-none-conflict", "expected_errors": ["CAPABILITY_REUSE_UNPROVEN"]},
+    {"case_id": "plan-capability-new-gap-unproven", "mutation": "minimal-new-gap-none", "expected_errors": ["CAPABILITY_REUSE_UNPROVEN"]},
+    {"case_id": "plan-capability-rejected-link-invalid", "mutation": "rejected-link-missing", "expected_errors": ["CAPABILITY_REUSE_UNPROVEN"]},
+    {"case_id": "plan-external-action-not-applicable-valid", "mutation": "applicability-not-applicable", "expected_errors": []},
+    {"case_id": "plan-external-action-required-valid", "mutation": "none", "expected_errors": []},
+    {"case_id": "plan-external-action-missing", "mutation": "applicability-missing", "expected_errors": ["PLAN_EXTERNAL_ACTION_APPLICABILITY_MISSING"]},
+    {"case_id": "plan-external-action-invalid", "mutation": "applicability-invalid", "expected_errors": ["PLAN_EXTERNAL_ACTION_APPLICABILITY_INVALID"]},
+    {"case_id": "plan-external-action-duplicate", "mutation": "applicability-duplicate", "expected_errors": ["PLAN_EXTERNAL_ACTION_APPLICABILITY_INVALID"]}
+  ],
+  "plan_candidate_required_fields": [
+    "candidate_id",
+    "capability_id",
+    "proposed_module",
+    "searched_candidates",
+    "direct_reuse_gap",
+    "thin_adapter_or_owner_extension_gap",
+    "proven_gap",
+    "unique_owner_and_lifecycle",
+    "deletion_or_merge_handling"
+  ],
+  "v2_artifact_cases": [
+    {
+      "case_id": "v2-git-candidate-valid",
+      "artifact": {
+        "artifact_type": "git_candidate",
+        "schema_version": "2.0.0",
+        "git_root": "@GIT_ROOT@",
+        "commit": "@COMMIT_PLAN_0_3@",
+        "subject_path": "docs/plans/2026-08-05-planning-workflow-git-native-simplification-plan.md",
+        "document_revision": "Draft 0.3"
+      },
+      "expected_errors": []
+    },
+    {
+      "case_id": "v2-git-candidate-commit-invalid",
+      "artifact": {
+        "artifact_type": "git_candidate",
+        "schema_version": "2.0.0",
+        "git_root": "@GIT_ROOT@",
+        "commit": "2ccf4124e2f81ea991f2fd407432af98415cc13",
+        "subject_path": "docs/plans/2026-08-05-planning-workflow-git-native-simplification-plan.md",
+        "document_revision": "Draft 0.3"
+      },
+      "expected_errors": ["ARTIFACT_SCHEMA_V2_INVALID"]
+    },
+    {
+      "case_id": "v2-git-candidate-path-invalid",
+      "artifact": {
+        "artifact_type": "git_candidate",
+        "schema_version": "2.0.0",
+        "git_root": "@GIT_ROOT@",
+        "commit": "@COMMIT_PLAN_0_3@",
+        "subject_path": "../example-plan.md",
+        "document_revision": "Draft 0.3"
+      },
+      "expected_errors": ["ARTIFACT_SCHEMA_V2_INVALID"]
+    },
+    {
+      "case_id": "v2-git-candidate-revision-invalid",
+      "artifact": {
+        "artifact_type": "git_candidate",
+        "schema_version": "2.0.0",
+        "git_root": "@GIT_ROOT@",
+        "commit": "@COMMIT_PLAN_0_3@",
+        "subject_path": "docs/plans/2026-08-05-planning-workflow-git-native-simplification-plan.md",
+        "document_revision": "latest"
+      },
+      "expected_errors": ["ARTIFACT_SCHEMA_V2_INVALID"]
+    },
+    {
+      "case_id": "v2-git-candidate-revision-missing-minor-invalid",
+      "base_case": "v2-git-candidate-valid",
+      "mutation": {"field": "document_revision", "value": "Draft 1"},
+      "expected_errors": ["ARTIFACT_SCHEMA_V2_INVALID"]
+    },
+    {
+      "case_id": "v2-git-candidate-revision-three-part-invalid",
+      "base_case": "v2-git-candidate-valid",
+      "mutation": {"field": "document_revision", "value": "Draft 1.2.3"},
+      "expected_errors": ["ARTIFACT_SCHEMA_V2_INVALID"]
+    },
+    {
+      "case_id": "v2-git-candidate-revision-suffix-invalid",
+      "base_case": "v2-git-candidate-valid",
+      "mutation": {"field": "document_revision", "value": "Draft 1.2-alpha"},
+      "expected_errors": ["ARTIFACT_SCHEMA_V2_INVALID"]
+    },
+    {
+      "case_id": "v2-git-candidate-generic-hash-forbidden",
+      "base_case": "v2-git-candidate-valid",
+      "mutation": {"field": "artifact_sha256", "value": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+      "expected_errors": ["ARTIFACT_SCHEMA_V2_INVALID"]
+    },
+    {
+      "case_id": "v2-git-candidate-commit-not-found",
+      "base_case": "v2-git-candidate-valid",
+      "mutation": {"field": "commit", "value": "2222222222222222222222222222222222222222"},
+      "expected_errors": ["GIT_COMMIT_NOT_FOUND"]
+    },
+    {
+      "case_id": "v2-git-candidate-subject-not-found",
+      "base_case": "v2-git-candidate-valid",
+      "mutation": {"field": "subject_path", "value": "docs/plans/not-present-at-candidate.md"},
+      "expected_errors": ["GIT_SUBJECT_NOT_FOUND"]
+    },
+    {
+      "case_id": "v2-git-candidate-revision-mismatch",
+      "base_case": "v2-git-candidate-valid",
+      "mutation": {"field": "document_revision", "value": "Draft 0.2"},
+      "expected_errors": ["GIT_DOCUMENT_REVISION_MISMATCH"]
+    },
+    {
+      "case_id": "v2-git-candidate-absolute-path-invalid",
+      "base_case": "v2-git-candidate-valid",
+      "mutation": {"field": "subject_path", "value": "/absolute/outside.md"},
+      "expected_errors": ["ARTIFACT_SCHEMA_V2_INVALID"]
+    },
+    {
+      "case_id": "v2-version-surface-registry-valid",
+      "artifact": {
+        "artifact_type": "version_surface_registry",
+        "schema_version": "2.0.0",
+        "registry_version": "2.0.0",
+        "surfaces": [
+          {
+            "surface_id": "version-surface-plugin-manifest",
+            "owner": "T4-VERSION-V2",
+            "stage": "T4",
+            "kind": "json-pointer",
+            "path": "plugins/inhere-dev-standards/.codex-plugin/plugin.json",
+            "locator": "/version",
+            "current_value": "0.9.0",
+            "target_value": "0.9.0",
+            "producer": "plugin-release-version-producer",
+            "consumers": ["plugin-validator"],
+            "validator": "validate_project.py",
+            "scanner": "version-surface-registry"
+          }
+        ]
+      },
+      "expected_errors": []
+    },
+    {
+      "case_id": "v2-version-surface-registry-producer-missing",
+      "base_case": "v2-version-surface-registry-valid",
+      "mutation": {"surface_index": 0, "delete_field": "producer"},
+      "expected_errors": ["ARTIFACT_SCHEMA_V2_INVALID"]
+    }
+  ]
+}

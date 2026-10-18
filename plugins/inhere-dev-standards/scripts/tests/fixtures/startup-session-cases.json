@@ -1,0 +1,98 @@
+{
+  "contract": "inhere-dev-standards://startup-session-golden/v1",
+  "summary_fields": [
+    "binding",
+    "selected runtime",
+    "Profile/task",
+    "delivery state",
+    "resource count",
+    "hash=VERIFIED"
+  ],
+  "cases": [
+    {
+      "id": "full",
+      "path": "normal",
+      "cause": "initial semantic delivery",
+      "delivery_state": "FULL",
+      "events": {"locator": 1, "probe": 0, "load": 1, "payload_verification": 1, "help": 0, "summary_lines": 6},
+      "same_class_retries": 0,
+      "recovery_actions": []
+    },
+    {
+      "id": "reused",
+      "path": "normal",
+      "cause": "same-session verified resident identity",
+      "delivery_state": "REUSED",
+      "events": {"locator": 1, "probe": 0, "load": 1, "payload_verification": 0, "help": 0, "summary_lines": 6},
+      "same_class_retries": 0,
+      "recovery_actions": []
+    },
+    {
+      "id": "context-miss",
+      "path": "normal",
+      "cause": "Context Miss omits resident hint",
+      "delivery_state": "FULL",
+      "events": {"locator": 1, "probe": 0, "load": 1, "payload_verification": 1, "help": 0, "summary_lines": 6},
+      "same_class_retries": 0,
+      "recovery_actions": []
+    },
+    {
+      "id": "task-drift",
+      "path": "normal",
+      "cause": "task changed",
+      "delivery_state": "FULL",
+      "events": {"locator": 1, "probe": 0, "load": 1, "payload_verification": 1, "help": 0, "summary_lines": 6},
+      "same_class_retries": 0,
+      "recovery_actions": []
+    },
+    {
+      "id": "mode-drift",
+      "path": "normal",
+      "cause": "thinking mode changed",
+      "delivery_state": "FULL",
+      "events": {"locator": 1, "probe": 0, "load": 1, "payload_verification": 1, "help": 0, "summary_lines": 6},
+      "same_class_retries": 0,
+      "recovery_actions": []
+    },
+    {
+      "id": "mutating-drift",
+      "path": "normal",
+      "cause": "mutating intent changed",
+      "delivery_state": "FULL",
+      "events": {"locator": 1, "probe": 0, "load": 1, "payload_verification": 1, "help": 0, "summary_lines": 6},
+      "same_class_retries": 0,
+      "recovery_actions": []
+    },
+    {
+      "id": "domain-drift",
+      "path": "normal",
+      "cause": "resource reuse domain changed",
+      "delivery_state": "FULL",
+      "events": {"locator": 1, "probe": 0, "load": 1, "payload_verification": 1, "help": 0, "summary_lines": 6},
+      "same_class_retries": 0,
+      "recovery_actions": []
+    },
+    {
+      "id": "payload-hash-mismatch",
+      "path": "error",
+      "cause": "payload bytes do not match receipt",
+      "delivery_state": "ERROR",
+      "events": {"locator": 1, "probe": 0, "load": 1, "payload_verification": 1, "help": 0, "summary_lines": 0},
+      "stable_error": "PAYLOAD_HASH_MISMATCH",
+      "stable_error_count": 1,
+      "same_class_retries": 0,
+      "recovery_actions": ["Discard resident identity and perform one fresh FULL load without a hint."]
+    },
+    {
+      "id": "entrypoint-selection-conflict",
+      "path": "error",
+      "cause": "caller-selected entrypoint conflicts with runtime selection",
+      "delivery_state": "ERROR",
+      "events": {"locator": 1, "probe": 0, "load": 0, "payload_verification": 0, "help": 0, "summary_lines": 0},
+      "stable_error": "STANDARDS_SELECTION_CONFLICT",
+      "stable_error_count": 1,
+      "same_class_retries": 0,
+      "recovery_actions": ["Remove the conflicting selection input and retry the Locator once."]
+    }
+  ]
+}

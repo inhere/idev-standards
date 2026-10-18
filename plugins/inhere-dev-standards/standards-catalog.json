@@ -1,0 +1,410 @@
+{
+  "$schema": "./schemas/catalog.schema.json",
+  "schema_version": 1,
+  "plugin_version": "0.27.0",
+  "standards_version": "1.12.0",
+  "agent_adapters": {
+    "universal": {
+      "bootstrap_template": "templates/AGENTS.bootstrap.md",
+      "managed_entry": "AGENTS.md",
+      "skill_discovery": "agents-skills"
+    },
+    "claude": {
+      "bootstrap_template": "templates/CLAUDE.bootstrap.md",
+      "managed_entry": "CLAUDE.md",
+      "skill_discovery": "explicit-resolver"
+    }
+  },
+  "agent_aliases": {
+    "codex": "universal",
+    "kimi": "universal",
+    "pi": "universal"
+  },
+  "task_aliases": {
+    "analysis": {
+      "canonical_task": "diagnose"
+    },
+    "bug-fix": {
+      "canonical_task": "bugfix"
+    },
+    "bug_fix": {
+      "canonical_task": "bugfix"
+    },
+    "code": {
+      "canonical_task": "implement"
+    },
+    "code-change": {
+      "canonical_task": "implement"
+    },
+    "code-review": {
+      "canonical_task": "review"
+    },
+    "code-verification": {
+      "canonical_task": "test"
+    },
+    "coding": {
+      "canonical_task": "implement"
+    },
+    "commit": {
+      "canonical_task": "git"
+    },
+    "diagnosis": {
+      "canonical_task": "diagnose"
+    },
+    "execute": {
+      "canonical_task": "implement"
+    },
+    "explanation": {
+      "canonical_task": "explain"
+    },
+    "fix": {
+      "canonical_task": "bugfix"
+    },
+    "implementation": {
+      "canonical_task": "implement"
+    },
+    "inspect": {
+      "canonical_task": "diagnose"
+    },
+    "planning": {
+      "canonical_task": "plan"
+    },
+    "problem-analysis": {
+      "canonical_task": "diagnose"
+    },
+    "problem_analysis": {
+      "canonical_task": "diagnose"
+    },
+    "read-only": {
+      "canonical_task": "explain"
+    },
+    "repository-maintenance": {
+      "canonical_task": "git"
+    },
+    "runbook": {
+      "canonical_task": "plan"
+    },
+    "supmode": {
+      "canonical_task": "implement"
+    },
+    "testing": {
+      "canonical_task": "test"
+    },
+    "verification": {
+      "canonical_task": "test"
+    },
+    "version-surface": {
+      "canonical_task": "git"
+    }
+  },
+  "agent_entrypoints": {
+    "claude": {
+      "modes": [
+        "autonomous_resolver",
+        "trusted_launcher"
+      ],
+      "default_mode": "autonomous_resolver",
+      "trusted_launcher": {
+        "launcher": "skills/inhere-load-standards/scripts/trusted_launcher.py",
+        "bundle_schema": "schemas/trusted-launcher-bundle.schema.json",
+        "report_schema": "schemas/trusted-launcher-report.schema.json",
+        "manifest_schema": "schemas/trusted-launcher-manifest.schema.json",
+        "evidence_index_schema": "schemas/trusted-launcher-evidence-index.schema.json",
+        "compatibility_policy": "references/trusted-launcher-compatibility.json",
+        "verifier": "scripts/verify_trusted_launcher_evidence.py",
+        "fallback": "forbidden",
+        "stable_errors": [
+          "TRUSTED_INPUT_INVALID",
+          "TRUSTED_INPUT_HASH_CHANGED",
+          "TRUSTED_PATH_FORBIDDEN",
+          "TRUSTED_BUNDLE_TOO_LARGE",
+          "TRUSTED_BUNDLE_SECRET_DETECTED",
+          "TRUSTED_RESOLVER_FAILED",
+          "TRUSTED_RESOLVER_OUTPUT_INVALID",
+          "TRUSTED_COMPATIBILITY_UNSUPPORTED",
+          "TRUSTED_FALLBACK_FORBIDDEN",
+          "TRUSTED_CLAUDE_TOOL_SURFACE_NONEMPTY",
+          "TRUSTED_CLAUDE_TOOL_USE_DETECTED",
+          "TRUSTED_CLAUDE_FINAL_MISSING",
+          "TRUSTED_CLAUDE_REPORT_INVALID",
+          "TRUSTED_LAUNCH_ATTESTATION_MISSING",
+          "TRUSTED_EVIDENCE_INVALID",
+          "TRUSTED_PROCESS_IDENTITY_CHANGED",
+          "TRUSTED_PROCESS_CLEANUP_FAILED",
+          "TRUSTED_TIMEOUT",
+          "TRUSTED_RULE_PACK_UNSUPPORTED"
+        ]
+      }
+    }
+  },
+  "modules": {
+    "router-gates": {
+      "path": "references/rules-router-gates.md",
+      "rule_namespace": "SR",
+      "always_load": true,
+      "load_for": [
+        "all"
+      ]
+    },
+    "documentation": {
+      "path": "references/rules-documentation.md",
+      "rule_namespace": "SR",
+      "always_load": false,
+      "load_for": [
+        "design",
+        "plan",
+        "review",
+        "handoff"
+      ]
+    },
+    "development": {
+      "path": "references/rules-development.md",
+      "rule_namespace": "SR",
+      "always_load": false,
+      "load_for": [
+        "baseline",
+        "bugfix",
+        "implement",
+        "test",
+        "git",
+        "unknown"
+      ]
+    },
+    "development-commit": {
+      "path": "references/rules-development-commit.md",
+      "rule_namespace": "SR",
+      "always_load": false,
+      "load_for": [
+        "git",
+        "implement",
+        "bugfix"
+      ]
+    },
+    "development-build": {
+      "path": "references/rules-development-build.md",
+      "rule_namespace": "SR",
+      "always_load": false,
+      "load_for": [
+        "implement",
+        "test"
+      ]
+    },
+    "security": {
+      "path": "references/rules-security.md",
+      "rule_namespace": "SR",
+      "always_load": false,
+      "load_for": [
+        "bugfix",
+        "implement",
+        "review"
+      ]
+    },
+    "ai-collaboration": {
+      "path": "references/rules-ai-collaboration.md",
+      "rule_namespace": "SR",
+      "always_load": false,
+      "load_for": [
+        "baseline",
+        "design",
+        "plan",
+        "implement",
+        "review",
+        "handoff",
+        "unknown"
+      ]
+    },
+    "ai-collaboration-detail": {
+      "path": "references/rules-ai-collaboration-detail.md",
+      "rule_namespace": "SR",
+      "always_load": false,
+      "load_for": [
+        "design",
+        "plan",
+        "review"
+      ]
+    },
+    "ai-interaction": {
+      "path": "references/rules-ai-interaction.md",
+      "rule_namespace": "SR",
+      "always_load": false,
+      "load_for": [
+        "baseline",
+        "bugfix",
+        "design",
+        "plan",
+        "implement",
+        "review",
+        "explain",
+        "handoff",
+        "unknown"
+      ]
+    },
+    "ai-interaction-detail": {
+      "path": "references/rules-ai-interaction-detail.md",
+      "rule_namespace": "SR",
+      "always_load": false,
+      "load_for": [
+        "bugfix",
+        "implement"
+      ]
+    },
+    "go": {
+      "path": "references/rules-go.md",
+      "rule_namespace": "GR",
+      "always_load": false,
+      "load_for": [
+        "diagnose",
+        "bugfix",
+        "design",
+        "plan",
+        "implement",
+        "test",
+        "review",
+        "unknown"
+      ]
+    }
+  },
+  "profiles": {
+    "ai-workspace": "references/profile-ai-workspace.json",
+    "go-tools": "references/profile-go-tools.json"
+  },
+  "skills": {
+    "inhere-load-standards": "skills/inhere-load-standards",
+    "inhere-doc-workflow": "skills/inhere-doc-workflow",
+    "inhere-run-supmode": "skills/inhere-run-supmode",
+    "inhere-create-handoff": "skills/inhere-create-handoff"
+  },
+  "skill_binding_policies": {
+    "inhere-load-standards": "command-specific",
+    "inhere-doc-workflow": "optional",
+    "inhere-run-supmode": "required",
+    "inhere-create-handoff": "optional"
+  },
+  "workflow_routes": {
+    "documentation": {
+      "rule_ids": [
+        "SR1108",
+        "SR1133",
+        "SR1134",
+        "SR1135",
+        "SR1137",
+        "SR1138",
+        "SR1139"
+      ],
+      "skill": "inhere-doc-workflow",
+      "required": true,
+      "selectors": [
+        {
+          "task_classes_any": [
+            "design",
+            "plan",
+            "review"
+          ]
+        },
+        {
+          "explicit_aliases_any": [
+            "runbook",
+            "version-surface"
+          ]
+        }
+      ]
+    },
+    "supmode": {
+      "rule_ids": [
+        "SR1430",
+        "SR1430.1",
+        "SR1430.2"
+      ],
+      "skill": "inhere-run-supmode",
+      "required": true,
+      "dependencies": [
+        "inhere-doc-workflow"
+      ],
+      "selectors": [
+        {
+          "explicit_aliases_any": [
+            "supmode"
+          ]
+        }
+      ]
+    },
+    "handoff": {
+      "rule_ids": [
+        "SR1431"
+      ],
+      "skill": "inhere-create-handoff",
+      "required": true,
+      "selectors": [
+        {
+          "task_classes_any": [
+            "handoff"
+          ]
+        }
+      ]
+    }
+  },
+  "reminder_policies": [
+    {
+      "id": "supmode-plan-gates",
+      "when": {
+        "task_classes_any": [
+          "implement"
+        ],
+        "mutating": true,
+        "workflow_routes_any": [
+          "supmode"
+        ]
+      },
+      "rule_ids": [
+        "SR1430.1",
+        "SR1430.2"
+      ]
+    }
+  ],
+  "rule_policies": {
+    "SR1204": {
+      "override_types": [
+        "scope_exclude"
+      ],
+      "parameters": {}
+    }
+  },
+  "rule_aliases": [
+    {
+      "legacy_id": "SR101",
+      "target_id": "GR101",
+      "source_scope": "legacy:std-go-rules.md",
+      "status": "migrated"
+    },
+    {
+      "legacy_id": "SR102",
+      "target_id": "GR102",
+      "source_scope": "legacy:std-go-rules.md",
+      "status": "migrated"
+    },
+    {
+      "legacy_id": "SR103",
+      "target_id": "GR103",
+      "source_scope": "legacy:std-go-rules.md",
+      "status": "migrated"
+    },
+    {
+      "legacy_id": "SR104",
+      "target_id": "GR104",
+      "source_scope": "legacy:std-go-rules.md",
+      "status": "migrated"
+    },
+    {
+      "legacy_id": "SR105",
+      "target_id": "GR105",
+      "source_scope": "legacy:std-go-rules.md",
+      "status": "migrated"
+    },
+    {
+      "legacy_id": "SR106",
+      "target_id": "GR106",
+      "source_scope": "legacy:std-go-rules.md",
+      "status": "migrated"
+    }
+  ]
+}

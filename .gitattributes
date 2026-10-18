@@ -1,0 +1,10 @@
+# Repo is edited from a Windows host and consumed from WSL/Linux/Docker:
+# keep every text file LF in both the index and the working tree so a
+# Windows editor cannot turn the whole tree into CRLF-only "changes".
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.gif binary
+*.ico binary
+*.pdf binary
+*.zip binary

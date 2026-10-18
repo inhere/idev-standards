@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "inhere-dev-standards://trusted-launcher-evidence-index/v1",
+  "type": "object",
+  "required": ["$schema", "payload", "evidence_index_sha256"],
+  "properties": {
+    "$schema": {"const": "inhere-dev-standards://trusted-launcher-evidence-index/v1"},
+    "payload": {"type": "object", "required": ["run_id", "candidate_revision", "artifacts", "cross_references"], "properties": {"run_id": {"type": "string"}, "candidate_revision": {"type": "string", "pattern": "^[0-9a-f]{40,64}$"}, "artifacts": {"type": "array", "minItems": 8, "items": {"type": "object", "required": ["role", "path", "byte_length", "sha256"], "properties": {"role": {"type": "string"}, "path": {"type": "string", "pattern": "^[a-z0-9][a-z0-9._-]*$"}, "byte_length": {"type": "integer", "minimum": 0}, "sha256": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"}}, "additionalProperties": false}}, "cross_references": {"type": "object", "minProperties": 4, "additionalProperties": {"type": "string"}}}, "additionalProperties": false},
+    "evidence_index_sha256": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"}
+  },
+  "additionalProperties": false
+}

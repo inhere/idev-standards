@@ -1,0 +1,198 @@
+{
+  "schema_version": "1.0.0",
+  "active_schema_version": "2.0.0",
+  "cases": [
+    {"case_id": "review-discovery-core-blocker", "artifact_type": "review_transition", "input": {"round": 1, "findings": [{"severity": "HIGH", "disposition": "CORE_BLOCKING"}]}, "expected": {"status": "REVISE", "reason": "CORE_BLOCKING_OPEN"}, "allowed_mutation": ["subject_revision"], "forbidden_result": ["PASS"]},
+    {"case_id": "review-confirmation-empty-pass", "artifact_type": "review_transition", "input": {"round": 2, "findings": []}, "expected": {"status": "PASS", "reason": "CONFIRMATION_COMPLETE"}, "allowed_mutation": [], "forbidden_result": ["ROUND_3"]},
+    {"case_id": "review-nonblocking-stops-loop", "artifact_type": "review_transition", "input": {"round": 2, "findings": [{"severity": "MEDIUM", "disposition": "CORE_CORRECTIVE"}]}, "expected": {"status": "PASS", "reason": "NON_BLOCKING_DEFERRED"}, "allowed_mutation": [], "forbidden_result": ["ROUND_3"]},
+    {"case_id": "review-round-three-requires-blocker", "artifact_type": "review_transition", "input": {"round": 3, "findings": []}, "expected": {"status": "REJECTED", "reason": "BLOCKING_CLOSURE_NOT_REQUIRED"}, "allowed_mutation": [], "forbidden_result": ["ROUND_3"]},
+    {"case_id": "review-noop-revision", "artifact_type": "review_transition", "input": {"round": 2, "before_sha256": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "after_sha256": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}, "expected": {"status": "REJECTED", "reason": "NOOP_REVISION"}, "allowed_mutation": [], "forbidden_result": ["ROUND_INCREMENTED"]},
+    {"case_id": "review-budget-deadline-boundary", "artifact_type": "review_transition", "input": {"round": 6, "now": "2026-07-30T00:00:00Z", "deadline": "2026-07-30T00:00:00Z"}, "expected": {"status": "HUMAN_GATE", "reason": "REVIEW_BUDGET_EXHAUSTED"}, "allowed_mutation": [], "forbidden_result": ["CONTINUE"]}
+  ],
+  "v2_artifact_cases": [
+    {
+      "case_id": "v2-review-ledger-valid",
+      "artifact": {
+        "artifact_type": "review_ledger",
+        "schema_version": "2.0.0",
+        "candidate": {"git_root": "@GIT_ROOT@", "commit": "@COMMIT_PLAN_0_3@", "subject_path": "docs/plans/2026-08-05-planning-workflow-git-native-simplification-plan.md", "document_revision": "Draft 0.3"},
+        "author_id": "author",
+        "required_rounds": [1, 2],
+        "required_sections": ["scope", "tasks"],
+        "required_axes": ["Standards/Governance", "Spec/Executability"],
+        "receipts": [
+          {"round": 1, "candidate": {"git_root": "@GIT_ROOT@", "commit": "@COMMIT_PLAN_0_3@", "subject_path": "docs/plans/2026-08-05-planning-workflow-git-native-simplification-plan.md", "document_revision": "Draft 0.3"}, "axis": "Standards/Governance", "reviewer_id": "reviewer-a", "session_id": "session-a-r1", "author_id": "author", "coordinator_relationship": "INDEPENDENT", "actual_read_scope": ["docs/plans/2026-08-05-planning-workflow-git-native-simplification-plan.md"], "sections": ["scope", "tasks"], "dependency_edges": [{"from": "scope", "to": "tasks"}], "global_invariants": ["lifecycle authority remains separate"], "findings": [{"finding_id": "SG-001", "severity": "MEDIUM", "disposition": "CORE_CORRECTIVE", "evidence": "wording can be clearer", "impact": "no execution ambiguity", "recommendation": "clarify during implementation"}], "verdict": "PASS"},
+          {"round": 1, "candidate": {"git_root": "@GIT_ROOT@", "commit": "@COMMIT_PLAN_0_3@", "subject_path": "docs/plans/2026-08-05-planning-workflow-git-native-simplification-plan.md", "document_revision": "Draft 0.3"}, "axis": "Spec/Executability", "reviewer_id": "reviewer-b", "session_id": "session-b-r1", "author_id": "author", "coordinator_relationship": "INDEPENDENT", "actual_read_scope": ["docs/plans/2026-08-05-planning-workflow-git-native-simplification-plan.md"], "sections": ["scope", "tasks"], "dependency_edges": [{"from": "scope", "to": "tasks"}], "global_invariants": ["lifecycle authority remains separate"], "findings": [], "verdict": "PASS"},
+          {"round": 2, "candidate": {"git_root": "@GIT_ROOT@", "commit": "@COMMIT_PLAN_0_3@", "subject_path": "docs/plans/2026-08-05-planning-workflow-git-native-simplification-plan.md", "document_revision": "Draft 0.3"}, "axis": "Standards/Governance", "reviewer_id": "reviewer-a", "session_id": "session-a-r2", "author_id": "author", "coordinator_relationship": "INDEPENDENT", "actual_read_scope": ["docs/plans/2026-08-05-planning-workflow-git-native-simplification-plan.md"], "sections": ["scope", "tasks"], "dependency_edges": [{"from": "scope", "to": "tasks"}], "global_invariants": ["lifecycle authority remains separate"], "findings": [], "verdict": "PASS"},
+          {"round": 2, "candidate": {"git_root": "@GIT_ROOT@", "commit": "@COMMIT_PLAN_0_3@", "subject_path": "docs/plans/2026-08-05-planning-workflow-git-native-simplification-plan.md", "document_revision": "Draft 0.3"}, "axis": "Spec/Executability", "reviewer_id": "reviewer-b", "session_id": "session-b-r2", "author_id": "author", "coordinator_relationship": "INDEPENDENT", "actual_read_scope": ["docs/plans/2026-08-05-planning-workflow-git-native-simplification-plan.md"], "sections": ["scope", "tasks"], "dependency_edges": [{"from": "scope", "to": "tasks"}], "global_invariants": ["lifecycle authority remains separate"], "findings": [{"finding_id": "PS-002", "severity": "LOW", "disposition": "OUT_OF_SCOPE", "evidence": "future enhancement", "impact": "none for current candidate", "recommendation": "track separately"}], "verdict": "PASS"}
+        ],
+        "dependency_edges": [{"from": "scope", "to": "tasks"}],
+        "global_invariants": ["lifecycle authority remains separate"],
+        "open_core_blockers": [],
+        "status": "PASS"
+      },
+      "expected_errors": []
+    },
+    {
+      "case_id": "v2-review-ledger-subject-round-closure-valid",
+      "artifact": {
+        "artifact_type": "review_ledger",
+        "schema_version": "2.0.0",
+        "candidate": {"git_root": "@GIT_ROOT@", "commit": "@COMMIT_PLAN_0_3@", "subject_path": "docs/plans/2026-08-05-planning-workflow-git-native-simplification-plan.md", "document_revision": "Draft 0.3"},
+        "author_id": "author",
+        "required_rounds": [1, 2, 3],
+        "required_sections": ["scope", "tasks"],
+        "required_axes": ["Standards/Governance", "Spec/Executability"],
+        "receipts": [
+          {"round": 1, "candidate": {"git_root": "@GIT_ROOT@", "commit": "@COMMIT_PLAN_0_1@", "subject_path": "docs/plans/2026-08-05-planning-workflow-git-native-simplification-plan.md", "document_revision": "Draft 0.1"}, "axis": "Standards/Governance", "reviewer_id": "reviewer-a", "session_id": "session-a-r1", "author_id": "author", "coordinator_relationship": "INDEPENDENT", "actual_read_scope": ["docs/plans/2026-08-05-planning-workflow-git-native-simplification-plan.md"], "sections": ["scope", "tasks"], "dependency_edges": [{"from": "scope", "to": "tasks"}], "global_invariants": ["lifecycle authority remains separate"], "findings": [{"finding_id": "SG-P01", "severity": "HIGH", "disposition": "CORE_BLOCKING", "evidence": "candidate identity was incomplete", "impact": "approval could drift", "recommendation": "bind the Git candidate"}], "verdict": "BLOCKED"},
+          {"round": 1, "candidate": {"git_root": "@GIT_ROOT@", "commit": "@COMMIT_PLAN_0_1@", "subject_path": "docs/plans/2026-08-05-planning-workflow-git-native-simplification-plan.md", "document_revision": "Draft 0.1"}, "axis": "Spec/Executability", "reviewer_id": "reviewer-b", "session_id": "session-b-r1", "author_id": "author", "coordinator_relationship": "INDEPENDENT", "actual_read_scope": ["docs/plans/2026-08-05-planning-workflow-git-native-simplification-plan.md"], "sections": ["scope", "tasks"], "dependency_edges": [{"from": "scope", "to": "tasks"}], "global_invariants": ["lifecycle authority remains separate"], "findings": [], "verdict": "PASS"},
+          {"round": 2, "candidate": {"git_root": "@GIT_ROOT@", "commit": "@COMMIT_PLAN_0_2@", "subject_path": "docs/plans/2026-08-05-planning-workflow-git-native-simplification-plan.md", "document_revision": "Draft 0.2"}, "axis": "Standards/Governance", "reviewer_id": "reviewer-a", "session_id": "session-a-r2", "author_id": "author", "coordinator_relationship": "INDEPENDENT", "actual_read_scope": ["docs/plans/2026-08-05-planning-workflow-git-native-simplification-plan.md"], "sections": ["scope", "tasks"], "dependency_edges": [{"from": "scope", "to": "tasks"}], "global_invariants": ["lifecycle authority remains separate"], "findings": [], "verdict": "PASS"},
+          {"round": 2, "candidate": {"git_root": "@GIT_ROOT@", "commit": "@COMMIT_PLAN_0_2@", "subject_path": "docs/plans/2026-08-05-planning-workflow-git-native-simplification-plan.md", "document_revision": "Draft 0.2"}, "axis": "Spec/Executability", "reviewer_id": "reviewer-b", "session_id": "session-b-r2", "author_id": "author", "coordinator_relationship": "INDEPENDENT", "actual_read_scope": ["docs/plans/2026-08-05-planning-workflow-git-native-simplification-plan.md"], "sections": ["scope", "tasks"], "dependency_edges": [{"from": "scope", "to": "tasks"}], "global_invariants": ["lifecycle authority remains separate"], "findings": [{"finding_id": "PS-03", "severity": "HIGH", "disposition": "CORE_BLOCKING", "evidence": "cutover order was ambiguous", "impact": "consumer could precede producer", "recommendation": "separate contract producer and cutover stages"}], "verdict": "BLOCKED"},
+          {"round": 3, "candidate": {"git_root": "@GIT_ROOT@", "commit": "@COMMIT_PLAN_0_3@", "subject_path": "docs/plans/2026-08-05-planning-workflow-git-native-simplification-plan.md", "document_revision": "Draft 0.3"}, "axis": "Standards/Governance", "reviewer_id": "reviewer-a", "session_id": "session-a-r3", "author_id": "author", "coordinator_relationship": "INDEPENDENT", "actual_read_scope": ["docs/plans/2026-08-05-planning-workflow-git-native-simplification-plan.md"], "sections": ["scope", "tasks"], "dependency_edges": [{"from": "scope", "to": "tasks"}], "global_invariants": ["lifecycle authority remains separate"], "findings": [], "verdict": "PASS"},
+          {"round": 3, "candidate": {"git_root": "@GIT_ROOT@", "commit": "@COMMIT_PLAN_0_3@", "subject_path": "docs/plans/2026-08-05-planning-workflow-git-native-simplification-plan.md", "document_revision": "Draft 0.3"}, "axis": "Spec/Executability", "reviewer_id": "reviewer-b", "session_id": "session-b-r3", "author_id": "author", "coordinator_relationship": "INDEPENDENT", "actual_read_scope": ["docs/plans/2026-08-05-planning-workflow-git-native-simplification-plan.md"], "sections": ["scope", "tasks"], "dependency_edges": [{"from": "scope", "to": "tasks"}], "global_invariants": ["lifecycle authority remains separate"], "findings": [], "verdict": "PASS"}
+        ],
+        "dependency_edges": [{"from": "scope", "to": "tasks"}],
+        "global_invariants": ["lifecycle authority remains separate"],
+        "open_core_blockers": [],
+        "status": "PASS"
+      },
+      "expected_errors": []
+    },
+    {
+      "case_id": "v2-review-ledger-blocker-closure-candidate-unchanged",
+      "base_case": "v2-review-ledger-subject-round-closure-valid",
+      "mutations": [
+        {"receipt_index": 2, "field": "candidate", "value": {"git_root": "@GIT_ROOT@", "commit": "@COMMIT_PLAN_0_1@", "subject_path": "docs/plans/2026-08-05-planning-workflow-git-native-simplification-plan.md", "document_revision": "Draft 0.1"}},
+        {"receipt_index": 3, "field": "candidate", "value": {"git_root": "@GIT_ROOT@", "commit": "@COMMIT_PLAN_0_1@", "subject_path": "docs/plans/2026-08-05-planning-workflow-git-native-simplification-plan.md", "document_revision": "Draft 0.1"}}
+      ],
+      "expected_errors": ["BLOCKER_CLOSURE_CANDIDATE_UNCHANGED"]
+    },
+    {
+      "case_id": "v2-review-ledger-subject-identity-drift",
+      "base_case": "v2-review-ledger-subject-round-closure-valid",
+      "mutations": [
+        {"receipt_index": 0, "field": "candidate", "value": {"git_root": "@GIT_ROOT@", "commit": "@COMMIT_DESIGN_0_1@", "subject_path": "docs/design/2026-08-05-planning-workflow-git-native-simplification-design.md", "document_revision": "Draft 0.1"}},
+        {"receipt_index": 1, "field": "candidate", "value": {"git_root": "@GIT_ROOT@", "commit": "@COMMIT_DESIGN_0_1@", "subject_path": "docs/design/2026-08-05-planning-workflow-git-native-simplification-design.md", "document_revision": "Draft 0.1"}},
+        {"receipt_index": 0, "field": "actual_read_scope", "value": ["docs/design/2026-08-05-planning-workflow-git-native-simplification-design.md"]},
+        {"receipt_index": 1, "field": "actual_read_scope", "value": ["docs/design/2026-08-05-planning-workflow-git-native-simplification-design.md"]}
+      ],
+      "expected_errors": ["REVIEW_SUBJECT_IDENTITY_DRIFT"]
+    },
+    {
+      "case_id": "v2-review-ledger-revision-rollback",
+      "base_case": "v2-review-ledger-subject-round-closure-valid",
+      "mutations": [
+        {"receipt_index": 0, "field": "candidate", "value": {"git_root": "@GIT_ROOT@", "commit": "@COMMIT_PLAN_0_2@", "subject_path": "docs/plans/2026-08-05-planning-workflow-git-native-simplification-plan.md", "document_revision": "Draft 0.2"}},
+        {"receipt_index": 1, "field": "candidate", "value": {"git_root": "@GIT_ROOT@", "commit": "@COMMIT_PLAN_0_2@", "subject_path": "docs/plans/2026-08-05-planning-workflow-git-native-simplification-plan.md", "document_revision": "Draft 0.2"}},
+        {"receipt_index": 2, "field": "candidate", "value": {"git_root": "@GIT_ROOT@", "commit": "@COMMIT_PLAN_0_1@", "subject_path": "docs/plans/2026-08-05-planning-workflow-git-native-simplification-plan.md", "document_revision": "Draft 0.1"}},
+        {"receipt_index": 3, "field": "candidate", "value": {"git_root": "@GIT_ROOT@", "commit": "@COMMIT_PLAN_0_1@", "subject_path": "docs/plans/2026-08-05-planning-workflow-git-native-simplification-plan.md", "document_revision": "Draft 0.1"}}
+      ],
+      "expected_errors": ["REVIEW_CANDIDATE_REVISION_NOT_INCREASING"]
+    },
+    {
+      "case_id": "v2-review-ledger-candidate-replay",
+      "base_case": "v2-review-ledger-subject-round-closure-valid",
+      "mutations": [
+        {"field": "candidate", "value": {"git_root": "@GIT_ROOT@", "commit": "@COMMIT_PLAN_0_1@", "subject_path": "docs/plans/2026-08-05-planning-workflow-git-native-simplification-plan.md", "document_revision": "Draft 0.1"}},
+        {"receipt_index": 4, "field": "candidate", "value": {"git_root": "@GIT_ROOT@", "commit": "@COMMIT_PLAN_0_1@", "subject_path": "docs/plans/2026-08-05-planning-workflow-git-native-simplification-plan.md", "document_revision": "Draft 0.1"}},
+        {"receipt_index": 5, "field": "candidate", "value": {"git_root": "@GIT_ROOT@", "commit": "@COMMIT_PLAN_0_1@", "subject_path": "docs/plans/2026-08-05-planning-workflow-git-native-simplification-plan.md", "document_revision": "Draft 0.1"}}
+      ],
+      "expected_errors": ["REVIEW_CANDIDATE_REPLAY", "REVIEW_CANDIDATE_REVISION_NOT_INCREASING"]
+    },
+    {
+      "case_id": "v2-review-ledger-blocking-closure-not-required",
+      "base_case": "v2-review-ledger-subject-round-closure-valid",
+      "mutations": [
+        {"receipt_index": 3, "field": "findings", "value": []},
+        {"receipt_index": 3, "field": "verdict", "value": "PASS"}
+      ],
+      "expected_errors": ["REVIEW_BLOCKING_CLOSURE_NOT_REQUIRED"]
+    },
+    {
+      "case_id": "v2-review-ledger-candidate-drift",
+      "base_case": "v2-review-ledger-valid",
+      "mutation": {"receipt_index": 3, "candidate_field": "document_revision", "value": "Draft 0.2"},
+      "expected_errors": ["ACTIVE_GIT_CANDIDATE_MISMATCH", "GIT_DOCUMENT_REVISION_MISMATCH", "REVIEW_ROUND_CANDIDATE_MISMATCH"]
+    },
+    {
+      "case_id": "v2-review-ledger-subject-not-read",
+      "base_case": "v2-review-ledger-valid",
+      "mutation": {"receipt_index": 3, "field": "actual_read_scope", "value": ["README.md"]},
+      "expected_errors": ["REVIEW_SUBJECT_NOT_READ"]
+    },
+    {
+      "case_id": "v2-review-ledger-absolute-read-scope-invalid",
+      "base_case": "v2-review-ledger-valid",
+      "mutation": {"receipt_index": 3, "field": "actual_read_scope", "value": ["/absolute/outside.md"]},
+      "expected_errors": ["ARTIFACT_SCHEMA_V2_INVALID"]
+    },
+    {
+      "case_id": "v2-review-ledger-isolation-invalid",
+      "base_case": "v2-review-ledger-valid",
+      "mutation": {"receipt_index": 3, "field": "reviewer_id", "value": "reviewer-a"},
+      "expected_errors": ["REVIEWER_ISOLATION_INVALID"]
+    },
+    {
+      "case_id": "v2-review-ledger-open-blocker-invalid",
+      "base_case": "v2-review-ledger-valid",
+      "mutation": {"field": "open_core_blockers", "value": ["SG-001"]},
+      "expected_errors": ["OPEN_CORE_BLOCKERS_MISMATCH"]
+    },
+    {
+      "case_id": "v2-review-ledger-required-axes-invalid",
+      "base_case": "v2-review-ledger-valid",
+      "mutation": {"field": "required_axes", "value": ["foo", "Spec/Executability"]},
+      "expected_errors": ["ARTIFACT_SCHEMA_V2_INVALID"]
+    },
+    {
+      "case_id": "v2-review-ledger-core-blocking-severity-invalid",
+      "base_case": "v2-review-ledger-valid",
+      "mutation": {"receipt_index": 3, "finding_index": 0, "field": "disposition", "value": "CORE_BLOCKING"},
+      "expected_errors": ["CORE_BLOCKING_SEVERITY_INVALID", "OPEN_CORE_BLOCKERS_MISMATCH", "REVIEW_PASS_WITH_OPEN_BLOCKER"]
+    },
+    {
+      "case_id": "v2-review-ledger-closed-disposition-invalid",
+      "base_case": "v2-review-ledger-valid",
+      "mutation": {"receipt_index": 3, "finding_index": 0, "field": "disposition", "value": "CLOSED"},
+      "expected_errors": ["ARTIFACT_SCHEMA_V2_INVALID"]
+    },
+    {
+      "case_id": "v2-review-ledger-section-coverage-invalid",
+      "base_case": "v2-review-ledger-valid",
+      "mutation": {"receipt_index": 3, "field": "sections", "value": ["scope"]},
+      "expected_errors": ["REVIEW_SECTION_COVERAGE_GAP"]
+    },
+    {
+      "case_id": "v2-review-ledger-dependency-coverage-invalid",
+      "base_case": "v2-review-ledger-valid",
+      "mutation": {"receipt_index": 3, "field": "dependency_edges", "value": []},
+      "expected_errors": ["REVIEW_DEPENDENCY_COVERAGE_GAP"]
+    },
+    {
+      "case_id": "v2-review-ledger-invariant-coverage-invalid",
+      "base_case": "v2-review-ledger-valid",
+      "mutation": {"receipt_index": 3, "field": "global_invariants", "value": ["different"]},
+      "expected_errors": ["REVIEW_GLOBAL_INVARIANT_COVERAGE_GAP"]
+    },
+    {
+      "case_id": "v2-review-ledger-session-isolation-invalid",
+      "base_case": "v2-review-ledger-valid",
+      "mutation": {"receipt_index": 3, "field": "session_id", "value": "session-a-r2"},
+      "expected_errors": ["REVIEWER_ISOLATION_INVALID"]
+    }
+  ],
+  "implementation_source_case": {
+    "git_root": "@GIT_ROOT@",
+    "subject_path": "docs/plans/2026-08-07-git-candidate-revision-compatibility-hotfix-plan.md",
+    "document_revision": "Draft 0.3",
+    "previous_commit": "@IMPL_PREVIOUS_COMMIT@",
+    "current_commit": "@IMPL_CURRENT_COMMIT@",
+    "source_report_commit": "@IMPL_REPORT_COMMIT@",
+    "reports": [
+      {"round": 1, "axis": "Standards/Governance", "path": "docs/review/git-candidate-revision-compatibility-hotfix-implementation/r01-0.3-standards-review.md", "blob": "@IMPL_R01_STANDARDS_BLOB@"},
+      {"round": 1, "axis": "Spec/Executability", "path": "docs/review/git-candidate-revision-compatibility-hotfix-implementation/r01-0.3-spec-review.md", "blob": "@IMPL_R01_SPEC_BLOB@"},
+      {"round": 2, "axis": "Standards/Governance", "path": "docs/review/git-candidate-revision-compatibility-hotfix-implementation/r02-0.3-standards-review.md", "blob": "@IMPL_R02_STANDARDS_BLOB@"},
+      {"round": 2, "axis": "Spec/Executability", "path": "docs/review/git-candidate-revision-compatibility-hotfix-implementation/r02-0.3-spec-review.md", "blob": "@IMPL_R02_SPEC_BLOB@"}
+    ]
+  }
+}

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Inhere Handoff Creator"
+  short_description: "Save a concise redacted recovery handoff"
+  default_prompt: "Use $inhere-create-handoff to save a concise and redacted recovery handoff."

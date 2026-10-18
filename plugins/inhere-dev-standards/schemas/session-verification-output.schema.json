@@ -1,0 +1,112 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "inhere-dev-standards://session-verification-output/v2",
+  "type": "object",
+  "required": [
+    "output_contract",
+    "status",
+    "inputs_unchanged",
+    "standards_revision",
+    "standards_root_role",
+    "standards_dirty",
+    "consumer_mode",
+    "agent_adapter",
+    "session_fingerprint",
+    "resolution_scope_digest",
+    "resource_reuse_domain_digest",
+    "reminder_rule_ids",
+    "binding_status"
+  ],
+  "properties": {
+    "output_contract": {
+      "const": "inhere-dev-standards://session-verification-output/v2"
+    },
+    "status": {
+      "const": "UNCHANGED"
+    },
+    "inputs_unchanged": {
+      "const": true
+    },
+    "standards_revision": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "standards_root_role": {
+      "enum": [
+        "source-checkout",
+        "runtime-release",
+        "unavailable"
+      ]
+    },
+    "standards_dirty": {
+      "type": "boolean"
+    },
+    "consumer_mode": {
+      "type": "boolean"
+    },
+    "agent_adapter": {
+      "enum": [
+        "universal",
+        "claude"
+      ]
+    },
+    "session_fingerprint": {
+      "type": "string",
+      "pattern": "^s2:[A-Za-z0-9_-]{22}$"
+    },
+    "resolution_scope_digest": {
+      "type": "string",
+      "pattern": "^s2:[A-Za-z0-9_-]{22}$"
+    },
+    "resource_reuse_domain_digest": {
+      "type": "string",
+      "pattern": "^s2:[A-Za-z0-9_-]{22}$"
+    },
+    "reminder_rule_ids": {
+      "type": "array",
+      "maxItems": 8,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "maxLength": 32,
+        "pattern": "^[A-Z]{2}[0-9]+(?:\\.[0-9]+)?$"
+      }
+    },
+    "binding_status": {
+      "type": "string",
+      "enum": [
+        "BOUND",
+        "UNBOUND"
+      ]
+    }
+  },
+  "oneOf": [
+    {
+      "properties": {
+        "consumer_mode": {
+          "const": false
+        }
+      }
+    },
+    {
+      "properties": {
+        "consumer_mode": {
+          "const": true
+        },
+        "standards_root_role": {
+          "const": "runtime-release"
+        },
+        "standards_dirty": {
+          "const": false
+        }
+      },
+      "required": [
+        "consumer_mode",
+        "standards_root_role",
+        "standards_dirty"
+      ]
+    }
+  ],
+  "additionalProperties": false
+}

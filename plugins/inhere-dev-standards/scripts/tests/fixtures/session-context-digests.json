@@ -1,0 +1,98 @@
+{
+  "$schema": "inhere-dev-standards://session-context-digest-fixture/v1",
+  "fixture_id": "session-context-digests-v1",
+  "path_vectors": [
+    {"input": "c:/", "expected": "C:\\"},
+    {"input": "c:/Work/Repo/", "expected": "C:\\Work\\Repo"},
+    {"input": "C:\\Work\\Sub\\..\\Repo\\.", "expected": "C:\\Work\\Repo"},
+    {"input": "\\\\?\\C:\\Work\\Repo\\", "expected": "C:\\Work\\Repo"},
+    {"input": "\\\\?\\UNC\\Server\\Share\\Repo\\", "expected": "\\\\Server\\Share\\Repo"},
+    {"input": "\\\\Server\\Share\\", "expected": "\\\\Server\\Share\\"},
+    {"input": "d:\\工作\\Case", "expected": "D:\\工作\\Case"},
+    {"input": "d:\\工作\\case", "expected": "D:\\工作\\case"}
+  ],
+  "invalid_windows_device_paths": [
+    "\\\\.\\PhysicalDrive0",
+    "\\\\?\\GLOBALROOT\\Device\\HarddiskVolume1"
+  ],
+  "distinct_digest_pairs": [
+    ["windows-scope-case-upper", "windows-scope-case-lower"],
+    ["windows-domain-case-upper", "windows-domain-case-lower"],
+    ["posix-scope-case-upper", "posix-scope-case-lower"],
+    ["posix-domain-case-upper", "posix-domain-case-lower"]
+  ],
+  "digest_vectors": [
+    {
+      "id": "windows-scope-universal",
+      "payload": {"workspace_root": "D:\\Work\\Repo", "standards_root": "D:\\Runtime\\Plugin", "task_classes": ["implement", "test"], "agent_adapter": "universal", "consumer_mode": true, "mutating": true},
+      "canonical_utf8_hex": "7b226167656e745f61646170746572223a22756e6976657273616c222c22636f6e73756d65725f6d6f6465223a747275652c226d75746174696e67223a747275652c227374616e64617264735f726f6f74223a22443a5c5c52756e74696d655c5c506c7567696e222c227461736b5f636c6173736573223a5b22696d706c656d656e74222c2274657374225d2c22776f726b73706163655f726f6f74223a22443a5c5c576f726b5c5c5265706f227d",
+      "digest": "sha256:a199fc29584b33034dc0ed3cc9309f459465b6dbe9b0945a8c89c8cd6437b1db"
+    },
+    {
+      "id": "windows-domain-universal",
+      "payload": {"workspace_root": "D:\\Work\\Repo", "standards_root": "D:\\Runtime\\Plugin", "agent_adapter": "universal", "consumer_mode": true},
+      "canonical_utf8_hex": "7b226167656e745f61646170746572223a22756e6976657273616c222c22636f6e73756d65725f6d6f6465223a747275652c227374616e64617264735f726f6f74223a22443a5c5c52756e74696d655c5c506c7567696e222c22776f726b73706163655f726f6f74223a22443a5c5c576f726b5c5c5265706f227d",
+      "digest": "sha256:62eb558217e4e9d4371efa3f2d145f257e1dd91a57cefceccc1e86e0a935e69b"
+    },
+    {
+      "id": "posix-scope-claude",
+      "payload": {"workspace_root": "/workspace/Example", "standards_root": "/opt/idev/plugin", "task_classes": ["explain"], "agent_adapter": "claude", "consumer_mode": false, "mutating": false},
+      "canonical_utf8_hex": "7b226167656e745f61646170746572223a22636c61756465222c22636f6e73756d65725f6d6f6465223a66616c73652c226d75746174696e67223a66616c73652c227374616e64617264735f726f6f74223a222f6f70742f696465762f706c7567696e222c227461736b5f636c6173736573223a5b226578706c61696e225d2c22776f726b73706163655f726f6f74223a222f776f726b73706163652f4578616d706c65227d",
+      "digest": "sha256:3f31d90440e33dbdb9c76dbf5b66e1ad3733c37c477dbcd8bda1bc80a967d13d"
+    },
+    {
+      "id": "posix-domain-claude",
+      "payload": {"workspace_root": "/workspace/Example", "standards_root": "/opt/idev/plugin", "agent_adapter": "claude", "consumer_mode": false},
+      "canonical_utf8_hex": "7b226167656e745f61646170746572223a22636c61756465222c22636f6e73756d65725f6d6f6465223a66616c73652c227374616e64617264735f726f6f74223a222f6f70742f696465762f706c7567696e222c22776f726b73706163655f726f6f74223a222f776f726b73706163652f4578616d706c65227d",
+      "digest": "sha256:95cf2feac0afaabce161def696df1307f2c1135af90c79c58b4d0d71fc94d44c"
+    },
+    {
+      "id": "windows-scope-case-upper",
+      "payload": {"workspace_root": "D:\\Work\\Case", "standards_root": "D:\\Runtime\\Plugin", "task_classes": ["explain"], "agent_adapter": "universal", "consumer_mode": true, "mutating": false},
+      "canonical_utf8_hex": "7b226167656e745f61646170746572223a22756e6976657273616c222c22636f6e73756d65725f6d6f6465223a747275652c226d75746174696e67223a66616c73652c227374616e64617264735f726f6f74223a22443a5c5c52756e74696d655c5c506c7567696e222c227461736b5f636c6173736573223a5b226578706c61696e225d2c22776f726b73706163655f726f6f74223a22443a5c5c576f726b5c5c43617365227d",
+      "digest": "sha256:fb7670bc6d22b52d619b2bdda92c76eb2444e9f0359b61b0974936e24ebec602"
+    },
+    {
+      "id": "windows-scope-case-lower",
+      "payload": {"workspace_root": "D:\\Work\\case", "standards_root": "D:\\Runtime\\Plugin", "task_classes": ["explain"], "agent_adapter": "universal", "consumer_mode": true, "mutating": false},
+      "canonical_utf8_hex": "7b226167656e745f61646170746572223a22756e6976657273616c222c22636f6e73756d65725f6d6f6465223a747275652c226d75746174696e67223a66616c73652c227374616e64617264735f726f6f74223a22443a5c5c52756e74696d655c5c506c7567696e222c227461736b5f636c6173736573223a5b226578706c61696e225d2c22776f726b73706163655f726f6f74223a22443a5c5c576f726b5c5c63617365227d",
+      "digest": "sha256:03b03f1d373a28e8b6fcf81fabe07a1b22d3f5ec9488dc9ccfe193d91abe7b53"
+    },
+    {
+      "id": "windows-domain-case-upper",
+      "payload": {"workspace_root": "D:\\Work\\Case", "standards_root": "D:\\Runtime\\Plugin", "agent_adapter": "universal", "consumer_mode": true},
+      "canonical_utf8_hex": "7b226167656e745f61646170746572223a22756e6976657273616c222c22636f6e73756d65725f6d6f6465223a747275652c227374616e64617264735f726f6f74223a22443a5c5c52756e74696d655c5c506c7567696e222c22776f726b73706163655f726f6f74223a22443a5c5c576f726b5c5c43617365227d",
+      "digest": "sha256:a025116a17bffefad70881f69bacfb756146392cdad2c7c2880c5f5849604eaf"
+    },
+    {
+      "id": "windows-domain-case-lower",
+      "payload": {"workspace_root": "D:\\Work\\case", "standards_root": "D:\\Runtime\\Plugin", "agent_adapter": "universal", "consumer_mode": true},
+      "canonical_utf8_hex": "7b226167656e745f61646170746572223a22756e6976657273616c222c22636f6e73756d65725f6d6f6465223a747275652c227374616e64617264735f726f6f74223a22443a5c5c52756e74696d655c5c506c7567696e222c22776f726b73706163655f726f6f74223a22443a5c5c576f726b5c5c63617365227d",
+      "digest": "sha256:defb5f49bda765b07bfb732eb58637210d0a693aa8cf46a8600625656c58bf81"
+    },
+    {
+      "id": "posix-scope-case-upper",
+      "payload": {"workspace_root": "/workspace/Case", "standards_root": "/opt/idev/plugin", "task_classes": ["explain"], "agent_adapter": "universal", "consumer_mode": false, "mutating": false},
+      "canonical_utf8_hex": "7b226167656e745f61646170746572223a22756e6976657273616c222c22636f6e73756d65725f6d6f6465223a66616c73652c226d75746174696e67223a66616c73652c227374616e64617264735f726f6f74223a222f6f70742f696465762f706c7567696e222c227461736b5f636c6173736573223a5b226578706c61696e225d2c22776f726b73706163655f726f6f74223a222f776f726b73706163652f43617365227d",
+      "digest": "sha256:2698f9c839268e2c5afaba05b1648d31bc31e5aa6e92f4aa0fed27ebda6bc98d"
+    },
+    {
+      "id": "posix-scope-case-lower",
+      "payload": {"workspace_root": "/workspace/case", "standards_root": "/opt/idev/plugin", "task_classes": ["explain"], "agent_adapter": "universal", "consumer_mode": false, "mutating": false},
+      "canonical_utf8_hex": "7b226167656e745f61646170746572223a22756e6976657273616c222c22636f6e73756d65725f6d6f6465223a66616c73652c226d75746174696e67223a66616c73652c227374616e64617264735f726f6f74223a222f6f70742f696465762f706c7567696e222c227461736b5f636c6173736573223a5b226578706c61696e225d2c22776f726b73706163655f726f6f74223a222f776f726b73706163652f63617365227d",
+      "digest": "sha256:2eba248a8b15b4fd0743ff60e0cdb315bf87eba90fc7044c7ae68fa36aee67ec"
+    },
+    {
+      "id": "posix-domain-case-upper",
+      "payload": {"workspace_root": "/workspace/Case", "standards_root": "/opt/idev/plugin", "agent_adapter": "universal", "consumer_mode": false},
+      "canonical_utf8_hex": "7b226167656e745f61646170746572223a22756e6976657273616c222c22636f6e73756d65725f6d6f6465223a66616c73652c227374616e64617264735f726f6f74223a222f6f70742f696465762f706c7567696e222c22776f726b73706163655f726f6f74223a222f776f726b73706163652f43617365227d",
+      "digest": "sha256:9805f0acd3db5d9d1225300606aa8f62b5aa72102e3b5e12c2a808d2e4c13e07"
+    },
+    {
+      "id": "posix-domain-case-lower",
+      "payload": {"workspace_root": "/workspace/case", "standards_root": "/opt/idev/plugin", "agent_adapter": "universal", "consumer_mode": false},
+      "canonical_utf8_hex": "7b226167656e745f61646170746572223a22756e6976657273616c222c22636f6e73756d65725f6d6f6465223a66616c73652c227374616e64617264735f726f6f74223a222f6f70742f696465762f706c7567696e222c22776f726b73706163655f726f6f74223a222f776f726b73706163652f63617365227d",
+      "digest": "sha256:fdcd79c2ccfbbeb7f6cb3d0e8d2cead4be69e57f311be7e9b5d45d9aa3a801bf"
+    }
+  ]
+}

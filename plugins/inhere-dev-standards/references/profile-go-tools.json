@@ -1,0 +1,7 @@
+{
+  "$schema": "../schemas/profile.schema.json",
+  "id": "go-tools",
+  "description": "Go tools workspace",
+  "extends": ["ai-workspace"],
+  "modules": ["go"]
+}

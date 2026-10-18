@@ -1,0 +1,15 @@
+{
+  "description": "IDEV-STD SUPMODE continuation Stop hook.",
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ${CLAUDE_PLUGIN_ROOT}/hooks/claude-stop-hook.js"
+          }
+        ]
+      }
+    ]
+  }
+}

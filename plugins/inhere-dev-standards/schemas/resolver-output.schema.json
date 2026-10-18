@@ -1,0 +1,273 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "inhere-dev-standards://resolver-output/v1",
+  "type": "object",
+  "required": [
+    "plugin_version",
+    "standards_version",
+    "standards_revision",
+    "standards_dirty",
+    "standards_identity_source",
+    "standards_root_role",
+    "consumer_mode",
+    "requested_agent",
+    "agent_adapter",
+    "session_fingerprint",
+    "standards_root",
+    "workspace_root",
+    "task_classes",
+    "profiles",
+    "modules",
+    "required_rule_files",
+    "available_workflow_skills",
+    "required_skill_files",
+    "local_context_files",
+    "effective_rules",
+    "template_versions",
+    "warnings",
+    "binding_status"
+  ],
+  "properties": {
+    "plugin_version": {
+      "type": "string"
+    },
+    "standards_version": {
+      "type": "string"
+    },
+    "standards_revision": {
+      "type": "string"
+    },
+    "standards_dirty": {
+      "type": "boolean"
+    },
+    "standards_identity_source": {
+      "enum": [
+        "git",
+        "unavailable"
+      ]
+    },
+    "standards_root_role": {
+      "enum": [
+        "source-checkout",
+        "runtime-release",
+        "unavailable"
+      ]
+    },
+    "consumer_mode": {
+      "type": "boolean"
+    },
+    "requested_agent": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]*$"
+    },
+    "agent_adapter": {
+      "enum": [
+        "universal",
+        "claude"
+      ]
+    },
+    "session_fingerprint": {
+      "type": "string",
+      "pattern": "^s2:[A-Za-z0-9_-]{22}$"
+    },
+    "standards_root": {
+      "type": "string"
+    },
+    "workspace_root": {
+      "type": "string"
+    },
+    "task_classes": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "enum": [
+          "baseline",
+          "explain",
+          "diagnose",
+          "bugfix",
+          "design",
+          "plan",
+          "implement",
+          "test",
+          "review",
+          "git",
+          "database",
+          "deploy",
+          "hardware",
+          "handoff",
+          "unknown"
+        ]
+      }
+    },
+    "profiles": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string"
+      }
+    },
+    "modules": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string"
+      }
+    },
+    "required_rule_files": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string"
+      }
+    },
+    "rule_pack": {
+      "type": "object",
+      "required": [
+        "name",
+        "release",
+        "revision"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]*$"
+        },
+        "release": {
+          "type": "string",
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+        },
+        "revision": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$"
+        }
+      },
+      "additionalProperties": false
+    },
+    "pack_rule_files": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^pack/[a-z][a-z0-9-]*/references/rules-[a-z0-9-]+\\.md$"
+      }
+    },
+    "available_workflow_skills": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string"
+      }
+    },
+    "required_skill_files": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string"
+      }
+    },
+    "local_context_files": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string"
+      }
+    },
+    "effective_rules": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "rule_id",
+          "source_module",
+          "status",
+          "excluded_scopes",
+          "parameters",
+          "applied_exception_ids"
+        ],
+        "properties": {
+          "rule_id": {
+            "type": "string"
+          },
+          "source_module": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "active"
+            ]
+          },
+          "excluded_scopes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "parameters": {
+            "type": "object"
+          },
+          "applied_exception_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "template_versions": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": [
+          "string",
+          "object"
+        ]
+      }
+    },
+    "binding_status": {
+      "type": "string",
+      "enum": [
+        "BOUND",
+        "UNBOUND"
+      ]
+    }
+  },
+  "oneOf": [
+    {
+      "properties": {
+        "consumer_mode": {
+          "const": false
+        }
+      }
+    },
+    {
+      "properties": {
+        "consumer_mode": {
+          "const": true
+        },
+        "standards_identity_source": {
+          "const": "git"
+        },
+        "standards_root_role": {
+          "const": "runtime-release"
+        },
+        "standards_dirty": {
+          "const": false
+        }
+      },
+      "required": [
+        "consumer_mode",
+        "standards_identity_source",
+        "standards_root_role",
+        "standards_dirty"
+      ]
+    }
+  ],
+  "additionalProperties": false
+}

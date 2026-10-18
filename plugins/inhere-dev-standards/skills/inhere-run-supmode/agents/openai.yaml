@@ -1,0 +1,4 @@
+interface:
+  display_name: "Inhere SUPMODE Runner"
+  short_description: "Execute approved plans through verified stages"
+  default_prompt: "Use $inhere-run-supmode to verify any required Preparation/Readiness chain and execute this approved plan under the current explicit request."

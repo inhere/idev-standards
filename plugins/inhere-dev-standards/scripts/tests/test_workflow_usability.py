@@ -1,0 +1,89 @@
+"""Regression coverage for draft validation -> Git candidate -> preflight."""
+import importlib.util
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+PLUGIN = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(PLUGIN / 'scripts'))
+import git_candidate_revision as candidate
+
+
+def load(name, path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+document = load('usability_document', PLUGIN / 'skills/inhere-doc-workflow/scripts/validate_document.py')
+preflight = load('usability_preflight', PLUGIN / 'skills/inhere-run-supmode/scripts/validate_preflight.py')
+
+
+class WorkflowUsabilityTests(unittest.TestCase):
+    def setUp(self):
+        base = PLUGIN.parents[1] / 'tmp/_cache/main/workflow-usability'
+        base.mkdir(parents=True, exist_ok=True)
+        self.temp = tempfile.TemporaryDirectory(dir=base)
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.path = self.root / 'plan.md'
+        self.text = (PLUGIN / 'skills/inhere-doc-workflow/assets/templates/plan.md').read_text(encoding='utf-8')
+        replacements = {'version': '0.1', 'date': '2026-09-10', 'author': 'Test', 'host_or_non_offline_action': 'NOT_APPLICABLE', 'capability_id': 'CAP-01', 'decision': 'DIRECT_REUSE'}
+        import re
+        self.text = re.sub(r'\{\{([^}]+)\}\}', lambda m: replacements.get(m[1], 'fixture'), self.text)
+        self.path.write_text(self.text, encoding='utf-8')
+
+    def git(self, *args):
+        return subprocess.run(['git', '-C', str(self.root), *args], check=True, capture_output=True, text=True).stdout.strip()
+
+    def commit(self):
+        self.git('init', '-q')
+        self.git('config', 'user.name', 'Test')
+        self.git('config', 'user.email', 'test@example.invalid')
+        self.git('add', 'plan.md')
+        self.git('commit', '-qm', 'fixture')
+
+    def test_draft_missing_metadata_fails_before_commit(self):
+        self.path.write_text(self.text.split('\n', 1)[1], encoding='utf-8')
+        self.assertIn('TEMPLATE_METADATA_INVALID', document.validate(self.path, 'plan', False))
+
+    def test_identity_collects_independent_failures(self):
+        text = self.text.split('\n', 1)[1].replace('Draft 0.1', 'Draft v0.1').replace('| 0.1 |', '| invalid |')
+        errors = candidate.validate_document_identity(text, {'plan'})
+        self.assertIn('TEMPLATE_METADATA_INVALID', errors)
+        self.assertIn('REVISION_INVALID', errors)
+        self.assertIn('REVISION_TABLE_INVALID', errors)
+
+    def test_candidate_cli_and_proof_agree(self):
+        self.commit()
+        result = subprocess.run([sys.executable, str(PLUGIN / 'scripts/git_candidate_revision.py'), '--git-root', str(self.root), '--subject-path', 'plan.md', '--kind', 'plan'], capture_output=True, text=True, encoding='utf-8')
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        data = json.loads(result.stdout)
+        self.assertEqual(self.git('rev-parse', 'HEAD'), data['candidate']['commit'])
+        self.assertEqual('0.1', data['candidate']['document_revision'])
+        self.assertTrue(candidate.validate_candidate(data['candidate'], {'plan'}, PLUGIN).ok)
+
+    def test_diagnostic_preserves_specific_cause(self):
+        self.path.write_text(self.text.split('\n', 1)[1], encoding='utf-8')
+        self.commit()
+        value = dict(git_root=str(self.root), commit=self.git('rev-parse', 'HEAD'), subject_path='plan.md', document_revision='0.1')
+        diagnostic = candidate.candidate_diagnostic(value, {'plan'}, PLUGIN)
+        self.assertEqual('TEMPLATE_METADATA_INVALID', diagnostic['cause_code'])
+        self.assertEqual('plan.md', diagnostic['subject_path'])
+        self.assertIn('template_id', diagnostic['repair_hint'])
+        self.assertEqual(['PLAN_GIT_DOCUMENT_REVISION_MISMATCH'], preflight._validate_git_plan_candidate_v2(value))
+
+    def test_candidate_cli_does_not_invent_uncommitted_subject(self):
+        self.commit()
+        result = subprocess.run([sys.executable, str(PLUGIN / 'scripts/git_candidate_revision.py'), '--git-root', str(self.root), '--subject-path', 'missing.md', '--kind', 'plan'], capture_output=True, text=True, encoding='utf-8')
+        self.assertNotEqual(0, result.returncode)
+        self.assertNotIn('candidate', json.loads(result.stdout))
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "inhere-dev-standards://workspace-probe-output/v1",
+  "type": "object",
+  "required": [
+    "command",
+    "binding_status",
+    "action",
+    "workspace_search_start",
+    "workspace_root",
+    "manifest_path",
+    "managed_entry_files"
+  ],
+  "properties": {
+    "command": {
+      "const": "probe"
+    },
+    "binding_status": {
+      "enum": [
+        "BOUND",
+        "UNBOUND"
+      ]
+    },
+    "action": {
+      "enum": [
+        "RESOLVE",
+        "SKIP",
+        "BASELINE"
+      ]
+    },
+    "workspace_search_start": {
+      "type": "string",
+      "minLength": 1
+    },
+    "workspace_root": {
+      "type": "string",
+      "minLength": 1
+    },
+    "manifest_path": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "managed_entry_files": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "additionalProperties": false
+}

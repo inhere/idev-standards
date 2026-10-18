@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "inhere-dev-standards://trusted-launcher-compatibility/v1",
+  "type": "object",
+  "required": ["$schema", "policy_version", "plugin_version", "standards_version", "launcher_version", "resolver_response", "schemas", "claude_cli", "trusted_failure_fallback"],
+  "properties": {
+    "$schema": {"const": "inhere-dev-standards://trusted-launcher-compatibility/v1"},
+    "policy_version": {"const": "1.0.0"},
+    "plugin_version": {"const": "0.27.0"},
+    "standards_version": {"const": "1.12.0"},
+    "launcher_version": {"const": "1.1.0"},
+    "resolver_response": {"const": "full"},
+    "schemas": {"type": "object", "required": ["bundle", "report", "manifest", "evidence_index"], "properties": {"bundle": {"const": "inhere-dev-standards://trusted-launcher-bundle/v1"}, "report": {"const": "inhere-dev-standards://trusted-launcher-report/v1"}, "manifest": {"const": "inhere-dev-standards://trusted-launcher-manifest/v2"}, "evidence_index": {"const": "inhere-dev-standards://trusted-launcher-evidence-index/v1"}}, "additionalProperties": false},
+    "claude_cli": {"type": "object", "required": ["supported_versions", "unknown_version"], "properties": {"supported_versions": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"}}, "unknown_version": {"const": "fail_closed"}, "builtin_plugins": {"type": "object", "additionalProperties": {"type": "array", "uniqueItems": true, "items": {"type": "string", "pattern": "^cc-plugin-[a-z0-9-]+$"}}}}, "additionalProperties": false},
+    "trusted_failure_fallback": {"const": "forbidden"}
+  },
+  "additionalProperties": false
+}

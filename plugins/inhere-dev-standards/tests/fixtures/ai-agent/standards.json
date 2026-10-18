@@ -1,0 +1,6 @@
+{
+  "$schema": "inhere-dev-standards://workspace-manifest/v1",
+  "profiles": ["go-tools"],
+  "local_context": ["workspace.md"],
+  "exceptions": []
+}

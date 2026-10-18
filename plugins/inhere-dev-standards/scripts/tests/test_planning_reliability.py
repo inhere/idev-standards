@@ -1,0 +1,1129 @@
+from __future__ import annotations
+
+import base64
+import copy
+import hashlib
+import importlib.util
+import json
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+
+PLUGIN_ROOT = Path(__file__).resolve().parents[2]
+FIXTURE_ROOT = Path(__file__).parent / "fixtures" / "planning-reliability"
+REPO_CONTENT_ROOT = FIXTURE_ROOT / "repo-content"
+SUBJECT_PLAN_PATH = "docs/plans/2026-08-05-planning-workflow-git-native-simplification-plan.md"
+SUBJECT_DESIGN_PATH = "docs/design/2026-08-05-planning-workflow-git-native-simplification-design.md"
+IMPL_PLAN_PATH = "docs/plans/2026-08-07-git-candidate-revision-compatibility-hotfix-plan.md"
+IMPL_REPORT_PATHS = (
+    "docs/review/git-candidate-revision-compatibility-hotfix-implementation/r01-0.3-standards-review.md",
+    "docs/review/git-candidate-revision-compatibility-hotfix-implementation/r01-0.3-spec-review.md",
+    "docs/review/git-candidate-revision-compatibility-hotfix-implementation/r02-0.3-standards-review.md",
+    "docs/review/git-candidate-revision-compatibility-hotfix-implementation/r02-0.3-spec-review.md",
+)
+R01_DEPENDENCY_EXCERPT = (
+    "- 证据：`tmp/_cache/main/git-candidate-revision-hotfix/w5-processes-attempt1/"
+    "skill-load.stderr.txt` 首次运行明确因 `ModuleNotFoundError: No module named 'yaml'` "
+    "失败。final `w5-tests.json` 中四个 `quick_validate.py` 与一个 `validate_plugin.py` record虽"
+    "exit `0`，却统一注入 `PYTHONPATH=C:/idev/other-workspace/tool/tmp/"
+    "skill-validate-deps`；该路径位于另一Git workspace的mutable `tmp/`，不属于candidate root。"
+    "receipt未绑定dependency bytes/hash、安装来源、lock identity、复现命令或该foreign workspace"
+    "的授权依据。"
+)
+PRODUCER_PATH = PLUGIN_ROOT / "skills/inhere-doc-workflow/scripts/planning_reliability.py"
+VALIDATOR_PATH = PLUGIN_ROOT / "skills/inhere-doc-workflow/scripts/validate_document.py"
+PROJECT_VALIDATOR_PATH = PLUGIN_ROOT / "scripts/validate_project.py"
+V2_SCHEMA_PATH = PLUGIN_ROOT / "schemas/document-workflow-artifacts-v2.schema.json"
+V1_SCHEMA_PATH = PLUGIN_ROOT / "schemas/document-workflow-artifacts.schema.json"
+V1_REGISTRY_PATH = PLUGIN_ROOT / "skills/inhere-doc-workflow/references/version-surfaces.json"
+V2_REGISTRY_PATH = PLUGIN_ROOT / "skills/inhere-doc-workflow/references/version-surfaces-v2.json"
+FIXTURE_FILES = (
+    "document-workflow-cases.json",
+    "review-loop-cases.json",
+    "plan-closure-cases.json",
+)
+FORBIDDEN_V1_EXPORTS = {
+    "build_subject_manifest",
+    "build_change_surface",
+    "build_frontier_closure",
+    "build_binder_coverage",
+    "build_approval_binding",
+    "build_task_packages",
+    "build_plan_closure",
+    "validate_bootstrap_companion",
+    "verify_version_surface_gate",
+    "validate_version_surface_lifecycle",
+}
+HISTORICAL_ONLY_SHA256 = {
+    "plugins/inhere-dev-standards/skills/inhere-doc-workflow/references/version-surfaces.json":
+        "f48800ea92cc8a9bdd7279221ba071993477591870c7d59f356f5d821e8ae936",
+}
+
+
+def load_module(name: str, path: Path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def load_json(path: Path) -> dict[str, object]:
+    value = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(value, dict):
+        raise AssertionError(f"{path} must be an object")
+    return value
+
+
+def run_git(root: Path, *args: str) -> str:
+    result = subprocess.run(
+        ["git", *args], cwd=root, capture_output=True, text=True, encoding="utf-8",
+        errors="replace", check=False,
+    )
+    if result.returncode != 0:
+        raise AssertionError(f"git {' '.join(args)} failed: {result.stderr}")
+    return result.stdout.strip()
+
+
+class GitNativeDocumentWorkflowTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.producer = load_module("planning_reliability_v2", PRODUCER_PATH)
+        cls.validator = load_module("validate_document_v2", VALIDATOR_PATH)
+        cls.project_validator = load_module("validate_project_hotfix", PROJECT_VALIDATOR_PATH)
+        cls._build_history_repository()
+
+    @staticmethod
+    def capability_plan_text() -> str:
+        return """## 范围、排除项与授权
+
+- `host_or_non_offline_action=REQUIRED`
+
+## Capability Discovery
+
+### Capability decisions
+
+| capability_id | required_capability | searched_candidates | direct_reuse | thin_adapter_or_owner_extension | decision | proven_gap | duplication_and_lifecycle_risk |
+|---|---|---|---|---|---|---|---|
+| CAP-01 | reuse | existing owner | yes | none | `DIRECT_REUSE` | none | owner=one;lifecycle=existing |
+| CAP-02 | adapter | existing owner | partial | thin adapter | `THIN_ADAPTER` | none | owner=one;lifecycle=existing |
+| CAP-03 | extension | existing owner | partial | owner extension | `OWNER_EXTENSION` | none | owner=one;lifecycle=existing |
+| CAP-04 | new module | existing owner | no | no | `MINIMAL_NEW_MODULE` | current acceptance gap | owner=one;lifecycle=existing |
+
+### New module candidates
+
+| candidate_id | capability_id | proposed_module | searched_candidates | direct_reuse_gap | thin_adapter_or_owner_extension_gap | proven_gap | unique_owner_and_lifecycle | deletion_or_merge_handling |
+|---|---|---|---|---|---|---|---|---|
+| MOD-01 | CAP-04 | minimal module | owner and stdlib | no direct seam | no safe extension | current acceptance gap | owner=one;lifecycle=existing | delete superseded helper |
+
+### Rejected new tools
+
+| rejected_candidate | capability_id | deletion_test_and_reason |
+|---|---|---|
+| extra wrapper | CAP-01 | deletion test proves direct reuse |
+"""
+
+    def mutate_capability_plan(self, text: str, mutation: str) -> str:
+        if mutation == "none":
+            return text
+        if mutation == "candidate-sentinel-only":
+            text = text.replace(
+                "| CAP-04 | new module | existing owner | no | no | `MINIMAL_NEW_MODULE` | current acceptance gap | owner=one;lifecycle=existing |",
+                "| CAP-04 | new module | existing owner | partial | owner extension | `OWNER_EXTENSION` | none | owner=one;lifecycle=existing |",
+            )
+            return re.sub(
+                r"(?ms)(### New module candidates\s+\n\|[^\n]+\|\n\|[^\n]+\|\n)\| MOD-01[^\n]+\|",
+                r"\1| NONE | none | none | none | none | none | none | none | none |",
+                text,
+            )
+        if mutation == "remove-capability-section":
+            return text.split("## Capability Discovery", 1)[0]
+        heading_for = {
+            "remove-decisions-table": "Capability decisions",
+            "remove-candidates-table": "New module candidates",
+            "remove-rejected-table": "Rejected new tools",
+        }
+        if mutation in heading_for:
+            heading = heading_for[mutation]
+            return re.sub(
+                rf"(?ms)^### {re.escape(heading)}\s*$.*?(?=^### |\Z)", "", text
+            )
+        if mutation == "candidate-link-missing":
+            return text.replace("| MOD-01 | CAP-04 |", "| MOD-01 | CAP-99 |")
+        if mutation == "candidate-none-conflict":
+            return text.replace(
+                "| MOD-01 | CAP-04 | minimal module | owner and stdlib | no direct seam | no safe extension | current acceptance gap | owner=one;lifecycle=existing | delete superseded helper |",
+                "| MOD-01 | CAP-04 | minimal module | owner and stdlib | no direct seam | no safe extension | current acceptance gap | owner=one;lifecycle=existing | delete superseded helper |\n| NONE | none | none | none | none | none | none | none | none |",
+            )
+        if mutation == "minimal-new-gap-none":
+            return text.replace(
+                "`MINIMAL_NEW_MODULE` | current acceptance gap", "`MINIMAL_NEW_MODULE` | none"
+            )
+        if mutation == "rejected-link-missing":
+            return text.replace("| extra wrapper | CAP-01 |", "| extra wrapper | CAP-99 |")
+        if mutation == "applicability-not-applicable":
+            return text.replace("host_or_non_offline_action=REQUIRED", "host_or_non_offline_action=NOT_APPLICABLE")
+        if mutation == "applicability-missing":
+            return text.replace("- `host_or_non_offline_action=REQUIRED`\n", "")
+        if mutation == "applicability-invalid":
+            return text.replace("host_or_non_offline_action=REQUIRED", "host_or_non_offline_action=AUTO")
+        if mutation == "applicability-duplicate":
+            return text.replace(
+                "- `host_or_non_offline_action=REQUIRED`",
+                "- `host_or_non_offline_action=REQUIRED`\n- `host_or_non_offline_action=NOT_APPLICABLE`",
+            )
+        raise AssertionError(f"unknown mutation: {mutation}")
+
+    def test_plan_capability_discovery_and_external_action_markdown_cases(self) -> None:
+        fixture = self.load_fixture("document-workflow-cases.json")
+        for case in fixture["plan_markdown_cases"]:
+            with self.subTest(case=case["case_id"]):
+                text = self.mutate_capability_plan(self.capability_plan_text(), case["mutation"])
+                errors = self.validator._validate_plan_capability_discovery(text, False)
+                errors.extend(self.validator._validate_plan_external_action_applicability(text, False))
+                self.assertEqual(case["expected_errors"], errors)
+
+    def test_plan_new_module_candidate_every_field_is_required(self) -> None:
+        fixture = self.load_fixture("document-workflow-cases.json")
+        text = self.capability_plan_text()
+        table = self.validator._table_after_heading(
+            self.validator._heading_section(text, 2, "Capability Discovery"),
+            "New module candidates",
+        )
+        self.assertIsNotNone(table)
+        header, rows = table
+        self.assertEqual(fixture["plan_candidate_required_fields"], header)
+        for field in fixture["plan_candidate_required_fields"]:
+            with self.subTest(field=field):
+                cells = rows[0].copy()
+                cells[header.index(field)] = ""
+                missing_row = "| " + " | ".join(cells) + " |"
+                mutated = text.replace(
+                    "| " + " | ".join(rows[0]) + " |", missing_row
+                )
+                self.assertEqual(
+                    ["CAPABILITY_REUSE_UNPROVEN"],
+                    self.validator._validate_plan_capability_discovery(mutated, False),
+                )
+
+    def test_supervisor_host_and_retrospective_fixture_is_bounded(self) -> None:
+        fixture = load_json(FIXTURE_ROOT / "supervisor-cases.json")
+        contract = fixture["host_guardrail_contract"]
+        self.assertEqual(
+            {
+                "applicable", "product_status", "consumer_status", "first_failure_layer",
+                "first_failure_code", "retry_class", "same_class_attempt_count",
+                "offline_corrective_status", "targeted_successor_count", "next_action",
+            },
+            set(contract["required_fields"]),
+        )
+        self.assertEqual(
+            {"product", "consumer", "aggregation", "lifecycle-persistence"},
+            set(contract["failure_layers"]),
+        )
+        self.assertEqual(1, contract["max_targeted_successors"])
+        self.assertIn("attempt_id", contract["retry_class_forbidden_dimensions"])
+        cases = fixture["retrospective_cases"]
+        self.assertEqual(1, sum(case["expected_prompt_count"] for case in cases))
+        self.assertEqual(
+            {"prior-complete", "prior-ambiguous", "unique-write-failure", "render", "recovery", "second-run", "competitor"},
+            {case["case_id"] for case in cases if case["expected_prompt_count"] == 0},
+        )
+
+    def test_plan_closure_retrospective_prompt_is_one_shot(self) -> None:
+        candidate = {
+            "git_root": "D:/repo",
+            "commit": "2" * 40,
+            "subject_path": "docs/plans/example.md",
+            "document_revision": "Draft 0.3",
+        }
+        self.assertEqual(
+            {"status": "ASK_RETROSPECTIVE", "prompt_count": 1},
+            self.producer.evaluate_retrospective_prompt(
+                plan_candidate=candidate,
+                trigger_owner="PLAN_CLOSURE_PROGRESS",
+                trigger_source="FIRST_COMPLETE_TRANSITION",
+                prior_complete_state="ABSENT",
+                unique_complete_write_succeeded=True,
+            ),
+        )
+        self.assertEqual(
+            {"status": "PRIOR_COMPLETE", "prompt_count": 0},
+            self.producer.evaluate_retrospective_prompt(
+                plan_candidate=candidate,
+                trigger_owner="PLAN_CLOSURE_PROGRESS",
+                trigger_source="FIRST_COMPLETE_TRANSITION",
+                prior_complete_state="EXISTS",
+                unique_complete_write_succeeded=True,
+            ),
+        )
+        self.assertEqual(
+            {"status": "NO_PROMPT", "prompt_count": 0},
+            self.producer.complete_progress_transition(
+                {"status": "IN_PROGRESS"}, plan_candidate=candidate,
+                prior_complete_state="ABSENT", unique_complete_write_succeeded=True,
+            ),
+        )
+        self.assertEqual(
+            {"status": "ASK_RETROSPECTIVE", "prompt_count": 1},
+            self.producer.complete_progress_transition(
+                {"status": "COMPLETE"}, plan_candidate=candidate,
+                prior_complete_state="ABSENT", unique_complete_write_succeeded=True,
+            ),
+        )
+
+    @classmethod
+    def _build_history_repository(cls) -> None:
+        """Materialize the fixture Git history at runtime so no host path or
+        commit ID is baked into the repository fixtures."""
+        root = Path(tempfile.mkdtemp(prefix="planning-fixture-repo-")).resolve()
+        cls.addClassCleanup(shutil.rmtree, root, True)
+        run_git(root, "init", "-q", "-b", "main")
+        run_git(root, "config", "user.name", "IDEV-STD Fixture")
+        run_git(root, "config", "user.email", "idev-std-fixture@example.invalid")
+
+        def commit(files: dict[str, str], message: str) -> str:
+            for relative, content in files.items():
+                target = root / relative
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(content, encoding="utf-8")
+            run_git(root, "add", "-A")
+            run_git(root, "commit", "-q", "-m", message)
+            return run_git(root, "rev-parse", "HEAD")
+
+        def content(name: str) -> str:
+            return (REPO_CONTENT_ROOT / name).read_text(encoding="utf-8")
+
+        def report_body(label: str, extra: str = "") -> str:
+            return f"# 评审报告 {label}\n\n- 结论：PASS\n{extra}"
+
+        commit_plan_01 = commit({SUBJECT_PLAN_PATH: content("plan-0.1.md")}, "plan 0.1")
+        commit_plan_02 = commit({SUBJECT_PLAN_PATH: content("plan-0.2.md")}, "plan 0.2")
+        commit_plan_03 = commit({SUBJECT_PLAN_PATH: content("plan-0.3.md")}, "plan 0.3")
+        commit_design_01 = commit({SUBJECT_DESIGN_PATH: content("design-0.1.md")}, "design 0.1")
+        impl_previous = commit(
+            {
+                IMPL_PLAN_PATH: content("hotfix-plan-0.3.md"),
+                IMPL_REPORT_PATHS[0]: report_body(
+                    "r01 standards", R01_DEPENDENCY_EXCERPT + "\n"
+                ),
+                IMPL_REPORT_PATHS[1]: report_body("r01 spec"),
+                IMPL_REPORT_PATHS[2]: report_body("r02 standards"),
+                IMPL_REPORT_PATHS[3]: report_body("r02 spec"),
+            },
+            "impl base: approved plan and reports",
+        )
+        impl_current = commit(
+            {"src/source-change.txt": "implementation source advance\n"},
+            "impl source advance",
+        )
+        report_blobs = [
+            run_git(root, "rev-parse", f"{impl_previous}:{path}")
+            for path in IMPL_REPORT_PATHS
+        ]
+        cls.history_root = root
+        cls.impl_plan_blob = run_git(root, "rev-parse", f"{impl_previous}:{IMPL_PLAN_PATH}")
+        cls.impl_tree_oid = run_git(root, "rev-parse", f"{impl_previous}^{{tree}}")
+        cls.repo_tokens = {
+            "@GIT_ROOT@": root.as_posix(),
+            "@COMMIT_PLAN_0_1@": commit_plan_01,
+            "@COMMIT_PLAN_0_2@": commit_plan_02,
+            "@COMMIT_PLAN_0_3@": commit_plan_03,
+            "@COMMIT_DESIGN_0_1@": commit_design_01,
+            "@IMPL_PREVIOUS_COMMIT@": impl_previous,
+            "@IMPL_CURRENT_COMMIT@": impl_current,
+            "@IMPL_REPORT_COMMIT@": impl_previous,
+            "@IMPL_R01_STANDARDS_BLOB@": report_blobs[0],
+            "@IMPL_R01_SPEC_BLOB@": report_blobs[1],
+            "@IMPL_R02_STANDARDS_BLOB@": report_blobs[2],
+            "@IMPL_R02_SPEC_BLOB@": report_blobs[3],
+        }
+
+    @classmethod
+    def load_fixture(cls, filename: str) -> dict[str, object]:
+        text = (FIXTURE_ROOT / filename).read_text(encoding="utf-8")
+        for token, value in cls.repo_tokens.items():
+            text = text.replace(token, value)
+        value = json.loads(text)
+        if not isinstance(value, dict):
+            raise AssertionError(f"{filename} must be an object")
+        return value
+
+    def implementation_source_ledger(self) -> dict[str, object]:
+        fixture = self.load_fixture("review-loop-cases.json")[
+            "implementation_source_case"
+        ]
+        candidates = {
+            1: {
+                "git_root": fixture["git_root"],
+                "commit": fixture["previous_commit"],
+                "subject_path": fixture["subject_path"],
+                "document_revision": fixture["document_revision"],
+            },
+            2: {
+                "git_root": fixture["git_root"],
+                "commit": fixture["current_commit"],
+                "subject_path": fixture["subject_path"],
+                "document_revision": fixture["document_revision"],
+            },
+        }
+        receipts = []
+        for index, report in enumerate(fixture["reports"]):
+            round_number = report["round"]
+            blocker = {
+                "finding_id": f"ILCP-W3-{report['axis'].split('/')[0].upper()}",
+                "severity": "HIGH",
+                "disposition": "CORE_BLOCKING",
+                "evidence": "the old validator rejects source-only candidate progression",
+                "impact": "the truthful implementation ledger cannot close",
+                "recommendation": "validate blocker-driven source descendants",
+            }
+            direct_paths = sorted([fixture["subject_path"], report["path"]])
+            receipts.append({
+                "round": round_number,
+                "candidate": copy.deepcopy(candidates[round_number]),
+                "axis": report["axis"],
+                "reviewer_id": f"reviewer-{index}",
+                "session_id": f"session-{index}",
+                "author_id": "author",
+                "coordinator_relationship": "INDEPENDENT",
+                "actual_read_scope": direct_paths,
+                "scope_evidence": {
+                    "projection_contract": "inhere-dev-standards://review-read-scope/v1",
+                    "source_report": report["path"],
+                    "source_report_commit_oid": fixture["source_report_commit"],
+                    "source_report_blob_oid": report["blob"],
+                    "direct_repo_paths": direct_paths,
+                    "expanded_repo_manifests": [],
+                    "external_inputs": [],
+                },
+                "sections": ["implementation-source"],
+                "dependency_edges": [],
+                "global_invariants": ["approved plan identity remains immutable"],
+                "findings": [blocker] if round_number == 1 else [],
+                "verdict": "BLOCKED" if round_number == 1 else "PASS",
+            })
+        return {
+            "artifact_type": "review_ledger",
+            "schema_version": "2.1.0",
+            "candidate_progression": "IMPLEMENTATION_SOURCE",
+            "candidate": candidates[2],
+            "author_id": "author",
+            "required_rounds": [1, 2],
+            "required_sections": ["implementation-source"],
+            "required_axes": ["Standards/Governance", "Spec/Executability"],
+            "receipts": receipts,
+            "dependency_edges": [],
+            "global_invariants": ["approved plan identity remains immutable"],
+            "open_core_blockers": [],
+            "status": "PASS",
+        }
+
+    def eight_round_blocked_ledger(self, last_round: int) -> dict[str, object]:
+        root = Path(tempfile.mkdtemp(prefix="idev-std-round-limit-")).resolve()
+        self.addCleanup(shutil.rmtree, root, True)
+        run_git(root, "init", "-q", "-b", "main")
+        run_git(root, "config", "user.name", "IDEV-STD Fixture")
+        run_git(root, "config", "user.email", "idev-std-fixture@example.invalid")
+        base = (REPO_CONTENT_ROOT / "plan-0.3.md").read_text(encoding="utf-8")
+        subject = "docs/plans/round-limit-plan.md"
+        candidates: dict[int, dict[str, str]] = {}
+        for number in range(1, 9):
+            revision = f"0.{number}"
+            # The status line and the revision table must agree on each candidate.
+            rows = "".join(f"| 0.{index} | 2026-08-0{index} | fixture |\n" for index in range(1, number + 1))
+            text = re.sub(
+                r"(\| --- \| --- \| --- \|\n)(?:\|.*\|\n)+",
+                lambda match: match.group(1) + rows,
+                base.replace("> 状态：Draft 0.3", f"> 状态：Draft {revision}"),
+            )
+            target = root / subject
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(text, encoding="utf-8")
+            run_git(root, "add", "-A")
+            run_git(root, "commit", "-q", "-m", f"plan {revision}")
+            candidates[number] = {
+                "git_root": root.as_posix(),
+                "commit": run_git(root, "rev-parse", "HEAD"),
+                "subject_path": subject,
+                "document_revision": revision,
+            }
+        receipts = []
+        for number in range(1, last_round + 1):
+            for axis, reviewer in (("Standards/Governance", "a"), ("Spec/Executability", "b")):
+                receipts.append({
+                    "round": number,
+                    "candidate": copy.deepcopy(candidates[number]),
+                    "axis": axis,
+                    "reviewer_id": f"reviewer-{reviewer}",
+                    "session_id": f"session-{reviewer}-{number}",
+                    "author_id": "author",
+                    "coordinator_relationship": "INDEPENDENT",
+                    "actual_read_scope": [subject],
+                    "sections": ["scope", "tasks"],
+                    "dependency_edges": [{"from": "scope", "to": "tasks"}],
+                    "global_invariants": ["approved scope stays frozen"],
+                    "findings": [{
+                        "finding_id": f"B-{reviewer}-{number}",
+                        "severity": "HIGH",
+                        "disposition": "CORE_BLOCKING",
+                        "evidence": "plan task",
+                        "impact": "[BUG] the task is not executable",
+                        "recommendation": "fix the task",
+                    }],
+                    "verdict": "BLOCKED",
+                })
+        return {
+            "artifact_type": "review_ledger",
+            "schema_version": "2.0.0",
+            "candidate": copy.deepcopy(candidates[last_round]),
+            "author_id": "author",
+            "required_rounds": list(range(1, last_round + 1)),
+            "required_sections": ["scope", "tasks"],
+            "required_axes": ["Standards/Governance", "Spec/Executability"],
+            "receipts": receipts,
+            "dependency_edges": [{"from": "scope", "to": "tasks"}],
+            "global_invariants": ["approved scope stays frozen"],
+            "open_core_blockers": [f"B-a-{last_round}", f"B-b-{last_round}"],
+            "status": "BLOCKED",
+        }
+
+    def test_review_limit_reached_only_at_round_eight(self) -> None:
+        self.assertEqual(
+            ["REVIEW_LIMIT_REACHED"],
+            self.validator.validate_companion_artifact_v2(self.eight_round_blocked_ledger(8)),
+        )
+        self.assertEqual(
+            [],
+            self.validator.validate_companion_artifact_v2(self.eight_round_blocked_ledger(7)),
+        )
+
+    def test_implementation_source_progression_accepts_blocker_driven_descendant(self) -> None:
+        self.assertEqual(
+            [],
+            self.validator.validate_companion_artifact_v2(self.implementation_source_ledger()),
+        )
+
+    def test_implementation_source_progression_negative_matrix(self) -> None:
+        unchanged = self.implementation_source_ledger()
+        previous = copy.deepcopy(unchanged["receipts"][0]["candidate"])
+        unchanged["candidate"] = copy.deepcopy(previous)
+        for receipt in unchanged["receipts"][2:]:
+            receipt["candidate"] = copy.deepcopy(previous)
+        self.assertEqual(
+            ["BLOCKER_CLOSURE_CANDIDATE_UNCHANGED"],
+            self.validator.validate_companion_artifact_v2(unchanged),
+        )
+
+        unnecessary = self.implementation_source_ledger()
+        for receipt in unnecessary["receipts"][:2]:
+            receipt["findings"] = []
+            receipt["verdict"] = "PASS"
+        self.assertEqual(
+            ["REVIEW_IMPLEMENTATION_SOURCE_ADVANCE_NOT_REQUIRED"],
+            self.validator.validate_companion_artifact_v2(unnecessary),
+        )
+
+        ancestor = self.implementation_source_ledger()
+        previous_commit = ancestor["receipts"][0]["candidate"]["commit"]
+        current_commit = ancestor["receipts"][2]["candidate"]["commit"]
+        for receipt in ancestor["receipts"][:2]:
+            receipt["candidate"]["commit"] = current_commit
+        for receipt in ancestor["receipts"][2:]:
+            receipt["candidate"]["commit"] = previous_commit
+        ancestor["candidate"]["commit"] = previous_commit
+        self.assertEqual(
+            ["REVIEW_CANDIDATE_COMMIT_NOT_DESCENDANT"],
+            self.validator.validate_companion_artifact_v2(ancestor),
+        )
+
+        replay = self.implementation_source_ledger()
+        replay["required_rounds"] = [1, 2, 3]
+        replay_candidate = copy.deepcopy(replay["receipts"][0]["candidate"])
+        for index, source in enumerate(replay["receipts"][:2], start=4):
+            receipt = copy.deepcopy(source)
+            receipt["round"] = 3
+            receipt["candidate"] = copy.deepcopy(replay_candidate)
+            receipt["session_id"] = f"session-{index}"
+            receipt["findings"] = []
+            receipt["verdict"] = "PASS"
+            replay["receipts"].append(receipt)
+        replay["candidate"] = replay_candidate
+        self.assertEqual(
+            ["REVIEW_CANDIDATE_REPLAY"],
+            self.validator.validate_companion_artifact_v2(replay),
+        )
+
+    def test_review_ledger_2_1_document_progression_matches_2_0_semantics(self) -> None:
+        explicit = self.implementation_source_ledger()
+        explicit["candidate_progression"] = "DOCUMENT_REVISION"
+        expected = ["REVIEW_CANDIDATE_REVISION_NOT_INCREASING"]
+        self.assertEqual(expected, self.validator.validate_companion_artifact_v2(explicit))
+        self.assertEqual(expected, self.validator.validate_companion_artifact(explicit))
+        self.assertEqual(expected, self.validator.validate_default_companion_artifact(explicit))
+
+        legacy = copy.deepcopy(explicit)
+        legacy["schema_version"] = "2.0.0"
+        legacy.pop("candidate_progression")
+        for receipt in legacy["receipts"]:
+            receipt.pop("scope_evidence")
+        self.assertEqual(expected, self.validator.validate_companion_artifact_v2(legacy))
+
+    def test_review_scope_external_git_and_report_declaration_matrix(self) -> None:
+        ledger = self.implementation_source_ledger()
+        git_input = {
+            "kind": "GIT_PATH_AT_COMMIT",
+            "git_root": self.repo_tokens["@GIT_ROOT@"],
+            "commit_oid": self.repo_tokens["@IMPL_PREVIOUS_COMMIT@"],
+            "subject_path": IMPL_PLAN_PATH,
+            "git_mode": "100644",
+            "blob_oid": self.impl_plan_blob,
+            "purpose": "bind the approved historical plan",
+        }
+        ledger["receipts"][0]["scope_evidence"]["external_inputs"] = [git_input]
+        self.assertEqual([], self.validator.validate_companion_artifact_v2(ledger))
+
+        wrong_mode = copy.deepcopy(ledger)
+        wrong_mode["receipts"][0]["scope_evidence"]["external_inputs"][0][
+            "git_mode"
+        ] = "100755"
+        self.assertEqual(
+            ["REVIEW_SCOPE_EXTERNAL_GIT_PATH_IDENTITY_MISMATCH"],
+            self.validator.validate_companion_artifact_v2(wrong_mode),
+        )
+        tree_object = copy.deepcopy(ledger)
+        tree_object["receipts"][0]["scope_evidence"]["external_inputs"][0][
+            "commit_oid"
+        ] = self.impl_tree_oid
+        self.assertEqual(
+            ["REVIEW_SCOPE_EXTERNAL_GIT_COMMIT_TYPE_MISMATCH"],
+            self.validator.validate_companion_artifact_v2(tree_object),
+        )
+
+        report = self.implementation_source_ledger()
+        root = "C:/idev/other-workspace/tool/tmp/skill-validate-deps"
+        excerpt = R01_DEPENDENCY_EXCERPT
+        declaration = {
+            "kind": "FILESYSTEM_REPORT_DECLARATION",
+            "source_root": root,
+            "identity_claims": [{"claim_key": "PYTHONPATH_ROOT", "claim_value": root}],
+            "evidence_excerpt": excerpt,
+            "evidence_excerpt_sha256": "sha256:" + hashlib.sha256(excerpt.encode("utf-8")).hexdigest(),
+            "purpose": "bind the R01 dependency-root declaration",
+        }
+        report["receipts"][0]["scope_evidence"]["external_inputs"] = [declaration]
+        self.assertEqual([], self.validator.validate_companion_artifact_v2(report))
+        wrong_excerpt = copy.deepcopy(report)
+        wrong_excerpt["receipts"][0]["scope_evidence"]["external_inputs"][0][
+            "evidence_excerpt_sha256"
+        ] = "sha256:" + "0" * 64
+        self.assertEqual(
+            ["REVIEW_SCOPE_EXTERNAL_FILESYSTEM_REPORT_IDENTITY_MISMATCH"],
+            self.validator.validate_companion_artifact_v2(wrong_excerpt),
+        )
+
+        projection = self.implementation_source_ledger()
+        projection["receipts"][0]["scope_evidence"]["direct_repo_paths"].append("README.md")
+        self.assertEqual(
+            ["REVIEW_SCOPE_PROJECTION_MISMATCH"],
+            self.validator.validate_companion_artifact_v2(projection),
+        )
+
+        report_blob = self.implementation_source_ledger()
+        report_blob["receipts"][0]["scope_evidence"]["source_report_blob_oid"] = "0" * 40
+        self.assertEqual(
+            [
+                "REVIEW_SCOPE_SOURCE_REPORT_IDENTITY_MISMATCH",
+                "REVIEW_SCOPE_SOURCE_REPORT_UNVERIFIABLE",
+            ],
+            self.validator.validate_companion_artifact_v2(report_blob),
+        )
+
+    def test_implementation_source_sibling_and_merge_range_fail_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            run_git(root, "init", "-b", "main")
+            run_git(root, "config", "user.name", "IDEV-STD Test")
+            run_git(root, "config", "user.email", "idev-std-test@example.invalid")
+            plan_path = "docs/plans/fixture-plan.md"
+            plan = root / plan_path
+            plan.parent.mkdir(parents=True)
+            plan.write_text(
+                "<!-- template_id: plan; template_version: 1.1.0 -->\n"
+                "# Fixture plan\n\n> 状态：Draft 0.3 / 待实施\n\n## 修订记录\n\n"
+                "| 版本 | 日期 | 作者 | 摘要 |\n|---|---|---|---|\n"
+                "| 0.3 | 2026-08-08 | Test | active |\n| 0.2 | 2026-08-07 | Test | prior |\n",
+                encoding="utf-8",
+            )
+            report_paths = [
+                "docs/review/r01-standards.md", "docs/review/r01-spec.md",
+                "docs/review/r02-standards.md", "docs/review/r02-spec.md",
+            ]
+            for path in report_paths:
+                target = root / path
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(f"# {path}\n", encoding="utf-8")
+            source_root = "D:/historical/dependencies"
+            files = [{"path": "yaml/__init__.py", "bytes": 12, "sha256": "a" * 64}]
+            dependency_receipt = {
+                "artifact_type": "gcrc_validation_dependency_receipt",
+                "schema_version": "1.0.0",
+                "status": "PASS",
+                "source_snapshot": {
+                    "authority": "NON_AUTHORITATIVE_COPY_SOURCE_ONLY",
+                    "file_count": 1,
+                    "files": files,
+                    "path": source_root,
+                },
+            }
+            raw_receipt = json.dumps(
+                dependency_receipt, sort_keys=True, separators=(",", ":")
+            ).encode("utf-8")
+            receipt_digest = "sha256:" + hashlib.sha256(raw_receipt).hexdigest()
+            projection = {
+                "source_root": source_root,
+                "entries": [{
+                    "path": files[0]["path"], "size_bytes": files[0]["bytes"],
+                    "sha256": "sha256:" + files[0]["sha256"],
+                }],
+            }
+            projection_digest = "sha256:" + hashlib.sha256(
+                json.dumps(projection, sort_keys=True, separators=(",", ":")).encode("utf-8")
+            ).hexdigest()
+            snapshot_path = "docs/review/evidence/dependency-receipt.snapshot.json"
+            snapshot = root / snapshot_path
+            snapshot.parent.mkdir(parents=True, exist_ok=True)
+            snapshot.write_text(
+                json.dumps({
+                    "artifact_type": "external_receipt_snapshot",
+                    "schema_version": "1.0.0",
+                    "encoding": "BASE64_RFC4648_PADDED",
+                    "decoded_sha256": receipt_digest,
+                    "raw_bytes_base64": base64.b64encode(raw_receipt).decode("ascii"),
+                }, sort_keys=True, separators=(",", ":")),
+                encoding="utf-8",
+            )
+            (root / "reference.txt").write_text("reviewed\n", encoding="utf-8")
+            manifest_path = "docs/review/evidence/commit-diff.scope.json"
+            manifest_payload = {
+                "artifact_type": "review_scope_manifest",
+                "schema_version": "1.0.0",
+                "scope_kind": "COMMIT_DIFF",
+                "entries": ["reference.txt"],
+            }
+            manifest_raw = json.dumps(
+                manifest_payload, sort_keys=True, separators=(",", ":")
+            ).encode("utf-8")
+            (root / manifest_path).write_bytes(manifest_raw)
+            manifest_digest = "sha256:" + hashlib.sha256(manifest_raw).hexdigest()
+            run_git(root, "add", "--", "docs")
+            run_git(root, "commit", "-m", "test: add immutable plan and reports")
+            base = run_git(root, "rev-parse", "HEAD")
+            report_blobs = [run_git(root, "rev-parse", f"{base}:{path}") for path in report_paths]
+
+            (root / "source.txt").write_text("main\n", encoding="utf-8")
+            run_git(root, "add", "--", "source.txt")
+            run_git(root, "commit", "-m", "test: main source advance")
+            main_advance = run_git(root, "rev-parse", "HEAD")
+
+            run_git(root, "switch", "-c", "side", base)
+            (root / "side.txt").write_text("side\n", encoding="utf-8")
+            run_git(root, "add", "--", "side.txt")
+            run_git(root, "commit", "-m", "test: sibling source advance")
+            sibling = run_git(root, "rev-parse", "HEAD")
+
+            def ledger(previous: str, current: str) -> dict[str, object]:
+                value = self.implementation_source_ledger()
+                for index, receipt in enumerate(value["receipts"]):
+                    round_number = receipt["round"]
+                    receipt["candidate"] = {
+                        "git_root": str(root),
+                        "commit": previous if round_number == 1 else current,
+                        "subject_path": plan_path,
+                        "document_revision": "Draft 0.3",
+                    }
+                    direct = sorted([plan_path, report_paths[index]])
+                    receipt["actual_read_scope"] = direct
+                    evidence = receipt["scope_evidence"]
+                    evidence["source_report"] = report_paths[index]
+                    evidence["source_report_commit_oid"] = base
+                    evidence["source_report_blob_oid"] = report_blobs[index]
+                    evidence["direct_repo_paths"] = direct
+                value["candidate"] = copy.deepcopy(value["receipts"][2]["candidate"])
+                return value
+
+            snapshot_ledger = ledger(base, main_advance)
+            snapshot_input = {
+                "kind": "FILESYSTEM_SNAPSHOT_RECEIPT",
+                "source_root": source_root,
+                "receipt_snapshot_path": snapshot_path,
+                "receipt_sha256": receipt_digest,
+                "snapshot_pointer": "/source_snapshot",
+                "projection_sha256": projection_digest,
+                "entry_count": 1,
+                "authority": "NON_AUTHORITATIVE_COPY_SOURCE_ONLY",
+                "purpose": "bind historical dependency bytes",
+            }
+            snapshot_ledger["receipts"][0]["scope_evidence"]["external_inputs"] = [
+                snapshot_input
+            ]
+            for receipt in snapshot_ledger["receipts"]:
+                self.assertEqual(
+                    receipt["actual_read_scope"], receipt["scope_evidence"]["direct_repo_paths"]
+                )
+            self.assertEqual([], self.validator.validate_companion_artifact_v2(snapshot_ledger))
+            wrong_projection = copy.deepcopy(snapshot_ledger)
+            wrong_projection["receipts"][0]["scope_evidence"]["external_inputs"][0][
+                "projection_sha256"
+            ] = "sha256:" + "0" * 64
+            self.assertEqual(
+                ["REVIEW_SCOPE_EXTERNAL_FILESYSTEM_SNAPSHOT_MISMATCH"],
+                self.validator.validate_companion_artifact_v2(wrong_projection),
+            )
+            wrong_raw = copy.deepcopy(snapshot_ledger)
+            wrong_raw["receipts"][0]["scope_evidence"]["external_inputs"][0][
+                "receipt_sha256"
+            ] = "sha256:" + "0" * 64
+            self.assertEqual(
+                ["REVIEW_SCOPE_EXTERNAL_FILESYSTEM_RECEIPT_INVALID"],
+                self.validator.validate_companion_artifact_v2(wrong_raw),
+            )
+            wrong_count = copy.deepcopy(snapshot_ledger)
+            wrong_count["receipts"][0]["scope_evidence"]["external_inputs"][0][
+                "entry_count"
+            ] = 2
+            self.assertEqual(
+                ["REVIEW_SCOPE_EXTERNAL_FILESYSTEM_SNAPSHOT_MISMATCH"],
+                self.validator.validate_companion_artifact_v2(wrong_count),
+            )
+            envelope_text = snapshot.read_text(encoding="utf-8")
+            envelope = json.loads(envelope_text)
+            envelope["raw_bytes_base64"] += "\n"
+            snapshot.write_text(json.dumps(envelope, separators=(",", ":")), encoding="utf-8")
+            self.assertEqual(
+                ["REVIEW_SCOPE_EXTERNAL_FILESYSTEM_RECEIPT_INVALID"],
+                self.validator.validate_companion_artifact_v2(snapshot_ledger),
+            )
+            snapshot.write_text(envelope_text, encoding="utf-8")
+
+            manifest_ledger = ledger(base, main_advance)
+            evidence = manifest_ledger["receipts"][0]["scope_evidence"]
+            evidence["expanded_repo_manifests"] = [{
+                "path": manifest_path,
+                "sha256": manifest_digest,
+                "entry_count": 1,
+                "scope_kind": "COMMIT_DIFF",
+            }]
+            manifest_ledger["receipts"][0]["actual_read_scope"] = sorted(
+                [*evidence["direct_repo_paths"], "reference.txt"]
+            )
+            self.assertEqual([], self.validator.validate_companion_artifact_v2(manifest_ledger))
+            for field, value in (
+                ("sha256", "sha256:" + "0" * 64),
+                ("entry_count", 2),
+                ("scope_kind", "PROCESS_RECEIPT"),
+            ):
+                invalid_manifest = copy.deepcopy(manifest_ledger)
+                invalid_manifest["receipts"][0]["scope_evidence"][
+                    "expanded_repo_manifests"
+                ][0][field] = value
+                self.assertEqual(
+                    ["REVIEW_SCOPE_MANIFEST_INVALID"],
+                    self.validator.validate_companion_artifact_v2(invalid_manifest),
+                )
+
+            self.assertEqual(
+                ["REVIEW_CANDIDATE_COMMIT_NOT_DESCENDANT"],
+                self.validator.validate_companion_artifact_v2(ledger(main_advance, sibling)),
+            )
+
+            run_git(root, "switch", "main")
+            run_git(root, "merge", "--no-ff", "side", "-m", "test: merge source range")
+            merge_commit = run_git(root, "rev-parse", "HEAD")
+            self.assertEqual(
+                ["REVIEW_IMPLEMENTATION_MERGE_RANGE_UNSUPPORTED"],
+                self.validator.validate_companion_artifact_v2(ledger(base, merge_commit)),
+            )
+
+    def test_active_version_surface_registry_exact_cover(self) -> None:
+        # The registry moves to every release; read the current version
+        # instead of a literal (a literal here is itself an unregistered surface).
+        current = json.loads((PLUGIN_ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["version"]
+        findings = self.project_validator.validate_version_surface_registry_v2(PLUGIN_ROOT)
+        self.assertEqual([], [item.as_dict() for item in findings])
+
+        registry = self.producer.strict_json_loads(V2_REGISTRY_PATH.read_bytes())
+        active_plugin_surfaces = {
+            surface["surface_id"]
+            for surface in registry["surfaces"]
+            if surface["target_value"] == current
+        }
+        self.assertEqual(16, len(active_plugin_surfaces))
+        active_plugin_paths = {
+            surface["path"]
+            for surface in registry["surfaces"]
+            if surface["target_value"] == current
+        }
+        self.assertEqual(
+            {
+                "README.md",
+                "plugins/inhere-dev-standards/.claude-plugin/plugin.json",
+                "plugins/inhere-dev-standards/.codex-plugin/plugin.json",
+                "plugins/inhere-dev-standards/references/trusted-launcher-compatibility.json",
+                "plugins/inhere-dev-standards/schemas/trusted-launcher-compatibility.schema.json",
+                "plugins/inhere-dev-standards/schemas/trusted-launcher-manifest.schema.json",
+                "plugins/inhere-dev-standards/scripts/tests/integration/test_trusted_launcher_contracts.py",
+                "plugins/inhere-dev-standards/scripts/tests/test_schema_contracts.py",
+                "plugins/inhere-dev-standards/scripts/tests/test_trusted_launcher.py",
+                "plugins/inhere-dev-standards/scripts/validate_project.py",
+                "plugins/inhere-dev-standards/skills/inhere-load-standards/scripts/trusted_launcher.py",
+                "plugins/inhere-dev-standards/standards-catalog.json",
+            },
+            active_plugin_paths,
+        )
+        self.assertEqual(
+            {current},
+            {
+                surface["current_value"]
+                for surface in registry["surfaces"]
+                if surface["target_value"] == current
+            },
+        )
+        active_template_paths = {
+            surface["path"]
+            for surface in registry["surfaces"]
+            if (
+                surface["surface_id"]
+                in {
+                    "version-surface-doc-design-header",
+                    "version-surface-doc-design-index",
+                    "version-surface-doc-plan-header",
+                    "version-surface-doc-plan-index",
+                }
+                and surface["target_value"] in {"1.1.1", "1.2.0"}
+            )
+        }
+        self.assertEqual(
+            {
+                "plugins/inhere-dev-standards/skills/inhere-doc-workflow/assets/templates/design.md",
+                "plugins/inhere-dev-standards/skills/inhere-doc-workflow/assets/templates/plan.md",
+                "plugins/inhere-dev-standards/skills/inhere-doc-workflow/templates.json",
+            },
+            active_template_paths,
+        )
+
+        repository_root = PLUGIN_ROOT.parents[1]
+        historical_literals = {
+            "plugins/inhere-dev-standards/scripts/git_candidate_revision.py": 1,
+        }
+        for relative, expected_count in historical_literals.items():
+            text = (repository_root / relative).read_text(encoding="utf-8")
+            self.assertEqual(
+                expected_count,
+                len(self.project_validator._v2_historical_plugin_version_spans(relative, text)),
+                relative,
+            )
+            self.assertEqual(
+                {},
+                self.project_validator._v2_unclassified_version_counts(
+                    relative, text, {"0.13.1", "0.13.2"}
+                ),
+                relative,
+            )
+        historical_test = next(
+            relative
+            for relative in historical_literals
+            if relative.endswith("git_candidate_revision.py")
+        )
+        stale = (repository_root / historical_test).read_text(encoding="utf-8")
+        stale += '\nACTIVE_PLUGIN_VERSION = "0.13.1"\n'
+        self.assertEqual(
+            {"0.13.1": 1},
+            self.project_validator._v2_unclassified_version_counts(
+                historical_test, stale, {"0.13.1", "0.13.2"}
+            ),
+        )
+        for relative, expected in HISTORICAL_ONLY_SHA256.items():
+            actual = hashlib.sha256((repository_root / relative).read_bytes()).hexdigest()
+            self.assertEqual(expected, actual, relative)
+
+    def test_v2_schema_and_active_fixtures_have_no_generic_hash_identity(self) -> None:
+        schema = load_json(V2_SCHEMA_PATH)
+        self.assertEqual("2.0.0", schema["$defs"]["git_candidate"]["properties"]["schema_version"]["const"])
+        serialized = json.dumps(schema, sort_keys=True)
+        for forbidden in (
+            "artifact_sha256", "candidate_sha256", "criteria_sha256",
+            "package_hashes", "baseline_sha256", "member_hashes",
+        ):
+            self.assertNotIn(forbidden, serialized)
+        for filename in FIXTURE_FILES:
+            payload = self.load_fixture(filename)
+            self.assertEqual("1.0.0", payload["schema_version"])
+            self.assertEqual("2.0.0", payload["active_schema_version"])
+            self.assertTrue(payload["v2_artifact_cases"])
+
+    def test_all_v2_fixture_cases_dispatch_with_expected_errors(self) -> None:
+        for filename in FIXTURE_FILES:
+            payload = self.load_fixture(filename)
+            materialized: dict[str, dict[str, object]] = {}
+            for case in payload["v2_artifact_cases"]:
+                if "artifact" in case:
+                    artifact = copy.deepcopy(case["artifact"])
+                else:
+                    artifact = copy.deepcopy(materialized[case["base_case"]])
+                    mutations = (
+                        case["mutations"]
+                        if "mutations" in case
+                        else [case["mutation"]]
+                    )
+                    for mutation in mutations:
+                        if "receipt_index" in mutation:
+                            target = artifact["receipts"][mutation["receipt_index"]]
+                            if "candidate_field" in mutation:
+                                target["candidate"][mutation["candidate_field"]] = mutation["value"]
+                            elif "finding_index" in mutation:
+                                target["findings"][mutation["finding_index"]][mutation["field"]] = mutation["value"]
+                            else:
+                                target[mutation["field"]] = mutation["value"]
+                        elif "surface_index" in mutation:
+                            target = artifact["surfaces"][mutation["surface_index"]]
+                            if "delete_field" in mutation:
+                                del target[mutation["delete_field"]]
+                            else:
+                                target[mutation["field"]] = mutation["value"]
+                        elif "discovery_index" in mutation:
+                            artifact["discoveries"][mutation["discovery_index"]][mutation["field"]] = mutation["value"]
+                        else:
+                            artifact[mutation["field"]] = mutation["value"]
+                materialized[case["case_id"]] = artifact
+                errors = self.validator.validate_companion_artifact(artifact)
+                codes = {error.split(":", 1)[0] for error in errors}
+                with self.subTest(case_id=case["case_id"]):
+                    self.assertEqual(set(case["expected_errors"]), codes)
+
+    def test_default_builders_round_trip_all_v2_artifact_types(self) -> None:
+        sources: list[dict[str, object]] = []
+        for filename, case_ids in (
+            ("document-workflow-cases.json", {"v2-git-candidate-valid", "v2-version-surface-registry-valid"}),
+            ("review-loop-cases.json", {"v2-review-ledger-subject-round-closure-valid"}),
+            ("plan-closure-cases.json", {"v2-workspace-baseline-valid", "v2-progress-operational-discovery-valid"}),
+        ):
+            payload = self.load_fixture(filename)
+            sources.extend(
+                copy.deepcopy(case["artifact"])
+                for case in payload["v2_artifact_cases"]
+                if case["case_id"] in case_ids
+            )
+        self.assertEqual(5, len(sources))
+        for expected in sources:
+            payload = {
+                key: value for key, value in expected.items()
+                if key not in {"artifact_type", "schema_version"}
+            }
+            produced = self.producer.build_default_document_artifact(
+                expected["artifact_type"], payload
+            )
+            with self.subTest(artifact_type=expected["artifact_type"]):
+                self.assertEqual(expected, produced)
+                self.assertEqual([], self.validator.validate_default_companion_artifact(produced))
+                self.assertNotIn("artifact_sha256", json.dumps(produced, sort_keys=True))
+
+    def test_companion_cli_is_v2_only_and_bootstrap_cli_is_absent(self) -> None:
+        candidate = copy.deepcopy(self.load_fixture(
+            "document-workflow-cases.json"
+        )["v2_artifact_cases"][0]["artifact"])
+        request = {
+            "artifact_type": "git_candidate",
+            "payload": {
+                key: value for key, value in candidate.items()
+                if key not in {"artifact_type", "schema_version"}
+            },
+        }
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            input_path = root / "request.json"
+            output_path = root / "candidate.json"
+            input_path.write_text(json.dumps(request), encoding="utf-8")
+            self.assertEqual(0, self.producer.main([
+                "companion", "--input", str(input_path), "--output", str(output_path),
+            ]))
+            self.assertEqual(candidate, load_json(output_path))
+            with self.assertRaises(SystemExit):
+                self.producer.main([
+                    "bootstrap-companion", "--input", str(input_path), "--output", str(output_path),
+                ])
+
+    def test_validate_document_cli_routes_companion_to_active_strict_validator(self) -> None:
+        active = copy.deepcopy(self.load_fixture(
+            "document-workflow-cases.json"
+        )["v2_artifact_cases"][0]["artifact"])
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            active_path = root / "active.json"
+            active_path.write_text(json.dumps(active), encoding="utf-8")
+            accepted = subprocess.run(
+                [sys.executable, str(VALIDATOR_PATH), "--companion", str(active_path)],
+                capture_output=True, text=True, encoding="utf-8", check=False,
+            )
+            self.assertEqual(0, accepted.returncode, accepted.stdout + accepted.stderr)
+            self.assertEqual({"ok": True, "errors": []}, json.loads(accepted.stdout))
+
+            legacy = subprocess.run(
+                [sys.executable, str(VALIDATOR_PATH), "--companion", str(V1_REGISTRY_PATH)],
+                capture_output=True, text=True, encoding="utf-8", check=False,
+            )
+            self.assertEqual(1, legacy.returncode, legacy.stdout + legacy.stderr)
+            self.assertTrue(json.loads(legacy.stdout)["errors"][0].startswith("LEGACY_RUNTIME_REQUIRED:"))
+
+            positional = subprocess.run(
+                [sys.executable, str(VALIDATOR_PATH), str(active_path)],
+                capture_output=True, text=True, encoding="utf-8", check=False,
+            )
+            self.assertEqual(2, positional.returncode)
+            self.assertIn(
+                "provide --check-bundle, --companion PATH, or --kind KIND DOCUMENT",
+                positional.stderr,
+            )
+
+    def test_v1_artifact_routes_to_frozen_runtime_and_production_exports_are_absent(self) -> None:
+        legacy = load_json(V1_REGISTRY_PATH)
+        errors = self.validator.validate_default_companion_artifact(legacy)
+        self.assertEqual(1, len(errors))
+        self.assertTrue(errors[0].startswith("LEGACY_RUNTIME_REQUIRED:"))
+        self.assertIn("runtime-release-0.9.0", errors[0])
+        self.assertIn("b22857d6903ed01998665177184d4d607aa37331", errors[0])
+        self.assertEqual([], sorted(
+            name for name in FORBIDDEN_V1_EXPORTS if hasattr(self.producer, name)
+        ))
+        source = PRODUCER_PATH.read_text(encoding="utf-8")
+        self.assertNotIn("bootstrap-companion", source)
+        self.assertNotIn("verify_version_surface_gate", source)
+
+    def test_frozen_v1_contract_files_remain_identifiable_and_v2_registry_rebuilds(self) -> None:
+        legacy_schema = load_json(V1_SCHEMA_PATH)
+        legacy_registry = load_json(V1_REGISTRY_PATH)
+        self.assertEqual("1.0.0", legacy_schema["$defs"]["subject_manifest"]["properties"]["schema_version"]["const"])
+        self.assertEqual("1.0.0", legacy_registry["schema_version"])
+        active = self.producer.strict_json_loads(V2_REGISTRY_PATH.read_bytes())
+        rebuilt = self.producer.build_version_surface_registry_v2(
+            registry_version=active["registry_version"],
+            surfaces=active["surfaces"],
+            unrelated_literals=active.get("unrelated_literals"),
+        )
+        self.assertEqual(active, rebuilt)
+
+    def test_strict_json_rejects_duplicate_keys_and_nonfinite_numbers(self) -> None:
+        with self.assertRaisesRegex(Exception, "JSON_DUPLICATE_KEY"):
+            self.producer.strict_json_loads('{"owner":"a","owner":"b"}')
+        with self.assertRaisesRegex(Exception, "JSON_NON_FINITE_NUMBER"):
+            self.producer.strict_json_loads('{"value":NaN}')
+
+
+if __name__ == "__main__":
+    unittest.main()

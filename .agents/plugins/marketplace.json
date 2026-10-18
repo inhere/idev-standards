@@ -1,0 +1,20 @@
+{
+  "name": "inhere",
+  "interface": {
+    "displayName": "Inhere"
+  },
+  "plugins": [
+    {
+      "name": "inhere-dev-standards",
+      "source": {
+        "source": "local",
+        "path": "./plugins/inhere-dev-standards"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}

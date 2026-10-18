@@ -1,0 +1,136 @@
+{
+  "schema_version": 1,
+  "catalog": "standards-catalog.json",
+  "agent_adapters": {
+    "universal": {
+      "bootstrap_template": "templates/AGENTS.bootstrap.md",
+      "managed_entry": "AGENTS.md",
+      "skill_discovery": "agents-skills"
+    },
+    "claude": {
+      "bootstrap_template": "templates/CLAUDE.bootstrap.md",
+      "managed_entry": "CLAUDE.md",
+      "skill_discovery": "explicit-resolver"
+    }
+  },
+  "agent_aliases": {
+    "codex": "universal",
+    "kimi": "universal",
+    "pi": "universal"
+  },
+  "agent_entrypoints": {
+    "claude": {
+      "modes": ["autonomous_resolver", "trusted_launcher"],
+      "default_mode": "autonomous_resolver",
+      "trusted_launcher": {
+        "launcher": "skills/inhere-load-standards/scripts/trusted_launcher.py",
+        "bundle_schema": "schemas/trusted-launcher-bundle.schema.json",
+        "report_schema": "schemas/trusted-launcher-report.schema.json",
+        "manifest_schema": "schemas/trusted-launcher-manifest.schema.json",
+        "evidence_index_schema": "schemas/trusted-launcher-evidence-index.schema.json",
+        "compatibility_policy": "references/trusted-launcher-compatibility.json",
+        "verifier": "scripts/verify_trusted_launcher_evidence.py",
+        "fallback": "forbidden"
+      }
+    }
+  },
+  "contracts": [
+    {
+      "contract_id": "SR1137",
+      "route": "documentation",
+      "skill": "inhere-doc-workflow",
+      "required_skill_link": {
+        "from": "skills/inhere-doc-workflow/SKILL.md",
+        "to": "references/gates.md"
+      },
+      "artifacts": [
+        {
+          "path": "references/rules-router-gates.md",
+          "expected": {
+            "contract_id": "SR1137",
+            "role": "core-route",
+            "required": true,
+            "skill": "inhere-doc-workflow"
+          }
+        },
+        {
+          "path": "skills/inhere-doc-workflow/references/gates.md",
+          "expected": {
+            "business_logic_gate": {
+              "combine": "any",
+              "file_count": {"operator": ">", "value": 5},
+              "logic_line_count": {"operator": ">", "value": 300},
+              "outcome": {
+                "ask_design": true,
+                "human_approval_before_implementation": true,
+                "plan_required": true
+              }
+            },
+            "contract_id": "SR1137",
+            "role": "skill-detail",
+            "simple_move_gate": {
+              "condition": {
+                "file_count": {"operator": ">", "value": 5},
+                "logical_complexity": "simple-move-only"
+              },
+              "outcome": {
+                "design_required": false,
+                "human_approval_before_implementation": true,
+                "plan_required": true
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "contract_id": "SR1430.2",
+      "route": "supmode",
+      "skill": "inhere-run-supmode",
+      "required_skill_link": {
+        "from": "skills/inhere-run-supmode/SKILL.md",
+        "to": "references/gates.md"
+      },
+      "artifacts": [
+        {
+          "path": "references/rules-router-gates.md",
+          "expected": {
+            "contract_id": "SR1430.2",
+            "role": "core-route",
+            "required": true,
+            "skill": "inhere-run-supmode"
+          }
+        },
+        {
+          "path": "skills/inhere-run-supmode/references/gates.md",
+          "expected": {
+            "contract_id": "SR1430.2",
+            "context_gate": {
+              "action": "recommend-clear-before-continuous-execution",
+              "operator": ">",
+              "percent": 40
+            },
+            "preflight": {
+              "artifact": "plan-checking.md",
+              "authority_action_cardinality": "exactly-once",
+              "required_outcome": "PASS",
+              "severe_blocker_policy": {
+                "approved-safe-workaround": {
+                  "required": ["blocker_id", "disposition", "resolution_or_workaround", "why_safe", "approved_by"],
+                  "required_one_of": ["approval_evidence", "reference"]
+                },
+                "resolved": {
+                  "required": ["blocker_id", "disposition", "resolution_or_workaround", "resolution_evidence"],
+                  "required_one_of": ["rationale", "why_safe"]
+                }
+              },
+              "singleton_cardinality": "exactly-once-across-aliases"
+            },
+            "role": "skill-detail",
+            "supmode_entry": {"allowed_only_after_preflight_pass": true}
+          }
+        }
+      ]
+    }
+  ]
+}

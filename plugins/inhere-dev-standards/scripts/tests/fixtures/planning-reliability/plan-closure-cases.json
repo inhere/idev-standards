@@ -1,0 +1,92 @@
+{
+  "schema_version": "1.0.0",
+  "active_schema_version": "2.0.0",
+  "cases": [
+    {"case_id": "closure-owner-exact-cover", "artifact_type": "plan_closure_request", "input": {"discovered_paths": ["a.py", "b.py"], "owned_paths": ["a.py", "b.py"]}, "expected": {"status": "PASS", "reason": "OWNER_EXACT_COVER"}, "allowed_mutation": [], "forbidden_result": ["UNOWNED_PATH"]},
+    {"case_id": "closure-owner-overlap", "artifact_type": "plan_closure_request", "input": {"owners": {"FP-1": ["a.py"], "FP-2": ["a.py"]}}, "expected": {"status": "REJECTED", "reason": "OWNER_OVERLAP"}, "allowed_mutation": [], "forbidden_result": ["PASS"]},
+    {"case_id": "closure-unowned-path", "artifact_type": "plan_closure_request", "input": {"discovered_paths": ["a.py", "b.py"], "owned_paths": ["a.py"]}, "expected": {"status": "REJECTED", "reason": "UNOWNED_PATH"}, "allowed_mutation": [], "forbidden_result": ["PASS"]},
+    {"case_id": "closure-approval-binding-drift", "artifact_type": "plan_closure_request", "input": {"approved_sha256": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "current_sha256": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}, "expected": {"status": "REJECTED", "reason": "APPROVAL_BINDING_DRIFT"}, "allowed_mutation": [], "forbidden_result": ["PASS"]},
+    {"case_id": "closure-not-required-with-required-items", "artifact_type": "preparation_dependency_request", "input": {"required_ids": ["PREP-01"], "result": "NOT_REQUIRED"}, "expected": {"status": "REJECTED", "reason": "NOT_REQUIRED_CONTRADICTS_REQUIRED_ITEMS"}, "allowed_mutation": [], "forbidden_result": ["READINESS"]},
+    {"case_id": "closure-unknown-dependency", "artifact_type": "preparation_dependency_request", "input": {"registry_ids": ["PREP-01"], "observed_ids": ["PREP-99"]}, "expected": {"status": "REJECTED", "reason": "DEPENDENCY_COVERAGE_UNKNOWN"}, "allowed_mutation": [], "forbidden_result": ["FIXED_POINT_PASS"]},
+    {"case_id": "closure-empty-task-package", "artifact_type": "task_package_request", "input": {"paths": [], "acceptance": [], "validation": []}, "expected": {"status": "REJECTED", "reason": "TASK_PACKAGE_EMPTY"}, "allowed_mutation": [], "forbidden_result": ["PASS"]}
+  ],
+  "v2_artifact_cases": [
+    {
+      "case_id": "v2-workspace-baseline-valid",
+      "artifact": {
+        "artifact_type": "workspace_baseline",
+        "schema_version": "2.0.0",
+        "git_root": "@GIT_ROOT@",
+        "branch": "main",
+        "head": "2222222222222222222222222222222222222222",
+        "worktree_status": ["M unrelated.md"],
+        "in_scope_tracked_dirty": [],
+        "in_scope_untracked": [],
+        "preserved_unrelated_dirty": ["unrelated.md"],
+        "expected_paths": ["plugins/inhere-dev-standards/schemas/example.json"],
+        "expected_symbols": ["validate_contract"],
+        "dependencies": ["T1-CONTRACTS"],
+        "authorities": ["edit", "local-exact-owner-commit"],
+        "prohibited_lifecycle_actions": ["push", "release", "deploy"]
+      },
+      "expected_errors": []
+    },
+    {
+      "case_id": "v2-workspace-baseline-absolute-path-invalid",
+      "base_case": "v2-workspace-baseline-valid",
+      "mutation": {"field": "expected_paths", "value": ["/absolute/outside.py"]},
+      "expected_errors": ["ARTIFACT_SCHEMA_V2_INVALID"]
+    },
+    {
+      "case_id": "v2-workspace-baseline-drive-path-invalid",
+      "base_case": "v2-workspace-baseline-valid",
+      "mutation": {"field": "expected_paths", "value": ["C:/outside.py"]},
+      "expected_errors": ["ARTIFACT_SCHEMA_V2_INVALID"]
+    },
+    {
+      "case_id": "v2-progress-operational-discovery-valid",
+      "artifact": {
+        "artifact_type": "progress_record",
+        "schema_version": "2.0.0",
+        "task_id": "T2-V2-CONTRACTS",
+        "stage": "implementation",
+        "owner": "worker-t2",
+        "owner_paths": ["plugins/inhere-dev-standards/schemas/example.json", "plugins/inhere-dev-standards/scripts/tests/example.py"],
+        "status": "IN_PROGRESS",
+        "expected_paths": ["plugins/inhere-dev-standards/schemas/example.json"],
+        "discoveries": [{"path": "plugins/inhere-dev-standards/scripts/tests/example.py", "classification": "OPERATIONAL_DISCOVERY", "rationale": "contract test for the approved schema"}],
+        "ownership_conflicts": [],
+        "semantic_amendments": [],
+        "amendment_required": false,
+        "validation": [{"tier": "focused", "command": "python test_example.py", "result": "PASS"}],
+        "commits": [],
+        "lifecycle": {"push": "NOT_AUTHORIZED", "release": "NOT_AUTHORIZED"}
+      },
+      "expected_errors": []
+    },
+    {
+      "case_id": "v2-progress-absolute-owner-path-invalid",
+      "base_case": "v2-progress-operational-discovery-valid",
+      "mutation": {"field": "owner_paths", "value": ["/absolute/outside.py"]},
+      "expected_errors": ["ARTIFACT_SCHEMA_V2_INVALID"]
+    },
+    {
+      "case_id": "v2-progress-absolute-discovery-path-invalid",
+      "base_case": "v2-progress-operational-discovery-valid",
+      "mutation": {"discovery_index": 0, "field": "path", "value": "/absolute/outside.py"},
+      "expected_errors": ["ARTIFACT_SCHEMA_V2_INVALID"]
+    },
+    {
+      "case_id": "v2-progress-ownership-conflict",
+      "base_case": "v2-progress-operational-discovery-valid",
+      "mutation": {"field": "ownership_conflicts", "value": ["user-owned.py"]},
+      "expected_errors": ["OWNERSHIP_CONFLICT", "OWNERSHIP_CONFLICT_NOT_BLOCKED"]
+    },
+    {
+      "case_id": "v2-progress-validation-contract-amendment",
+      "base_case": "v2-progress-operational-discovery-valid",
+      "mutation": {"field": "semantic_amendments", "value": [{"category": "VALIDATION_CONTRACT", "description": "changes the required acceptance tier"}]},
+      "expected_errors": ["SEMANTIC_AMENDMENT_FLAG_INVALID", "SEMANTIC_AMENDMENT_REQUIRED"]
+    }
+  ]
+}

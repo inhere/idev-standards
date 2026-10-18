@@ -1,0 +1,816 @@
+{
+  "go-tools/design+plan": {
+    "agent_keys": [
+      "agent_adapter",
+      "binding_status",
+      "consumer_mode",
+      "effective_rule_overlays",
+      "output_contract",
+      "plugin_version",
+      "reminder_rule_ids",
+      "requested_agent",
+      "required_resources",
+      "resolution_scope_digest",
+      "resource_reuse_domain_digest",
+      "session_fingerprint",
+      "standards_dirty",
+      "standards_identity_source",
+      "standards_revision",
+      "standards_root_role",
+      "standards_version",
+      "status",
+      "task_classes",
+      "template_versions",
+      "warnings",
+      "workspace_root"
+    ],
+    "fingerprint_payload_keys": [
+      "binding_status",
+      "consumer_mode",
+      "dirty",
+      "effective_rules",
+      "files",
+      "fingerprint_contract",
+      "identity_source",
+      "modules",
+      "plugin_version",
+      "profiles",
+      "revision",
+      "root_role",
+      "standards_version"
+    ],
+    "full_keys": [
+      "agent_adapter",
+      "available_workflow_skills",
+      "binding_status",
+      "consumer_mode",
+      "effective_rules",
+      "local_context_files",
+      "modules",
+      "plugin_version",
+      "profiles",
+      "requested_agent",
+      "required_rule_files",
+      "required_skill_files",
+      "session_fingerprint",
+      "standards_dirty",
+      "standards_identity_source",
+      "standards_revision",
+      "standards_root",
+      "standards_root_role",
+      "standards_version",
+      "task_classes",
+      "template_versions",
+      "warnings",
+      "workspace_root"
+    ],
+    "payload_sha256": "33f3bacdfecb9b14a94743dbf54852dcf3c3d6b49f195404fe06e29584bb1794",
+    "probe_keys": [
+      "action",
+      "binding_status",
+      "command",
+      "managed_entry_files",
+      "manifest_path",
+      "workspace_root",
+      "workspace_search_start"
+    ],
+    "receipt_status": "FULL",
+    "resources": [
+      {
+        "kind": "rule",
+        "path": "references/rules-router-gates.md",
+        "sha256": "sha256:20ad312667c896a8dde94726f48aac2fac23687f5039df4fc9cecf0f983987fd"
+      },
+      {
+        "kind": "rule",
+        "path": "references/rules-documentation.md",
+        "sha256": "sha256:cfb0560049980a5ea1d66a66f37438b19245bd17a1c582e8c72a9ef92d5bb22e"
+      },
+      {
+        "kind": "rule",
+        "path": "references/rules-ai-collaboration.md",
+        "sha256": "sha256:6eee6fc5a527e60bf442e791519de7f4f70e1220610c997aa0a661d36b144b2a"
+      },
+      {
+        "kind": "rule",
+        "path": "references/rules-ai-interaction.md",
+        "sha256": "sha256:0edc6126e0e6275ef8e014c2a9193053ec6434d7b2ec0df7f36e9661963f3088"
+      },
+      {
+        "kind": "rule",
+        "path": "references/rules-ai-collaboration-detail.md",
+        "sha256": "sha256:f6a82597efe6405894ad7574b895ef515e28d609f156fdaa25246b6d3fc9e20d"
+      },
+      {
+        "kind": "rule",
+        "path": "references/rules-go.md",
+        "sha256": "sha256:870219db2d785c5455e0428dc1ed7a1972af58806d805c6e31c24fb4591136b5"
+      },
+      {
+        "kind": "local_context",
+        "path": "<WS>/workspace.md",
+        "sha256": "sha256:4625b7424eda896771b4e4808e5f57cc06c7758b13519b6d522a9fd3512c4767"
+      },
+      {
+        "kind": "skill",
+        "path": "skills/inhere-doc-workflow/SKILL.md",
+        "sha256": "sha256:aa3869b76bc977d3fb8098976c0def95d251342b64ed0f400c7b28556dc46af0"
+      },
+      {
+        "kind": "skill",
+        "path": "skills/inhere-doc-workflow/resource-routing.json",
+        "sha256": "sha256:4ee03618a2f5a9cf7b7516ac6eae7ec38858114b699525d4058dd3d8636530cb"
+      },
+      {
+        "kind": "skill",
+        "path": "skills/inhere-doc-workflow/references/document-routing.md",
+        "sha256": "sha256:85f26a808b33f1330d35ee5b119fbdf342c32386dcd6deef2a80fd2b5c3fc481"
+      },
+      {
+        "kind": "skill",
+        "path": "skills/inhere-doc-workflow/references/gates.md",
+        "sha256": "sha256:2f5e887106622f4ca940cc8f0a60d543d7696d3b5f4ad09bfabc121c7daec1c0"
+      },
+      {
+        "kind": "skill",
+        "path": "skills/inhere-doc-workflow/references/design-contract.md",
+        "sha256": "sha256:3bfe8cfb3010965c8fd5b426ec79a77780ffe4b3dd3866479f6095ca579fdcb5"
+      },
+      {
+        "kind": "skill",
+        "path": "skills/inhere-doc-workflow/references/planning-core-rigorous.md",
+        "sha256": "sha256:d1e872b7309de3e014af3ca298e1c97675a922505dee342b9d61c7478de92aa8"
+      }
+    ],
+    "verify_keys": [
+      "agent_adapter",
+      "binding_status",
+      "consumer_mode",
+      "inputs_unchanged",
+      "output_contract",
+      "reminder_rule_ids",
+      "resolution_scope_digest",
+      "resource_reuse_domain_digest",
+      "session_fingerprint",
+      "standards_dirty",
+      "standards_revision",
+      "standards_root_role",
+      "status"
+    ]
+  },
+  "go-tools/explain": {
+    "agent_keys": [
+      "agent_adapter",
+      "binding_status",
+      "consumer_mode",
+      "effective_rule_overlays",
+      "output_contract",
+      "plugin_version",
+      "reminder_rule_ids",
+      "requested_agent",
+      "required_resources",
+      "resolution_scope_digest",
+      "resource_reuse_domain_digest",
+      "session_fingerprint",
+      "standards_dirty",
+      "standards_identity_source",
+      "standards_revision",
+      "standards_root_role",
+      "standards_version",
+      "status",
+      "task_classes",
+      "template_versions",
+      "warnings",
+      "workspace_root"
+    ],
+    "fingerprint_payload_keys": [
+      "binding_status",
+      "consumer_mode",
+      "dirty",
+      "effective_rules",
+      "files",
+      "fingerprint_contract",
+      "identity_source",
+      "modules",
+      "plugin_version",
+      "profiles",
+      "revision",
+      "root_role",
+      "standards_version"
+    ],
+    "full_keys": [
+      "agent_adapter",
+      "available_workflow_skills",
+      "binding_status",
+      "consumer_mode",
+      "effective_rules",
+      "local_context_files",
+      "modules",
+      "plugin_version",
+      "profiles",
+      "requested_agent",
+      "required_rule_files",
+      "required_skill_files",
+      "session_fingerprint",
+      "standards_dirty",
+      "standards_identity_source",
+      "standards_revision",
+      "standards_root",
+      "standards_root_role",
+      "standards_version",
+      "task_classes",
+      "template_versions",
+      "warnings",
+      "workspace_root"
+    ],
+    "payload_sha256": "e210ca47a4213aa32476f376640b32bb748b670925525ded29124e1e82e59973",
+    "probe_keys": [
+      "action",
+      "binding_status",
+      "command",
+      "managed_entry_files",
+      "manifest_path",
+      "workspace_root",
+      "workspace_search_start"
+    ],
+    "receipt_status": "FULL",
+    "resources": [
+      {
+        "kind": "rule",
+        "path": "references/rules-router-gates.md",
+        "sha256": "sha256:20ad312667c896a8dde94726f48aac2fac23687f5039df4fc9cecf0f983987fd"
+      },
+      {
+        "kind": "rule",
+        "path": "references/rules-ai-interaction.md",
+        "sha256": "sha256:0edc6126e0e6275ef8e014c2a9193053ec6434d7b2ec0df7f36e9661963f3088"
+      },
+      {
+        "kind": "local_context",
+        "path": "<WS>/workspace.md",
+        "sha256": "sha256:4625b7424eda896771b4e4808e5f57cc06c7758b13519b6d522a9fd3512c4767"
+      }
+    ],
+    "verify_keys": [
+      "agent_adapter",
+      "binding_status",
+      "consumer_mode",
+      "inputs_unchanged",
+      "output_contract",
+      "reminder_rule_ids",
+      "resolution_scope_digest",
+      "resource_reuse_domain_digest",
+      "session_fingerprint",
+      "standards_dirty",
+      "standards_revision",
+      "standards_root_role",
+      "status"
+    ]
+  },
+  "go-tools/implement": {
+    "agent_keys": [
+      "agent_adapter",
+      "binding_status",
+      "consumer_mode",
+      "effective_rule_overlays",
+      "output_contract",
+      "plugin_version",
+      "reminder_rule_ids",
+      "requested_agent",
+      "required_resources",
+      "resolution_scope_digest",
+      "resource_reuse_domain_digest",
+      "session_fingerprint",
+      "standards_dirty",
+      "standards_identity_source",
+      "standards_revision",
+      "standards_root_role",
+      "standards_version",
+      "status",
+      "task_classes",
+      "template_versions",
+      "warnings",
+      "workspace_root"
+    ],
+    "fingerprint_payload_keys": [
+      "binding_status",
+      "consumer_mode",
+      "dirty",
+      "effective_rules",
+      "files",
+      "fingerprint_contract",
+      "identity_source",
+      "modules",
+      "plugin_version",
+      "profiles",
+      "revision",
+      "root_role",
+      "standards_version"
+    ],
+    "full_keys": [
+      "agent_adapter",
+      "available_workflow_skills",
+      "binding_status",
+      "consumer_mode",
+      "effective_rules",
+      "local_context_files",
+      "modules",
+      "plugin_version",
+      "profiles",
+      "requested_agent",
+      "required_rule_files",
+      "required_skill_files",
+      "session_fingerprint",
+      "standards_dirty",
+      "standards_identity_source",
+      "standards_revision",
+      "standards_root",
+      "standards_root_role",
+      "standards_version",
+      "task_classes",
+      "template_versions",
+      "warnings",
+      "workspace_root"
+    ],
+    "payload_sha256": "35d8d4ecda091eec62b5ce62dcc5aa59ee25c6799ae4f87c44ac258d8f9fbc21",
+    "probe_keys": [
+      "action",
+      "binding_status",
+      "command",
+      "managed_entry_files",
+      "manifest_path",
+      "workspace_root",
+      "workspace_search_start"
+    ],
+    "receipt_status": "FULL",
+    "resources": [
+      {
+        "kind": "rule",
+        "path": "references/rules-router-gates.md",
+        "sha256": "sha256:20ad312667c896a8dde94726f48aac2fac23687f5039df4fc9cecf0f983987fd"
+      },
+      {
+        "kind": "rule",
+        "path": "references/rules-development.md",
+        "sha256": "sha256:7a23264ea9494536b0bedf9770d6a573f4730ec64cd586701014b3a4100a4fd7"
+      },
+      {
+        "kind": "rule",
+        "path": "references/rules-ai-collaboration.md",
+        "sha256": "sha256:6eee6fc5a527e60bf442e791519de7f4f70e1220610c997aa0a661d36b144b2a"
+      },
+      {
+        "kind": "rule",
+        "path": "references/rules-ai-interaction.md",
+        "sha256": "sha256:0edc6126e0e6275ef8e014c2a9193053ec6434d7b2ec0df7f36e9661963f3088"
+      },
+      {
+        "kind": "rule",
+        "path": "references/rules-ai-interaction-detail.md",
+        "sha256": "sha256:60a8888795a390b2d7dfa5370e8f09dd3ae06f7976628ad1bbef95838887eb9d"
+      },
+      {
+        "kind": "rule",
+        "path": "references/rules-development-commit.md",
+        "sha256": "sha256:ab931dd88169d3cfafda02a50aceaa6046c916604a559b15763d7d0b8ae33c5a"
+      },
+      {
+        "kind": "rule",
+        "path": "references/rules-development-build.md",
+        "sha256": "sha256:43556247dd4a37070389e4f226f5b9b17d1afef0fcc416fd5598c47e4eb8f0a2"
+      },
+      {
+        "kind": "rule",
+        "path": "references/rules-security.md",
+        "sha256": "sha256:6c81e07e6099e37aa5652b366e6523551b456942586400188435cc98bfea01b0"
+      },
+      {
+        "kind": "rule",
+        "path": "references/rules-go.md",
+        "sha256": "sha256:870219db2d785c5455e0428dc1ed7a1972af58806d805c6e31c24fb4591136b5"
+      },
+      {
+        "kind": "local_context",
+        "path": "<WS>/workspace.md",
+        "sha256": "sha256:4625b7424eda896771b4e4808e5f57cc06c7758b13519b6d522a9fd3512c4767"
+      }
+    ],
+    "verify_keys": [
+      "agent_adapter",
+      "binding_status",
+      "consumer_mode",
+      "inputs_unchanged",
+      "output_contract",
+      "reminder_rule_ids",
+      "resolution_scope_digest",
+      "resource_reuse_domain_digest",
+      "session_fingerprint",
+      "standards_dirty",
+      "standards_revision",
+      "standards_root_role",
+      "status"
+    ]
+  },
+  "plc-hmi/design+plan": {
+    "agent_keys": [
+      "agent_adapter",
+      "binding_status",
+      "consumer_mode",
+      "effective_rule_overlays",
+      "output_contract",
+      "plugin_version",
+      "reminder_rule_ids",
+      "requested_agent",
+      "required_resources",
+      "resolution_scope_digest",
+      "resource_reuse_domain_digest",
+      "session_fingerprint",
+      "standards_dirty",
+      "standards_identity_source",
+      "standards_revision",
+      "standards_root_role",
+      "standards_version",
+      "status",
+      "task_classes",
+      "template_versions",
+      "warnings",
+      "workspace_root"
+    ],
+    "fingerprint_payload_keys": [
+      "binding_status",
+      "consumer_mode",
+      "dirty",
+      "effective_rules",
+      "files",
+      "fingerprint_contract",
+      "identity_source",
+      "modules",
+      "plugin_version",
+      "profiles",
+      "revision",
+      "root_role",
+      "standards_version"
+    ],
+    "full_keys": [
+      "agent_adapter",
+      "available_workflow_skills",
+      "binding_status",
+      "consumer_mode",
+      "effective_rules",
+      "local_context_files",
+      "modules",
+      "plugin_version",
+      "profiles",
+      "requested_agent",
+      "required_rule_files",
+      "required_skill_files",
+      "session_fingerprint",
+      "standards_dirty",
+      "standards_identity_source",
+      "standards_revision",
+      "standards_root",
+      "standards_root_role",
+      "standards_version",
+      "task_classes",
+      "template_versions",
+      "warnings",
+      "workspace_root"
+    ],
+    "payload_sha256": "ff4fa124f0b75297e9f0e9a9b8eb7314743959cb6f9aa8c6fa78d1d4ab300dd1",
+    "probe_keys": [
+      "action",
+      "binding_status",
+      "command",
+      "managed_entry_files",
+      "manifest_path",
+      "workspace_root",
+      "workspace_search_start"
+    ],
+    "receipt_status": "FULL",
+    "resources": [
+      {
+        "kind": "rule",
+        "path": "references/rules-router-gates.md",
+        "sha256": "sha256:20ad312667c896a8dde94726f48aac2fac23687f5039df4fc9cecf0f983987fd"
+      },
+      {
+        "kind": "rule",
+        "path": "references/rules-documentation.md",
+        "sha256": "sha256:cfb0560049980a5ea1d66a66f37438b19245bd17a1c582e8c72a9ef92d5bb22e"
+      },
+      {
+        "kind": "rule",
+        "path": "references/rules-ai-collaboration.md",
+        "sha256": "sha256:6eee6fc5a527e60bf442e791519de7f4f70e1220610c997aa0a661d36b144b2a"
+      },
+      {
+        "kind": "rule",
+        "path": "references/rules-ai-interaction.md",
+        "sha256": "sha256:0edc6126e0e6275ef8e014c2a9193053ec6434d7b2ec0df7f36e9661963f3088"
+      },
+      {
+        "kind": "rule",
+        "path": "references/rules-ai-collaboration-detail.md",
+        "sha256": "sha256:f6a82597efe6405894ad7574b895ef515e28d609f156fdaa25246b6d3fc9e20d"
+      },
+      {
+        "kind": "local_context",
+        "path": "<WS>/workspace.md",
+        "sha256": "sha256:de568fd2f6a47881645036421d0a893b891e3cb423fc3025443aa6c20ec6c55f"
+      },
+      {
+        "kind": "skill",
+        "path": "skills/inhere-doc-workflow/SKILL.md",
+        "sha256": "sha256:aa3869b76bc977d3fb8098976c0def95d251342b64ed0f400c7b28556dc46af0"
+      },
+      {
+        "kind": "skill",
+        "path": "skills/inhere-doc-workflow/resource-routing.json",
+        "sha256": "sha256:4ee03618a2f5a9cf7b7516ac6eae7ec38858114b699525d4058dd3d8636530cb"
+      },
+      {
+        "kind": "skill",
+        "path": "skills/inhere-doc-workflow/references/document-routing.md",
+        "sha256": "sha256:85f26a808b33f1330d35ee5b119fbdf342c32386dcd6deef2a80fd2b5c3fc481"
+      },
+      {
+        "kind": "skill",
+        "path": "skills/inhere-doc-workflow/references/gates.md",
+        "sha256": "sha256:2f5e887106622f4ca940cc8f0a60d543d7696d3b5f4ad09bfabc121c7daec1c0"
+      },
+      {
+        "kind": "skill",
+        "path": "skills/inhere-doc-workflow/references/design-contract.md",
+        "sha256": "sha256:3bfe8cfb3010965c8fd5b426ec79a77780ffe4b3dd3866479f6095ca579fdcb5"
+      },
+      {
+        "kind": "skill",
+        "path": "skills/inhere-doc-workflow/references/planning-core-rigorous.md",
+        "sha256": "sha256:d1e872b7309de3e014af3ca298e1c97675a922505dee342b9d61c7478de92aa8"
+      }
+    ],
+    "verify_keys": [
+      "agent_adapter",
+      "binding_status",
+      "consumer_mode",
+      "inputs_unchanged",
+      "output_contract",
+      "reminder_rule_ids",
+      "resolution_scope_digest",
+      "resource_reuse_domain_digest",
+      "session_fingerprint",
+      "standards_dirty",
+      "standards_revision",
+      "standards_root_role",
+      "status"
+    ]
+  },
+  "plc-hmi/explain": {
+    "agent_keys": [
+      "agent_adapter",
+      "binding_status",
+      "consumer_mode",
+      "effective_rule_overlays",
+      "output_contract",
+      "plugin_version",
+      "reminder_rule_ids",
+      "requested_agent",
+      "required_resources",
+      "resolution_scope_digest",
+      "resource_reuse_domain_digest",
+      "session_fingerprint",
+      "standards_dirty",
+      "standards_identity_source",
+      "standards_revision",
+      "standards_root_role",
+      "standards_version",
+      "status",
+      "task_classes",
+      "template_versions",
+      "warnings",
+      "workspace_root"
+    ],
+    "fingerprint_payload_keys": [
+      "binding_status",
+      "consumer_mode",
+      "dirty",
+      "effective_rules",
+      "files",
+      "fingerprint_contract",
+      "identity_source",
+      "modules",
+      "plugin_version",
+      "profiles",
+      "revision",
+      "root_role",
+      "standards_version"
+    ],
+    "full_keys": [
+      "agent_adapter",
+      "available_workflow_skills",
+      "binding_status",
+      "consumer_mode",
+      "effective_rules",
+      "local_context_files",
+      "modules",
+      "plugin_version",
+      "profiles",
+      "requested_agent",
+      "required_rule_files",
+      "required_skill_files",
+      "session_fingerprint",
+      "standards_dirty",
+      "standards_identity_source",
+      "standards_revision",
+      "standards_root",
+      "standards_root_role",
+      "standards_version",
+      "task_classes",
+      "template_versions",
+      "warnings",
+      "workspace_root"
+    ],
+    "payload_sha256": "a8377d99bd4aac57c40af1859ed2674202a29baa3a7caf443431dbf35da42242",
+    "probe_keys": [
+      "action",
+      "binding_status",
+      "command",
+      "managed_entry_files",
+      "manifest_path",
+      "workspace_root",
+      "workspace_search_start"
+    ],
+    "receipt_status": "FULL",
+    "resources": [
+      {
+        "kind": "rule",
+        "path": "references/rules-router-gates.md",
+        "sha256": "sha256:20ad312667c896a8dde94726f48aac2fac23687f5039df4fc9cecf0f983987fd"
+      },
+      {
+        "kind": "rule",
+        "path": "references/rules-ai-interaction.md",
+        "sha256": "sha256:0edc6126e0e6275ef8e014c2a9193053ec6434d7b2ec0df7f36e9661963f3088"
+      },
+      {
+        "kind": "local_context",
+        "path": "<WS>/workspace.md",
+        "sha256": "sha256:de568fd2f6a47881645036421d0a893b891e3cb423fc3025443aa6c20ec6c55f"
+      }
+    ],
+    "verify_keys": [
+      "agent_adapter",
+      "binding_status",
+      "consumer_mode",
+      "inputs_unchanged",
+      "output_contract",
+      "reminder_rule_ids",
+      "resolution_scope_digest",
+      "resource_reuse_domain_digest",
+      "session_fingerprint",
+      "standards_dirty",
+      "standards_revision",
+      "standards_root_role",
+      "status"
+    ]
+  },
+  "plc-hmi/implement": {
+    "agent_keys": [
+      "agent_adapter",
+      "binding_status",
+      "consumer_mode",
+      "effective_rule_overlays",
+      "output_contract",
+      "plugin_version",
+      "reminder_rule_ids",
+      "requested_agent",
+      "required_resources",
+      "resolution_scope_digest",
+      "resource_reuse_domain_digest",
+      "session_fingerprint",
+      "standards_dirty",
+      "standards_identity_source",
+      "standards_revision",
+      "standards_root_role",
+      "standards_version",
+      "status",
+      "task_classes",
+      "template_versions",
+      "warnings",
+      "workspace_root"
+    ],
+    "fingerprint_payload_keys": [
+      "binding_status",
+      "consumer_mode",
+      "dirty",
+      "effective_rules",
+      "files",
+      "fingerprint_contract",
+      "identity_source",
+      "modules",
+      "plugin_version",
+      "profiles",
+      "revision",
+      "root_role",
+      "standards_version"
+    ],
+    "full_keys": [
+      "agent_adapter",
+      "available_workflow_skills",
+      "binding_status",
+      "consumer_mode",
+      "effective_rules",
+      "local_context_files",
+      "modules",
+      "plugin_version",
+      "profiles",
+      "requested_agent",
+      "required_rule_files",
+      "required_skill_files",
+      "session_fingerprint",
+      "standards_dirty",
+      "standards_identity_source",
+      "standards_revision",
+      "standards_root",
+      "standards_root_role",
+      "standards_version",
+      "task_classes",
+      "template_versions",
+      "warnings",
+      "workspace_root"
+    ],
+    "payload_sha256": "e31fb4c0ec41064bc8d9894c77f36a6b9ea47fd3240411fc9ae1b11da1c24eeb",
+    "probe_keys": [
+      "action",
+      "binding_status",
+      "command",
+      "managed_entry_files",
+      "manifest_path",
+      "workspace_root",
+      "workspace_search_start"
+    ],
+    "receipt_status": "FULL",
+    "resources": [
+      {
+        "kind": "rule",
+        "path": "references/rules-router-gates.md",
+        "sha256": "sha256:20ad312667c896a8dde94726f48aac2fac23687f5039df4fc9cecf0f983987fd"
+      },
+      {
+        "kind": "rule",
+        "path": "references/rules-development.md",
+        "sha256": "sha256:7a23264ea9494536b0bedf9770d6a573f4730ec64cd586701014b3a4100a4fd7"
+      },
+      {
+        "kind": "rule",
+        "path": "references/rules-ai-collaboration.md",
+        "sha256": "sha256:6eee6fc5a527e60bf442e791519de7f4f70e1220610c997aa0a661d36b144b2a"
+      },
+      {
+        "kind": "rule",
+        "path": "references/rules-ai-interaction.md",
+        "sha256": "sha256:0edc6126e0e6275ef8e014c2a9193053ec6434d7b2ec0df7f36e9661963f3088"
+      },
+      {
+        "kind": "rule",
+        "path": "references/rules-ai-interaction-detail.md",
+        "sha256": "sha256:60a8888795a390b2d7dfa5370e8f09dd3ae06f7976628ad1bbef95838887eb9d"
+      },
+      {
+        "kind": "rule",
+        "path": "references/rules-development-commit.md",
+        "sha256": "sha256:ab931dd88169d3cfafda02a50aceaa6046c916604a559b15763d7d0b8ae33c5a"
+      },
+      {
+        "kind": "rule",
+        "path": "references/rules-development-build.md",
+        "sha256": "sha256:43556247dd4a37070389e4f226f5b9b17d1afef0fcc416fd5598c47e4eb8f0a2"
+      },
+      {
+        "kind": "rule",
+        "path": "references/rules-security.md",
+        "sha256": "sha256:6c81e07e6099e37aa5652b366e6523551b456942586400188435cc98bfea01b0"
+      },
+      {
+        "kind": "local_context",
+        "path": "<WS>/workspace.md",
+        "sha256": "sha256:de568fd2f6a47881645036421d0a893b891e3cb423fc3025443aa6c20ec6c55f"
+      }
+    ],
+    "verify_keys": [
+      "agent_adapter",
+      "binding_status",
+      "consumer_mode",
+      "inputs_unchanged",
+      "output_contract",
+      "reminder_rule_ids",
+      "resolution_scope_digest",
+      "resource_reuse_domain_digest",
+      "session_fingerprint",
+      "standards_dirty",
+      "standards_revision",
+      "standards_root_role",
+      "status"
+    ]
+  }
+}

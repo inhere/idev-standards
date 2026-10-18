@@ -1,0 +1,15 @@
+{
+  "name": "inhere",
+  "description": "Marketplace serving the IDEV-STD central development standards plugin",
+  "owner": {
+    "name": "Inhere"
+  },
+  "plugins": [
+    {
+      "name": "inhere-dev-standards",
+      "source": "./plugins/inhere-dev-standards",
+      "description": "Central standards and workflow skills for AI coding agent workspaces",
+      "category": "productivity"
+    }
+  ]
+}

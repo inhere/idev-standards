@@ -1,0 +1,168 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "inhere-dev-standards://catalog/v1",
+  "type": "object",
+  "required": ["$schema", "schema_version", "plugin_version", "standards_version", "agent_adapters", "agent_aliases", "task_aliases", "agent_entrypoints", "modules", "profiles", "skills", "skill_binding_policies", "workflow_routes", "reminder_policies", "rule_policies", "rule_aliases"],
+  "properties": {
+    "$schema": {"type": "string"},
+    "schema_version": {"const": 1},
+    "plugin_version": {"type": "string", "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(?:-(?:0|[1-9][0-9]*|[A-Za-z-][0-9A-Za-z-]*)(?:\\.(?:0|[1-9][0-9]*|[A-Za-z-][0-9A-Za-z-]*))*)?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$"},
+    "standards_version": {"type": "string", "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(?:-(?:0|[1-9][0-9]*|[A-Za-z-][0-9A-Za-z-]*)(?:\\.(?:0|[1-9][0-9]*|[A-Za-z-][0-9A-Za-z-]*))*)?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$"},
+    "agent_adapters": {
+      "type": "object",
+      "required": ["universal", "claude"],
+      "properties": {
+        "universal": {
+          "type": "object",
+          "required": ["bootstrap_template", "managed_entry", "skill_discovery"],
+          "properties": {
+            "bootstrap_template": {"const": "templates/AGENTS.bootstrap.md"},
+            "managed_entry": {"const": "AGENTS.md"},
+            "skill_discovery": {"const": "agents-skills"}
+          },
+          "additionalProperties": false
+        },
+        "claude": {
+          "type": "object",
+          "required": ["bootstrap_template", "managed_entry", "skill_discovery"],
+          "properties": {
+            "bootstrap_template": {"const": "templates/CLAUDE.bootstrap.md"},
+            "managed_entry": {"const": "CLAUDE.md"},
+            "skill_discovery": {"const": "explicit-resolver"}
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "agent_aliases": {
+      "type": "object",
+      "required": ["codex", "kimi", "pi"],
+      "properties": {
+        "codex": {"const": "universal"},
+        "kimi": {"const": "universal"},
+        "pi": {"const": "universal"}
+      },
+      "additionalProperties": false
+    },
+    "task_aliases": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {
+        "type": "object",
+        "required": ["canonical_task"],
+        "properties": {
+          "canonical_task": {"enum": ["explain", "diagnose", "bugfix", "design", "plan", "implement", "test", "review", "git", "database", "deploy", "hardware", "handoff", "unknown"]}
+        },
+        "additionalProperties": false
+      }
+    },
+    "agent_entrypoints": {
+      "type": "object",
+      "required": ["claude"],
+      "properties": {
+        "claude": {
+          "type": "object",
+          "required": ["modes", "default_mode", "trusted_launcher"],
+          "properties": {
+            "modes": {"const": ["autonomous_resolver", "trusted_launcher"]},
+            "default_mode": {"const": "autonomous_resolver"},
+            "trusted_launcher": {
+              "type": "object",
+              "required": ["launcher", "bundle_schema", "report_schema", "manifest_schema", "evidence_index_schema", "compatibility_policy", "verifier", "fallback", "stable_errors"],
+              "properties": {
+                "launcher": {"const": "skills/inhere-load-standards/scripts/trusted_launcher.py"},
+                "bundle_schema": {"const": "schemas/trusted-launcher-bundle.schema.json"},
+                "report_schema": {"const": "schemas/trusted-launcher-report.schema.json"},
+                "manifest_schema": {"const": "schemas/trusted-launcher-manifest.schema.json"},
+                "evidence_index_schema": {"const": "schemas/trusted-launcher-evidence-index.schema.json"},
+                "compatibility_policy": {"const": "references/trusted-launcher-compatibility.json"},
+                "verifier": {"const": "scripts/verify_trusted_launcher_evidence.py"},
+                "fallback": {"const": "forbidden"},
+                "stable_errors": {"type": "array", "minItems": 18, "uniqueItems": true, "items": {"type": "string", "pattern": "^TRUSTED_[A-Z0-9_]+$"}}
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "modules": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {
+        "type": "object",
+        "required": ["path", "rule_namespace", "always_load", "load_for"],
+        "properties": {
+          "path": {"type": "string", "pattern": "^references/rules-[a-z0-9-]+\\.md$"},
+          "rule_namespace": {"type": "string", "pattern": "^[A-Z]{2}$"},
+          "always_load": {"type": "boolean"},
+          "load_for": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"enum": ["all", "baseline", "explain", "diagnose", "bugfix", "design", "plan", "implement", "test", "review", "git", "database", "deploy", "hardware", "handoff", "unknown"]}}
+        },
+        "additionalProperties": false
+      }
+    },
+    "profiles": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string", "pattern": "^references/profile-[a-z0-9-]+\\.json$"}},
+    "skills": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string", "pattern": "^skills/[a-z0-9-]+$"}},
+    "skill_binding_policies": {"type": "object", "minProperties": 1, "additionalProperties": {"enum": ["command-specific", "optional", "required"]}},
+    "workflow_routes": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["rule_ids", "skill", "required", "selectors"],
+        "properties": {
+          "rule_ids": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "pattern": "^[A-Z]{2}[0-9]+(?:\\.[0-9]+)?$"}},
+          "skill": {"type": "string"},
+          "required": {"type": "boolean"},
+          "dependencies": {"type": "array", "maxItems": 4, "uniqueItems": true, "items": {"type": "string", "pattern": "^inhere-[a-z0-9-]+$"}},
+          "selectors": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 16,
+            "uniqueItems": true,
+            "items": {
+              "type": "object",
+              "minProperties": 1,
+              "properties": {
+                "task_classes_any": {"type": "array", "minItems": 1, "maxItems": 14, "uniqueItems": true, "items": {"enum": ["explain", "diagnose", "bugfix", "design", "plan", "implement", "test", "review", "git", "database", "deploy", "hardware", "handoff", "unknown"]}},
+                "explicit_aliases_any": {"type": "array", "minItems": 1, "maxItems": 16, "uniqueItems": true, "items": {"type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-z][a-z0-9-]*$"}}
+              },
+              "additionalProperties": false
+            }
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "reminder_policies": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 64,
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "required": ["id", "when", "rule_ids"],
+        "properties": {
+          "id": {"type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-z][a-z0-9-]*$"},
+          "when": {
+            "type": "object",
+            "minProperties": 1,
+            "properties": {
+              "task_classes_any": {"type": "array", "minItems": 1, "maxItems": 14, "uniqueItems": true, "items": {"enum": ["explain", "diagnose", "bugfix", "design", "plan", "implement", "test", "review", "git", "database", "deploy", "hardware", "handoff", "unknown"]}},
+              "mutating": {"type": "boolean"},
+              "workflow_routes_any": {"type": "array", "minItems": 1, "maxItems": 16, "uniqueItems": true, "items": {"type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-z][a-z0-9-]*$"}}
+            },
+            "additionalProperties": false
+          },
+          "rule_ids": {"type": "array", "minItems": 1, "maxItems": 64, "uniqueItems": true, "items": {"type": "string", "maxLength": 32, "pattern": "^[A-Z]{2}[0-9]+(?:\\.[0-9]+)?$"}}
+        },
+        "additionalProperties": false
+      }
+    },
+    "rule_policies": {"type": "object", "additionalProperties": {"type": "object", "required": ["override_types", "parameters"], "properties": {"override_types": {"type": "array", "uniqueItems": true, "items": {"enum": ["scope_exclude", "parameter_override"]}}, "parameters": {"type": "object"}}, "additionalProperties": false}},
+    "rule_aliases": {"type": "array", "uniqueItems": true, "items": {"type": "object", "required": ["legacy_id", "target_id", "source_scope", "status"], "properties": {"legacy_id": {"type": "string", "pattern": "^[A-Z]{2}[0-9]+(?:\\.[0-9]+)?$"}, "target_id": {"type": "string", "pattern": "^[A-Z]{2}[0-9]+(?:\\.[0-9]+)?$"}, "source_scope": {"type": "string", "minLength": 1}, "status": {"enum": ["migrated", "removed"]}}, "additionalProperties": false}}
+  },
+  "additionalProperties": false
+}

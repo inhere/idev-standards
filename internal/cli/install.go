@@ -1,0 +1,182 @@
+package cli
+
+import (
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/inhere/idev-standards/internal/route"
+)
+
+// installRemoveAll deletes the install staging directory; tests replace it.
+var installRemoveAll = removeTree
+
+// install materialises the embedded runtime bundle as a detached clone and
+// hands it to that release's own runtime_release_promotion.py. Every
+// identity decision (already present, version conflict, atomic create,
+// doctor) is made by promotion; Go only checks its own bundle, stages the
+// clone and maps planned_result=ALREADY_PRESENT to a success line.
+func (a *App) install(o options) (int, error) {
+	flagRoot, code, err := parseInstallArgs(o.rest)
+	if err != nil || code != 0 {
+		if code == 2 {
+			a.usage()
+		}
+		return code, err
+	}
+	bundle, meta, ok := a.embeddedRuntime()
+	if !ok {
+		return 0, &route.Error{Code: route.CodeInstallBundleUnavailable,
+			Message: "this idevstd binary was built without an embedded runtime (build with --bundle-tag)"}
+	}
+	sum := sha256.Sum256(bundle)
+	if hex.EncodeToString(sum[:]) != meta.BundleSHA256 {
+		return 0, &route.Error{Code: route.CodeInstallBundleCorrupt,
+			Message: "embedded runtime bundle does not match its recorded sha256"}
+	}
+	_, config, err := a.loadConfig()
+	if err != nil {
+		return 0, err
+	}
+	root, _, err := route.ReleasesRoot(flagRoot, a.Getenv, config)
+	if err != nil {
+		return 0, err
+	}
+	python, err := route.FindPython(a.Getenv, a.LookPath, a.GOOS, config)
+	if err != nil {
+		return 0, err
+	}
+	if _, err := a.LookPath("git"); err != nil {
+		return 0, stagingError("git not found on PATH: %v", err)
+	}
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		return 0, stagingError("cannot create releases root %s: %v", root, err)
+	}
+	token, err := randomToken()
+	if err != nil {
+		return 0, stagingError("cannot create a staging token: %v", err)
+	}
+	staging := filepath.Join(root, ".install-"+token)
+	if err := os.Mkdir(staging, 0o755); err != nil {
+		return 0, stagingError("cannot create staging %s: %v", staging, err)
+	}
+	// DV-1: a cleanup failure never overrides the install result; it is
+	// reported on stderr with the leftover path.
+	defer func() {
+		if err := installRemoveAll(staging); err != nil {
+			fmt.Fprintf(a.Stderr, "idevstd install: warning: staging left at %s: %v\n", staging, err)
+		}
+	}()
+
+	bundlePath := filepath.Join(staging, "runtime.bundle")
+	repo := filepath.Join(staging, "repo")
+	if err := os.WriteFile(bundlePath, bundle, 0o644); err != nil {
+		return 0, stagingError("cannot write %s: %v", bundlePath, err)
+	}
+	for _, args := range [][]string{
+		{"clone", "--no-checkout", bundlePath, repo},
+		{"-C", repo, "checkout", "--detach", meta.Revision},
+	} {
+		res, runErr := a.Run("git", args, nil)
+		if runErr != nil || res.Exit != 0 {
+			return 0, stagingError("git %s failed: %v %s", strings.Join(args, " "), runErr, strings.TrimSpace(string(res.Stderr)))
+		}
+	}
+
+	script := filepath.Join(route.PluginRoot(repo), "scripts", "runtime_release_promotion.py")
+	promotion := append(append([]string{}, python[1:]...), script,
+		"--source", repo, "--releases-root", root, "--release", meta.Release, "--revision", meta.Revision)
+	res, runErr := a.Run(python[0], append(append([]string{}, promotion...), "preview"), nil)
+	if runErr != nil {
+		return 0, stagingError("cannot run promotion preview: %v", runErr)
+	}
+	if res.Exit != 0 {
+		a.Stdout.Write(res.Stdout)
+		a.Stderr.Write(res.Stderr)
+		return res.Exit, nil
+	}
+	var preview struct {
+		PlannedResult string `json:"planned_result"`
+		StagingToken  string `json:"staging_token"`
+	}
+	if err := json.Unmarshal(res.Stdout, &preview); err != nil {
+		return 0, stagingError("promotion preview did not print JSON: %v", err)
+	}
+	switch {
+	case preview.PlannedResult == "ALREADY_PRESENT":
+		return 0, writeJSON(a.Stdout, map[string]string{
+			"status":      "ALREADY_INSTALLED",
+			"release":     meta.Release,
+			"revision":    meta.Revision,
+			"target_path": filepath.Join(root, meta.Release),
+		})
+	case preview.PlannedResult == "CREATED" && preview.StagingToken != "":
+		apply := append(append([]string{}, promotion...), "--staging-token", preview.StagingToken, "apply")
+		if a.Getenv(TraceEnv) == "1" {
+			fmt.Fprintf(a.Stderr, "idevstd exec: %s %s\n", python[0], strings.Join(apply, " "))
+		}
+		return a.Exec(python[0], apply, nil), nil
+	default:
+		return 0, stagingError("unexpected promotion preview: planned_result=%q staging_token present=%v",
+			preview.PlannedResult, preview.StagingToken != "")
+	}
+}
+
+// parseInstallArgs accepts only --releases-root; --release is a stable
+// rejection and anything else is a usage error (exit 2).
+func parseInstallArgs(args []string) (string, int, error) {
+	root := ""
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		switch {
+		case arg == "--releases-root" && i+1 < len(args):
+			root = args[i+1]
+			i++
+		case strings.HasPrefix(arg, "--releases-root="):
+			root = strings.TrimPrefix(arg, "--releases-root=")
+		case arg == "--release" || strings.HasPrefix(arg, "--release="):
+			return "", 0, &route.Error{Code: route.CodeReleaseOverrideRejected,
+				Message: "install always installs the embedded release; --release is not accepted"}
+		default:
+			return "", 2, nil
+		}
+	}
+	return root, 0, nil
+}
+
+func stagingError(format string, args ...any) error {
+	return &route.Error{Code: route.CodeInstallStagingFailed, Message: fmt.Sprintf(format, args...)}
+}
+
+func randomToken() (string, error) {
+	b := make([]byte, 8)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(b), nil
+}
+
+// removeTree removes dir; if that fails it makes every entry writable (Git
+// object files are read-only) and tries once more.
+func removeTree(dir string) error {
+	if err := os.RemoveAll(dir); err == nil {
+		return nil
+	}
+	filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err == nil {
+			mode := os.FileMode(0o600)
+			if d.IsDir() {
+				mode = 0o700
+			}
+			os.Chmod(path, mode)
+		}
+		return nil
+	})
+	return os.RemoveAll(dir)
+}

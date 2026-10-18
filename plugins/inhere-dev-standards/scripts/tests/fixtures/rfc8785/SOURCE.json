@@ -1,0 +1,7 @@
+{
+  "source": "RFC 8785 JSON Canonicalization Scheme examples and sorting rules",
+  "version": "RFC 8785, June 2020",
+  "url": "https://www.rfc-editor.org/rfc/rfc8785",
+  "license": "IETF Trust Legal Provisions",
+  "vectors_sha256": "CBDA7A4C6FC136B81F2FB61D094F491B2933CA18944992EC4157A003F5EA535C"
+}

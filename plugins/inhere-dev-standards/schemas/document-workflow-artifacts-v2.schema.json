@@ -1,0 +1,525 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "inhere-dev-standards://schema/inhere-doc-workflow/document-workflow-artifacts/v2",
+  "title": "IDEV-STD Git-native document workflow artifacts",
+  "$defs": {
+    "safe_path": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^(?!/)(?![A-Za-z]:)(?!.*\\\\)(?!.*:)(?!.*//)(?!.*(?:^|/)(?:\\.|\\.\\.)(?:/|$))[A-Za-z0-9._/-]+$"
+    },
+    "git_root": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^(?:[A-Za-z]:[/\\\\]|/)[^\\r\\n]+$"
+    },
+    "document_revision": {
+      "type": "string",
+      "pattern": "^(?:Draft )?[0-9]+\\.[0-9]+$"
+    },
+    "git_candidate_identity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["git_root", "commit", "subject_path", "document_revision"],
+      "properties": {
+        "git_root": {"$ref": "#/$defs/git_root"},
+        "commit": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+        "subject_path": {"$ref": "#/$defs/safe_path"},
+        "document_revision": {"$ref": "#/$defs/document_revision"}
+      }
+    },
+    "finding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["finding_id", "severity", "disposition", "evidence", "impact", "recommendation"],
+      "properties": {
+        "finding_id": {"type": "string", "minLength": 1},
+        "severity": {"enum": ["BLOCKER", "HIGH", "MEDIUM", "LOW"]},
+        "disposition": {"enum": ["CORE_BLOCKING", "CORE_CORRECTIVE", "DEFERRED_ENHANCEMENT", "OUT_OF_SCOPE"]},
+        "evidence": {"type": "string", "minLength": 1},
+        "impact": {"type": "string", "minLength": 1},
+        "recommendation": {"type": "string", "minLength": 1},
+        "core_acceptance": {"type": "string", "minLength": 1},
+        "necessary_causal_chain": {
+          "type": "array",
+          "minItems": 1,
+          "items": {"type": "string", "minLength": 1}
+        },
+        "minimal_owner": {
+          "type": "array",
+          "minItems": 1,
+          "items": {"type": "string", "minLength": 1}
+        },
+        "deletion_alternative": {"enum": ["PASS", "FAIL", "UNKNOWN"]},
+        "scope_effect": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {"enum": ["module", "interface", "schema", "state", "lifecycle", "authority", "external_action"]}
+        }
+      }
+    },
+    "review_receipt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["round", "candidate", "axis", "reviewer_id", "session_id", "author_id", "coordinator_relationship", "actual_read_scope", "sections", "dependency_edges", "global_invariants", "findings", "verdict"],
+      "properties": {
+        "round": {"type": "integer", "minimum": 1, "maximum": 8},
+        "candidate": {"$ref": "#/$defs/git_candidate_identity"},
+        "axis": {"enum": ["Standards/Governance", "Spec/Executability"]},
+        "reviewer_id": {"type": "string", "minLength": 1},
+        "session_id": {"type": "string", "minLength": 1},
+        "author_id": {"type": "string", "minLength": 1},
+        "coordinator_relationship": {"const": "INDEPENDENT"},
+        "actual_read_scope": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/safe_path"}
+        },
+        "sections": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {"type": "string", "minLength": 1}
+        },
+        "dependency_edges": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["from", "to"],
+            "properties": {
+              "from": {"type": "string", "minLength": 1},
+              "to": {"type": "string", "minLength": 1}
+            }
+          }
+        },
+        "global_invariants": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {"type": "string", "minLength": 1}
+        },
+        "findings": {"type": "array", "items": {"$ref": "#/$defs/finding"}},
+        "verdict": {"enum": ["PASS", "BLOCKED"]}
+      }
+    },
+    "git_candidate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["artifact_type", "schema_version", "git_root", "commit", "subject_path", "document_revision"],
+      "properties": {
+        "artifact_type": {"const": "git_candidate"},
+        "schema_version": {"const": "2.0.0"},
+        "git_root": {"$ref": "#/$defs/git_root"},
+        "commit": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+        "subject_path": {"$ref": "#/$defs/safe_path"},
+        "document_revision": {"$ref": "#/$defs/document_revision"}
+      }
+    },
+    "review_ledger": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["artifact_type", "schema_version", "candidate", "author_id", "required_rounds", "required_sections", "required_axes", "receipts", "dependency_edges", "global_invariants", "open_core_blockers", "status"],
+      "properties": {
+        "artifact_type": {"const": "review_ledger"},
+        "schema_version": {"const": "2.0.0"},
+        "candidate": {"$ref": "#/$defs/git_candidate_identity"},
+        "author_id": {"type": "string", "minLength": 1},
+        "required_rounds": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {"type": "integer", "minimum": 1, "maximum": 8}
+        },
+        "required_sections": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {"type": "string", "minLength": 1}
+        },
+        "required_axes": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "uniqueItems": true,
+          "items": {"enum": ["Standards/Governance", "Spec/Executability"]}
+        },
+        "receipts": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/review_receipt"}},
+        "dependency_edges": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["from", "to"],
+            "properties": {
+              "from": {"type": "string", "minLength": 1},
+              "to": {"type": "string", "minLength": 1}
+            }
+          }
+        },
+        "global_invariants": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {"type": "string", "minLength": 1}
+        },
+        "open_core_blockers": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {"type": "string", "minLength": 1}
+        },
+        "status": {"enum": ["IN_REVIEW", "PASS", "BLOCKED"]}
+      }
+    },
+    "sha256_digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "git_oid": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$"
+    },
+    "candidate_progression": {
+      "enum": ["DOCUMENT_REVISION", "IMPLEMENTATION_SOURCE"]
+    },
+    "review_scope_manifest_reference": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "sha256", "entry_count", "scope_kind"],
+      "properties": {
+        "path": {"$ref": "#/$defs/safe_path"},
+        "sha256": {"$ref": "#/$defs/sha256_digest"},
+        "entry_count": {"type": "integer", "minimum": 1},
+        "scope_kind": {"enum": ["PROCESS_RECEIPT", "DEPENDENCY_TREE", "DIRECTORY_EXPANSION", "COMMIT_DIFF"]}
+      }
+    },
+    "filesystem_identity_claim": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["claim_key", "claim_value"],
+      "properties": {
+        "claim_key": {"enum": ["PYTHONPATH_ROOT", "DIRECTORY_ENTRY", "MODULE_NAME", "MODULE_VERSION", "MODULE_ORIGIN_ROOT"]},
+        "claim_value": {"type": "string", "minLength": 1}
+      }
+    },
+    "scope_external_git_path_at_commit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "git_root", "commit_oid", "subject_path", "git_mode", "blob_oid", "purpose"],
+      "properties": {
+        "kind": {"const": "GIT_PATH_AT_COMMIT"},
+        "git_root": {"$ref": "#/$defs/git_root"},
+        "commit_oid": {"$ref": "#/$defs/git_oid"},
+        "subject_path": {"$ref": "#/$defs/safe_path"},
+        "git_mode": {"enum": ["100644", "100755"]},
+        "blob_oid": {"$ref": "#/$defs/git_oid"},
+        "purpose": {"type": "string", "minLength": 1}
+      }
+    },
+    "scope_external_filesystem_report_declaration": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "source_root", "identity_claims", "evidence_excerpt", "evidence_excerpt_sha256", "purpose"],
+      "properties": {
+        "kind": {"const": "FILESYSTEM_REPORT_DECLARATION"},
+        "source_root": {"$ref": "#/$defs/git_root"},
+        "identity_claims": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/filesystem_identity_claim"}
+        },
+        "evidence_excerpt": {"type": "string", "minLength": 1},
+        "evidence_excerpt_sha256": {"$ref": "#/$defs/sha256_digest"},
+        "purpose": {"type": "string", "minLength": 1}
+      }
+    },
+    "scope_external_filesystem_snapshot_receipt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "source_root", "receipt_snapshot_path", "receipt_sha256", "snapshot_pointer", "projection_sha256", "entry_count", "authority", "purpose"],
+      "properties": {
+        "kind": {"const": "FILESYSTEM_SNAPSHOT_RECEIPT"},
+        "source_root": {"$ref": "#/$defs/git_root"},
+        "receipt_snapshot_path": {"$ref": "#/$defs/safe_path"},
+        "receipt_sha256": {"$ref": "#/$defs/sha256_digest"},
+        "snapshot_pointer": {"const": "/source_snapshot"},
+        "projection_sha256": {"$ref": "#/$defs/sha256_digest"},
+        "entry_count": {"type": "integer", "minimum": 1},
+        "authority": {"const": "NON_AUTHORITATIVE_COPY_SOURCE_ONLY"},
+        "purpose": {"type": "string", "minLength": 1}
+      }
+    },
+    "scope_external_input": {
+      "oneOf": [
+        {"$ref": "#/$defs/scope_external_git_path_at_commit"},
+        {"$ref": "#/$defs/scope_external_filesystem_report_declaration"},
+        {"$ref": "#/$defs/scope_external_filesystem_snapshot_receipt"}
+      ]
+    },
+    "scope_evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["projection_contract", "source_report", "source_report_commit_oid", "source_report_blob_oid", "direct_repo_paths", "expanded_repo_manifests", "external_inputs"],
+      "properties": {
+        "projection_contract": {"const": "inhere-dev-standards://review-read-scope/v1"},
+        "source_report": {"$ref": "#/$defs/safe_path"},
+        "source_report_commit_oid": {"$ref": "#/$defs/git_oid"},
+        "source_report_blob_oid": {"$ref": "#/$defs/git_oid"},
+        "direct_repo_paths": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/safe_path"}
+        },
+        "expanded_repo_manifests": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/review_scope_manifest_reference"}
+        },
+        "external_inputs": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/scope_external_input"}
+        }
+      }
+    },
+    "review_receipt_2_1": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["round", "candidate", "axis", "reviewer_id", "session_id", "author_id", "coordinator_relationship", "actual_read_scope", "scope_evidence", "sections", "dependency_edges", "global_invariants", "findings", "verdict"],
+      "properties": {
+        "round": {"type": "integer", "minimum": 1, "maximum": 8},
+        "candidate": {"$ref": "#/$defs/git_candidate_identity"},
+        "axis": {"enum": ["Standards/Governance", "Spec/Executability"]},
+        "reviewer_id": {"type": "string", "minLength": 1},
+        "session_id": {"type": "string", "minLength": 1},
+        "author_id": {"type": "string", "minLength": 1},
+        "coordinator_relationship": {"const": "INDEPENDENT"},
+        "actual_read_scope": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/safe_path"}
+        },
+        "scope_evidence": {"$ref": "#/$defs/scope_evidence"},
+        "sections": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {"type": "string", "minLength": 1}
+        },
+        "dependency_edges": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["from", "to"],
+            "properties": {
+              "from": {"type": "string", "minLength": 1},
+              "to": {"type": "string", "minLength": 1}
+            }
+          }
+        },
+        "global_invariants": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {"type": "string", "minLength": 1}
+        },
+        "findings": {"type": "array", "items": {"$ref": "#/$defs/finding"}},
+        "verdict": {"enum": ["PASS", "BLOCKED"]}
+      }
+    },
+    "review_ledger_2_1": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["artifact_type", "schema_version", "candidate_progression", "candidate", "author_id", "required_rounds", "required_sections", "required_axes", "receipts", "dependency_edges", "global_invariants", "open_core_blockers", "status"],
+      "properties": {
+        "artifact_type": {"const": "review_ledger"},
+        "schema_version": {"const": "2.1.0"},
+        "candidate_progression": {"$ref": "#/$defs/candidate_progression"},
+        "candidate": {"$ref": "#/$defs/git_candidate_identity"},
+        "author_id": {"type": "string", "minLength": 1},
+        "required_rounds": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {"type": "integer", "minimum": 1, "maximum": 8}
+        },
+        "required_sections": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {"type": "string", "minLength": 1}
+        },
+        "required_axes": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "uniqueItems": true,
+          "items": {"enum": ["Standards/Governance", "Spec/Executability"]}
+        },
+        "receipts": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/review_receipt_2_1"}},
+        "dependency_edges": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["from", "to"],
+            "properties": {
+              "from": {"type": "string", "minLength": 1},
+              "to": {"type": "string", "minLength": 1}
+            }
+          }
+        },
+        "global_invariants": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {"type": "string", "minLength": 1}
+        },
+        "open_core_blockers": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {"type": "string", "minLength": 1}
+        },
+        "status": {"enum": ["IN_REVIEW", "PASS", "BLOCKED"]}
+      }
+    },
+    "workspace_baseline": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["artifact_type", "schema_version", "git_root", "branch", "head", "worktree_status", "in_scope_tracked_dirty", "in_scope_untracked", "preserved_unrelated_dirty", "expected_paths", "expected_symbols", "dependencies", "authorities", "prohibited_lifecycle_actions"],
+      "properties": {
+        "artifact_type": {"const": "workspace_baseline"},
+        "schema_version": {"const": "2.0.0"},
+        "git_root": {"$ref": "#/$defs/git_root"},
+        "branch": {"type": "string", "minLength": 1},
+        "head": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+        "worktree_status": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+        "in_scope_tracked_dirty": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/safe_path"}},
+        "in_scope_untracked": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/safe_path"}},
+        "preserved_unrelated_dirty": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/safe_path"}},
+        "expected_paths": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/safe_path"}},
+        "expected_symbols": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+        "dependencies": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+        "authorities": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+        "prohibited_lifecycle_actions": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}}
+      }
+    },
+    "discovery": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "classification", "rationale"],
+      "properties": {
+        "path": {"$ref": "#/$defs/safe_path"},
+        "classification": {"enum": ["OPERATIONAL_DISCOVERY", "CORRECTIVE"]},
+        "rationale": {"type": "string", "minLength": 1}
+      }
+    },
+    "semantic_amendment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["category", "description"],
+      "properties": {
+        "category": {"enum": ["PRODUCT_BEHAVIOR", "INTERFACE", "SCHEMA_STATE_SECURITY", "DATA", "APPROVAL", "RISK", "VALIDATION_CONTRACT", "ACCEPTANCE_SEMANTICS", "LIFECYCLE"]},
+        "description": {"type": "string", "minLength": 1}
+      }
+    },
+    "validation_result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tier", "command", "result"],
+      "properties": {
+        "tier": {"enum": ["focused", "stage", "full"]},
+        "command": {"type": "string", "minLength": 1},
+        "result": {"enum": ["PASS", "FAIL", "NOT_RUN"]}
+      }
+    },
+    "progress_record": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["artifact_type", "schema_version", "task_id", "stage", "owner", "owner_paths", "status", "expected_paths", "discoveries", "ownership_conflicts", "semantic_amendments", "amendment_required", "validation", "commits", "lifecycle"],
+      "properties": {
+        "artifact_type": {"const": "progress_record"},
+        "schema_version": {"const": "2.0.0"},
+        "task_id": {"type": "string", "minLength": 1},
+        "stage": {"type": "string", "minLength": 1},
+        "owner": {"type": "string", "minLength": 1},
+        "owner_paths": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/safe_path"}},
+        "status": {"enum": ["PENDING", "IN_PROGRESS", "COMPLETED", "BLOCKED"]},
+        "expected_paths": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/safe_path"}},
+        "discoveries": {"type": "array", "items": {"$ref": "#/$defs/discovery"}},
+        "ownership_conflicts": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/safe_path"}},
+        "semantic_amendments": {"type": "array", "items": {"$ref": "#/$defs/semantic_amendment"}},
+        "amendment_required": {"type": "boolean"},
+        "validation": {"type": "array", "items": {"$ref": "#/$defs/validation_result"}},
+        "commits": {"type": "array", "uniqueItems": true, "items": {"type": "string", "pattern": "^[0-9a-f]{40}$"}},
+        "lifecycle": {"type": "object", "additionalProperties": {"type": "string", "minLength": 1}}
+      }
+    },
+    "version_surface": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["surface_id", "owner", "stage", "kind", "path", "locator", "current_value", "target_value", "producer", "consumers", "validator", "scanner"],
+      "properties": {
+        "surface_id": {"type": "string", "pattern": "^version-surface-[a-z0-9-]+$"},
+        "owner": {"type": "string", "minLength": 1},
+        "stage": {"type": "string", "minLength": 1},
+        "kind": {"enum": ["json-pointer", "python-ast", "template-header", "template-index", "markdown-active-statement", "test-expectation"]},
+        "path": {"$ref": "#/$defs/safe_path"},
+        "locator": {"type": "string", "minLength": 1},
+        "current_value": {"type": "string", "minLength": 1},
+        "target_value": {"type": "string", "minLength": 1},
+        "producer": {"type": "string", "minLength": 1},
+        "consumers": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+        "validator": {"type": "string", "minLength": 1},
+        "scanner": {"type": "string", "minLength": 1}
+      }
+    },
+    "version_surface_registry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["artifact_type", "schema_version", "registry_version", "surfaces"],
+      "properties": {
+        "artifact_type": {"const": "version_surface_registry"},
+        "schema_version": {"const": "2.0.0"},
+        "registry_version": {"const": "2.0.0"},
+        "surfaces": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/version_surface"}}
+      }
+    },
+    "unrelated_literal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "literal", "count", "reason"],
+      "properties": {
+        "path": {"$ref": "#/$defs/safe_path"},
+        "literal": {"type": "string", "minLength": 1},
+        "count": {"type": "integer", "minimum": 1},
+        "reason": {"type": "string", "minLength": 1}
+      }
+    },
+    "version_surface_registry_2_1": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["artifact_type", "schema_version", "registry_version", "surfaces", "unrelated_literals"],
+      "properties": {
+        "artifact_type": {"const": "version_surface_registry"},
+        "schema_version": {"const": "2.1.0"},
+        "registry_version": {"const": "2.1.0"},
+        "surfaces": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/version_surface"}},
+        "unrelated_literals": {"type": "array", "items": {"$ref": "#/$defs/unrelated_literal"}}
+      }
+    }
+  },
+  "oneOf": [
+    {"$ref": "#/$defs/git_candidate"},
+    {"$ref": "#/$defs/review_ledger"},
+    {"$ref": "#/$defs/review_ledger_2_1"},
+    {"$ref": "#/$defs/workspace_baseline"},
+    {"$ref": "#/$defs/progress_record"},
+    {"$ref": "#/$defs/version_surface_registry"},
+    {"$ref": "#/$defs/version_surface_registry_2_1"}
+  ]
+}

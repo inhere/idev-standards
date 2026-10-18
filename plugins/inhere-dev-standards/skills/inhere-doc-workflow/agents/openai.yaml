@@ -1,0 +1,4 @@
+interface:
+  display_name: "Inhere Document Workflow"
+  short_description: "Route and create governed project documents"
+  default_prompt: "Use $inhere-doc-workflow to declare the planning mode and create one routed, standards-compliant document."

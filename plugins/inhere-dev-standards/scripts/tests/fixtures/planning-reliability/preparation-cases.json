@@ -1,0 +1,341 @@
+{
+  "schema_version": "1.0.0",
+  "active_schema_version": "2.0.0",
+  "cases": [
+    {"case_id": "preparation-local-ledger-cas", "artifact_type": "action_attempt", "input": {"provider": "LOCAL_RUN_LEDGER", "expected_revision": 4, "actual_revision": 4}, "expected": {"status": "ITEM_ATTEMPT_PREPARED", "reason": "RUN_LEDGER_CAS_ACQUIRED"}, "allowed_mutation": ["run_ledger"], "forbidden_result": ["DOUBLE_DISPATCH"]},
+    {"case_id": "preparation-local-ledger-conflict", "artifact_type": "action_attempt", "input": {"provider": "LOCAL_RUN_LEDGER", "expected_revision": 4, "actual_revision": 5}, "expected": {"status": "WAITING", "reason": "RUN_LEDGER_CAS_CONFLICT"}, "allowed_mutation": [], "forbidden_result": ["DISPATCH"]},
+    {"case_id": "preparation-external-provider-consumption", "artifact_type": "action_attempt", "input": {"provider": "EXTERNAL_PROVIDER", "requires_single_use_consumption": true}, "expected": {"status": "FAILED", "reason": "EXTERNAL_AUTHORITY_CONSUMPTION_UNSUPPORTED"}, "allowed_mutation": [], "forbidden_result": ["READINESS", "DISPATCH"]},
+    {"case_id": "preparation-empty-authority-set", "artifact_type": "action_policy_request", "input": {"required_actions": ["issue-update"], "authority_receipts": []}, "expected": {"status": "WAITING", "reason": "ACTION_AUTHORITY_MISSING"}, "allowed_mutation": [], "forbidden_result": ["READINESS"]},
+    {"case_id": "preparation-attestation-hash-drift", "artifact_type": "bootstrap_candidate_attestation", "input": {"declared_sha256": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "actual_sha256": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}, "expected": {"status": "REPLAN", "reason": "PREPARATION_REPLAN_REQUIRED"}, "allowed_mutation": [], "forbidden_result": ["READINESS"]},
+    {"case_id": "preparation-readiness-all-ready", "artifact_type": "readiness_request", "input": {"required_items": ["PREP-01", "PREP-02"], "ready_items": ["PREP-01", "PREP-02"], "provider_failures": []}, "expected": {"status": "READY", "reason": "READINESS_EXACT_COVER"}, "allowed_mutation": ["readiness_receipt"], "forbidden_result": ["NOT_REQUIRED"]},
+    {"case_id": "preparation-state-overlap", "artifact_type": "action_attempt", "input": {"states": ["ITEM_ATTEMPT_SUCCEEDED", "ITEM_ATTEMPT_UNKNOWN"]}, "expected": {"status": "FAILED", "reason": "ATTEMPT_STATE_OVERLAP"}, "allowed_mutation": [], "forbidden_result": ["READINESS"]},
+    {"case_id": "preparation-deadline-boundary", "artifact_type": "wait_request", "input": {"now": "2026-07-30T00:00:00Z", "deadline": "2026-07-30T00:00:00Z"}, "expected": {"status": "WAITING", "reason": "WAIT_DEADLINE_REACHED"}, "allowed_mutation": [], "forbidden_result": ["DISPATCH"]}
+  ],
+  "v2_artifact_cases": [
+    {
+      "case_id": "v2-action-policy-valid",
+      "artifact": {
+        "schema_version": "2.0.0",
+        "plan_candidate": {"git_root": "@REPO_ROOT@", "commit": "@PLAN_COMMIT@", "subject_path": "@PLAN_PATH@", "document_revision": "Draft 0.3"},
+        "run_id": "run-1",
+        "record_type": "action_policy",
+        "record_id": "policy-1",
+        "revision": 1,
+        "actions": [
+          {"action_id": "observe-status", "action_class": "OBSERVATION", "provider": "LOCAL_RUN_LEDGER", "authority_kind": "NO_ACTION_AUTHORITY_REQUIRED", "exact_target": "git-status", "allowed": true},
+          {"action_id": "edit-schema", "action_class": "MUTATION", "provider": "LOCAL_RUN_LEDGER", "authority_kind": "ITEM", "exact_target": "schemas/example.json", "allowed": true}
+        ]
+      },
+      "expected_errors": []
+    },
+    {
+      "case_id": "v2-action-policy-authority-invalid",
+      "base_case": "v2-action-policy-valid",
+      "mutation": {"action_index": 1, "field": "authority_kind", "value": "NO_ACTION_AUTHORITY_REQUIRED"},
+      "expected_errors": ["ACTION_AUTHORITY_REQUIRED"]
+    },
+    {
+      "case_id": "v2-action-policy-generic-plan-hash-forbidden",
+      "base_case": "v2-action-policy-valid",
+      "mutation": {"field": "plan_sha256", "value": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+      "expected_errors": ["ARTIFACT_SCHEMA_V2_INVALID"]
+    },
+    {
+      "case_id": "v2-action-policy-plan-commit-not-found",
+      "base_case": "v2-action-policy-valid",
+      "mutation": {"candidate_field": "commit", "value": "2222222222222222222222222222222222222222"},
+      "expected_errors": ["PLAN_GIT_COMMIT_NOT_FOUND"]
+    },
+    {
+      "case_id": "v2-action-policy-plan-subject-not-found",
+      "base_case": "v2-action-policy-valid",
+      "mutation": {"candidate_field": "subject_path", "value": "docs/plans/not-present-at-candidate.md"},
+      "expected_errors": ["PLAN_GIT_SUBJECT_NOT_FOUND"]
+    },
+    {
+      "case_id": "v2-action-policy-plan-revision-mismatch",
+      "base_case": "v2-action-policy-valid",
+      "mutation": {"candidate_field": "document_revision", "value": "Draft 0.2"},
+      "expected_errors": ["PLAN_GIT_DOCUMENT_REVISION_MISMATCH"]
+    },
+    {
+      "case_id": "v2-action-policy-plan-absolute-path-invalid",
+      "base_case": "v2-action-policy-valid",
+      "mutation": {"candidate_field": "subject_path", "value": "/absolute/outside.md"},
+      "expected_errors": ["ARTIFACT_SCHEMA_V2_INVALID"]
+    },
+    {
+      "case_id": "v2-action-policy-plan-revision-missing-minor-invalid",
+      "base_case": "v2-action-policy-valid",
+      "mutation": {"candidate_field": "document_revision", "value": "Draft 1"},
+      "expected_errors": ["ARTIFACT_SCHEMA_V2_INVALID"]
+    },
+    {
+      "case_id": "v2-action-policy-plan-revision-three-part-invalid",
+      "base_case": "v2-action-policy-valid",
+      "mutation": {"candidate_field": "document_revision", "value": "Draft 1.2.3"},
+      "expected_errors": ["ARTIFACT_SCHEMA_V2_INVALID"]
+    },
+    {
+      "case_id": "v2-action-policy-plan-revision-suffix-invalid",
+      "base_case": "v2-action-policy-valid",
+      "mutation": {"candidate_field": "document_revision", "value": "Draft 1.2-alpha"},
+      "expected_errors": ["ARTIFACT_SCHEMA_V2_INVALID"]
+    },
+    {
+      "case_id": "v2-run-ledger-cas-valid",
+      "artifact": {
+        "schema_version": "2.0.0",
+        "plan_candidate": {"git_root": "@REPO_ROOT@", "commit": "@PLAN_COMMIT@", "subject_path": "@PLAN_PATH@", "document_revision": "Draft 0.3"},
+        "run_id": "run-1",
+        "record_type": "run_ledger_entry",
+        "record_id": "ledger-edit-schema",
+        "revision": 1,
+        "action_id": "edit-schema",
+        "attempt_id": "attempt-1",
+        "state": "ITEM_ATTEMPT_PREPARED",
+        "expected_revision": 0,
+        "created_at": "2030-08-05T00:00:00Z"
+      },
+      "expected_errors": []
+    },
+    {
+      "case_id": "v2-preparation-manifest-valid",
+      "artifact": {
+        "schema_version": "2.0.0",
+        "plan_candidate": {"git_root": "@REPO_ROOT@", "commit": "@PLAN_COMMIT@", "subject_path": "@PLAN_PATH@", "document_revision": "Draft 0.3"},
+        "run_id": "run-1",
+        "record_type": "preparation_manifest",
+        "record_id": "preparation-1",
+        "revision": 1,
+        "issue_id": "IDEV-STD-001",
+        "items": [{"item_id": "PREP-01", "receipt_id": "PREP-01-receipt", "actor": "AGENT", "authority_action": "observe-status", "status": "READY", "expires_at": "2030-08-05T02:00:00Z"}]
+      },
+      "expected_errors": []
+    },
+    {
+      "case_id": "v2-preparation-manifest-item-expired",
+      "base_case": "v2-preparation-manifest-valid",
+      "mutation": {"item_index": 0, "field": "expires_at", "value": "2030-08-05T00:30:00Z"},
+      "expected_errors": ["PREPARATION_ITEM_EXPIRED"]
+    },
+    {
+      "case_id": "v2-run-ledger-cas-conflict",
+      "base_case": "v2-run-ledger-cas-valid",
+      "mutation": {"field": "expected_revision", "value": 1},
+      "expected_errors": ["RUN_LEDGER_CAS_CONFLICT"]
+    },
+    {
+      "case_id": "v2-readiness-valid",
+      "artifact": {
+        "schema_version": "2.0.0",
+        "plan_candidate": {"git_root": "@REPO_ROOT@", "commit": "@PLAN_COMMIT@", "subject_path": "@PLAN_PATH@", "document_revision": "Draft 0.3"},
+        "run_id": "run-1",
+        "record_type": "readiness_receipt",
+        "record_id": "readiness-1",
+        "revision": 1,
+        "preparation_record_id": "preparation-1",
+        "preparation_revision": 1,
+        "item_receipt_ids": ["PREP-01-receipt"],
+        "status": "READY",
+        "created_at": "2030-08-05T00:00:00Z",
+        "expires_at": "2030-08-05T02:00:00Z"
+      },
+      "expected_errors": ["REFERENCE_CONTEXT_REQUIRED"]
+    },
+    {
+      "case_id": "v2-readiness-expired",
+      "base_case": "v2-readiness-valid",
+      "mutation": {"field": "expires_at", "value": "2030-08-05T00:30:00Z"},
+      "expected_errors": ["RECORD_EXPIRED", "REFERENCE_CONTEXT_REQUIRED"]
+    },
+    {
+      "case_id": "v2-authority-coverage-valid",
+      "artifact": {
+        "schema_version": "2.0.0",
+        "plan_candidate": {"git_root": "@REPO_ROOT@", "commit": "@PLAN_COMMIT@", "subject_path": "@PLAN_PATH@", "document_revision": "Draft 0.3"},
+        "run_id": "run-1",
+        "record_type": "action_authority_coverage_receipt",
+        "record_id": "authority-1",
+        "revision": 1,
+        "action_policy_record_id": "policy-1",
+        "action_policy_revision": 1,
+        "required_action_ids": ["edit-schema"],
+        "observation_action_ids": ["observe-status"],
+        "authority_receipts": [{"receipt_id": "receipt-edit-schema", "action_id": "edit-schema", "provider": "LOCAL_RUN_LEDGER", "authority_kind": "ITEM", "subject": "user", "exact_target": "schemas/example.json", "created_at": "2030-08-05T00:00:00Z", "expires_at": "2030-08-05T02:00:00Z"}],
+        "status": "PASS",
+        "created_at": "2030-08-05T00:00:00Z",
+        "expires_at": "2030-08-05T02:00:00Z"
+      },
+      "expected_errors": ["REFERENCE_CONTEXT_REQUIRED"]
+    },
+    {
+      "case_id": "v2-authority-coverage-missing",
+      "base_case": "v2-authority-coverage-valid",
+      "mutation": {"field": "authority_receipts", "value": []},
+      "expected_errors": ["ACTION_AUTHORITY_COVERAGE_INVALID", "REFERENCE_CONTEXT_REQUIRED"]
+    },
+    {
+      "case_id": "v2-entry-gate-valid",
+      "artifact": {
+        "schema_version": "2.0.0",
+        "plan_candidate": {"git_root": "@REPO_ROOT@", "commit": "@PLAN_COMMIT@", "subject_path": "@PLAN_PATH@", "document_revision": "Draft 0.3"},
+        "run_id": "run-1",
+        "record_type": "supmode_entry_gate_receipt",
+        "record_id": "entry-1",
+        "revision": 1,
+        "current_explicit_execution_request": true,
+        "preflight_status": "PASS",
+        "readiness_record_id": "readiness-1",
+        "readiness_revision": 1,
+        "authority_record_id": "authority-1",
+        "authority_revision": 1,
+        "status": "PASS",
+        "reason": "all gates passed"
+      },
+      "expected_errors": ["REFERENCE_CONTEXT_REQUIRED"]
+    },
+    {
+      "case_id": "v2-entry-gate-execution-request-missing",
+      "base_case": "v2-entry-gate-valid",
+      "mutation": {"field": "current_explicit_execution_request", "value": false},
+      "expected_errors": ["CURRENT_EXECUTION_REQUEST_REQUIRED", "REFERENCE_CONTEXT_REQUIRED"]
+    },
+    {
+      "case_id": "v2-entry-gate-preflight-failed",
+      "base_case": "v2-entry-gate-valid",
+      "mutation": {"field": "preflight_status", "value": "FAIL"},
+      "expected_errors": ["PREFLIGHT_PASS_REQUIRED", "REFERENCE_CONTEXT_REQUIRED"]
+    }
+  ],
+  "v2_set_cases": [
+    {
+      "case_id": "v2-preparation-entry-set-valid",
+      "artifacts": [
+        {
+          "schema_version": "2.0.0",
+          "plan_candidate": {"git_root": "@REPO_ROOT@", "commit": "@PLAN_COMMIT@", "subject_path": "@PLAN_PATH@", "document_revision": "Draft 0.3"},
+          "run_id": "run-1",
+          "record_type": "action_policy",
+          "record_id": "policy-1",
+          "revision": 1,
+          "actions": [
+            {"action_id": "observe-status", "action_class": "OBSERVATION", "provider": "LOCAL_RUN_LEDGER", "authority_kind": "NO_ACTION_AUTHORITY_REQUIRED", "exact_target": "git-status", "allowed": true},
+            {"action_id": "edit-schema", "action_class": "MUTATION", "provider": "LOCAL_RUN_LEDGER", "authority_kind": "ITEM", "exact_target": "schemas/example.json", "allowed": true}
+          ]
+        },
+        {
+          "schema_version": "2.0.0",
+          "plan_candidate": {"git_root": "@REPO_ROOT@", "commit": "@PLAN_COMMIT@", "subject_path": "@PLAN_PATH@", "document_revision": "Draft 0.3"},
+          "run_id": "run-1",
+          "record_type": "preparation_manifest",
+          "record_id": "preparation-1",
+          "revision": 1,
+          "issue_id": "IDEV-STD-001",
+          "items": [{"item_id": "PREP-01", "receipt_id": "PREP-01-receipt", "actor": "AGENT", "authority_action": "observe-status", "status": "READY", "expires_at": "2030-08-05T02:00:00Z"}]
+        },
+        {
+          "schema_version": "2.0.0",
+          "plan_candidate": {"git_root": "@REPO_ROOT@", "commit": "@PLAN_COMMIT@", "subject_path": "@PLAN_PATH@", "document_revision": "Draft 0.3"},
+          "run_id": "run-1",
+          "record_type": "readiness_receipt",
+          "record_id": "readiness-1",
+          "revision": 1,
+          "preparation_record_id": "preparation-1",
+          "preparation_revision": 1,
+          "item_receipt_ids": ["PREP-01-receipt"],
+          "status": "READY",
+          "created_at": "2030-08-05T00:00:00Z",
+          "expires_at": "2030-08-05T02:00:00Z"
+        },
+        {
+          "schema_version": "2.0.0",
+          "plan_candidate": {"git_root": "@REPO_ROOT@", "commit": "@PLAN_COMMIT@", "subject_path": "@PLAN_PATH@", "document_revision": "Draft 0.3"},
+          "run_id": "run-1",
+          "record_type": "action_authority_coverage_receipt",
+          "record_id": "authority-1",
+          "revision": 1,
+          "action_policy_record_id": "policy-1",
+          "action_policy_revision": 1,
+          "required_action_ids": ["edit-schema"],
+          "observation_action_ids": ["observe-status"],
+          "authority_receipts": [{"receipt_id": "receipt-edit-schema", "action_id": "edit-schema", "provider": "LOCAL_RUN_LEDGER", "authority_kind": "ITEM", "subject": "user", "exact_target": "schemas/example.json", "created_at": "2030-08-05T00:00:00Z", "expires_at": "2030-08-05T02:00:00Z"}],
+          "status": "PASS",
+          "created_at": "2030-08-05T00:00:00Z",
+          "expires_at": "2030-08-05T02:00:00Z"
+        },
+        {
+          "schema_version": "2.0.0",
+          "plan_candidate": {"git_root": "@REPO_ROOT@", "commit": "@PLAN_COMMIT@", "subject_path": "@PLAN_PATH@", "document_revision": "Draft 0.3"},
+          "run_id": "run-1",
+          "record_type": "supmode_entry_gate_receipt",
+          "record_id": "entry-1",
+          "revision": 1,
+          "current_explicit_execution_request": true,
+          "preflight_status": "PASS",
+          "readiness_record_id": "readiness-1",
+          "readiness_revision": 1,
+          "authority_record_id": "authority-1",
+          "authority_revision": 1,
+          "status": "PASS",
+          "reason": "all gates passed"
+        }
+      ],
+      "expected_errors": []
+    },
+    {
+      "case_id": "v2-authority-target-mismatch",
+      "base_case": "v2-preparation-entry-set-valid",
+      "mutation": {"artifact_index": 3, "authority_receipt_index": 0, "field": "exact_target", "value": "wrong/out-of-scope-target"},
+      "expected_errors": ["ACTION_AUTHORITY_TARGET_MISMATCH"]
+    },
+    {
+      "case_id": "v2-authority-kind-mismatch",
+      "base_case": "v2-preparation-entry-set-valid",
+      "mutation": {"artifact_index": 3, "authority_receipt_index": 0, "field": "authority_kind", "value": "RUN"},
+      "expected_errors": ["ACTION_AUTHORITY_KIND_MISMATCH"]
+    },
+    {
+      "case_id": "v2-authority-provider-mismatch",
+      "base_case": "v2-preparation-entry-set-valid",
+      "mutation": {"artifact_index": 3, "authority_receipt_index": 0, "field": "provider", "value": "EXTERNAL_PROVIDER"},
+      "expected_errors": ["ACTION_AUTHORITY_PROVIDER_MISMATCH"]
+    },
+    {
+      "case_id": "v2-authority-policy-revision-mismatch",
+      "base_case": "v2-preparation-entry-set-valid",
+      "mutation": {"artifact_index": 3, "field": "action_policy_revision", "value": 2},
+      "expected_errors": ["ACTION_POLICY_REFERENCE_INVALID"]
+    },
+    {
+      "case_id": "v2-readiness-item-expired",
+      "base_case": "v2-preparation-entry-set-valid",
+      "mutation": {"artifact_index": 1, "item_index": 0, "field": "expires_at", "value": "2030-08-05T00:30:00Z"},
+      "expected_errors": ["PREPARATION_ITEM_EXPIRED"]
+    },
+    {
+      "case_id": "v2-readiness-item-not-ready",
+      "base_case": "v2-preparation-entry-set-valid",
+      "mutation": {"artifact_index": 1, "item_index": 0, "field": "status", "value": "PENDING"},
+      "expected_errors": ["READINESS_PREPARATION_NOT_READY"]
+    },
+    {
+      "case_id": "v2-readiness-item-coverage-invalid",
+      "base_case": "v2-preparation-entry-set-valid",
+      "mutation": {"artifact_index": 2, "field": "item_receipt_ids", "value": []},
+      "expected_errors": ["ARTIFACT_SCHEMA_V2_INVALID", "READINESS_ITEM_COVERAGE_INVALID"]
+    },
+    {
+      "case_id": "v2-entry-readiness-reference-invalid",
+      "base_case": "v2-preparation-entry-set-valid",
+      "mutation": {"artifact_index": 4, "field": "readiness_revision", "value": 2},
+      "expected_errors": ["SUPMODE_ENTRY_GATE_DEPENDENCY_INVALID"]
+    },
+    {
+      "case_id": "v2-entry-cross-run-invalid",
+      "base_case": "v2-preparation-entry-set-valid",
+      "mutation": {"artifact_index": 4, "field": "run_id", "value": "run-2"},
+      "expected_errors": ["CROSS_RUN_RECORD"]
+    }
+  ]
+}

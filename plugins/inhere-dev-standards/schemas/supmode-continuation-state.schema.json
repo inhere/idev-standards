@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://idev-std.dev/schemas/supmode-continuation-state.schema.json",
+  "title": "SUPMODE continuation state",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "active",
+    "status",
+    "execution_request",
+    "execution_mode",
+    "next_task_id",
+    "completed_tasks",
+    "in_flight_tasks",
+    "blocked",
+    "waiting_for_user",
+    "all_tasks_complete"
+  ],
+  "properties": {
+    "schema_version": {"type": "string"},
+    "active": {"type": "boolean"},
+    "status": {"type": "string", "enum": ["running", "blocked", "complete", "failed_terminal"]},
+    "execution_request": {"type": "string"},
+    "execution_mode": {"type": "string", "enum": ["SUPERVISED_DELEGATION", "DIRECT_CONTINUOUS"]},
+    "next_task_id": {"type": ["string", "null"]},
+    "next_task_title": {"type": ["string", "null"]},
+    "completed_tasks": {"type": "array", "items": {"type": "string"}},
+    "in_flight_tasks": {"type": "array", "items": {"type": "string"}},
+    "blocked": {"type": "boolean"},
+    "waiting_for_user": {"type": "boolean"},
+    "all_tasks_complete": {"type": "boolean"},
+    "last_task": {"type": "object"}
+  },
+  "additionalProperties": true
+}

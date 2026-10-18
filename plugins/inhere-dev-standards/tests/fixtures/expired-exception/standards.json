@@ -1,0 +1,18 @@
+{
+  "$schema": "inhere-dev-standards://workspace-manifest/v1",
+  "profiles": ["go-tools"],
+  "local_context": ["workspace.md"],
+  "exceptions": [
+    {
+      "id": "expired-generated-scope",
+      "rule_id": "SR1204",
+      "type": "scope_exclude",
+      "scope": {
+        "path_globs": ["generated/**"]
+      },
+      "reason": "Exercise the expired-exception fail-closed contract",
+      "approved_by": "fixture-owner",
+      "review_after": "2020-01-01"
+    }
+  ]
+}

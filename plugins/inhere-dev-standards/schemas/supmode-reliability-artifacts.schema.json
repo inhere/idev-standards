@@ -1,0 +1,184 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "inhere-dev-standards://schema/inhere-run-supmode/supmode-reliability-artifacts/v1",
+  "title": "IDEV-STD SUPMODE reliability artifacts",
+  "$defs": {
+    "digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "timestamp": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T"},
+    "safe_path": {"type": "string", "minLength": 1, "pattern": "^(?!.*(?:^|/)\\.\\.(?:/|$))[A-Za-z0-9._/:-]+$"},
+    "action_policy": {
+      "type": "object", "additionalProperties": false,
+      "required": ["artifact_type", "schema_version", "run_id", "actions", "artifact_sha256"],
+      "properties": {
+        "artifact_type": {"const": "action_policy"}, "schema_version": {"const": "1.0.0"},
+        "run_id": {"type": "string", "minLength": 1},
+        "actions": {"type": "array", "minItems": 1, "items": {"type": "object", "additionalProperties": false, "required": ["action_id", "provider", "authority_required", "allowed", "canonical_action", "actor", "exact_target", "side_effect_class", "lifecycle_class", "manifest_item", "branch"], "properties": {"action_id": {"type": "string", "minLength": 1}, "provider": {"enum": ["LOCAL_RUN_LEDGER", "EXTERNAL_PROVIDER"]}, "authority_required": {"type": "boolean"}, "allowed": {"type": "boolean"}, "canonical_action": {"type": "string", "minLength": 1}, "actor": {"type": "string", "minLength": 1}, "exact_target": {"type": "string", "minLength": 1}, "side_effect_class": {"type": "string", "minLength": 1}, "lifecycle_class": {"type": "string", "minLength": 1}, "manifest_item": {"type": "string", "minLength": 1}, "branch": {"type": "string", "minLength": 1}}}},
+        "artifact_sha256": {"$ref": "#/$defs/digest"}
+      }
+    },
+    "run_ledger_entry": {
+      "type": "object", "additionalProperties": false,
+      "required": ["artifact_type", "schema_version", "run_id", "action_id", "attempt_id", "state", "expected_revision", "created_at", "artifact_sha256"],
+      "properties": {
+        "artifact_type": {"const": "run_ledger_entry"}, "schema_version": {"const": "1.0.0"},
+        "run_id": {"type": "string"}, "action_id": {"type": "string"}, "attempt_id": {"type": "string"},
+        "state": {"enum": ["ITEM_ATTEMPT_PREPARED", "ITEM_ATTEMPT_DISPATCHED", "ITEM_ATTEMPT_RECONCILING", "ITEM_ATTEMPT_SUCCEEDED", "ITEM_ATTEMPT_FAILED", "ITEM_ATTEMPT_UNKNOWN"]},
+        "expected_revision": {"type": "integer", "minimum": 0}, "created_at": {"$ref": "#/$defs/timestamp"},
+        "artifact_sha256": {"$ref": "#/$defs/digest"}
+      }
+    },
+    "preparation_manifest": {
+      "type": "object", "additionalProperties": false,
+      "required": ["artifact_type", "schema_version", "plan_sha256", "issue_id", "items", "dependency_coverage_sha256", "artifact_sha256"],
+      "properties": {
+        "artifact_type": {"const": "preparation_manifest"}, "schema_version": {"const": "1.0.0"},
+        "plan_sha256": {"$ref": "#/$defs/digest"}, "issue_id": {"type": "string", "minLength": 1},
+        "items": {"type": "array", "minItems": 1, "items": {"type": "object", "additionalProperties": false, "required": ["item_id", "actor", "authority_action", "status", "expires_at"], "properties": {"item_id": {"type": "string", "pattern": "^PREP-[0-9]{2}$"}, "actor": {"enum": ["USER", "AGENT", "EXTERNAL"]}, "authority_action": {"type": "string", "minLength": 1}, "status": {"enum": ["PENDING", "READY", "WAITING", "FAILED"]}, "expires_at": {"$ref": "#/$defs/timestamp"}}}},
+        "dependency_coverage_sha256": {"$ref": "#/$defs/digest"}, "artifact_sha256": {"$ref": "#/$defs/digest"}
+      }
+    },
+    "bootstrap_candidate_attestation": {
+      "type": "object", "additionalProperties": false,
+      "required": ["artifact_type", "schema_version", "gate_receipt_sha256", "source_hashes", "candidate_root", "clean", "test_commit", "started_at", "finished_at", "remotes", "tags", "artifact_sha256"],
+      "properties": {
+        "artifact_type": {"const": "bootstrap_candidate_attestation"}, "schema_version": {"const": "1.0.0"},
+        "gate_receipt_sha256": {"$ref": "#/$defs/digest"},
+        "source_hashes": {"type": "object", "minProperties": 1, "additionalProperties": {"$ref": "#/$defs/digest"}},
+        "candidate_root": {"$ref": "#/$defs/safe_path"}, "clean": {"const": true},
+        "test_commit": {"type": "string", "pattern": "^[0-9a-f]{40}$"}, "started_at": {"$ref": "#/$defs/timestamp"}, "finished_at": {"$ref": "#/$defs/timestamp"},
+        "remotes": {"type": "array", "maxItems": 0}, "tags": {"type": "array", "maxItems": 0}, "artifact_sha256": {"$ref": "#/$defs/digest"}
+      }
+    },
+    "readiness_receipt": {
+      "type": "object", "additionalProperties": false,
+      "required": ["artifact_type", "schema_version", "plan_sha256", "issue_id", "item_receipts", "status", "created_at", "expires_at", "artifact_sha256"],
+      "properties": {
+        "artifact_type": {"const": "readiness_receipt"}, "schema_version": {"const": "1.0.0"},
+        "plan_sha256": {"$ref": "#/$defs/digest"}, "issue_id": {"type": "string"},
+        "item_receipts": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/digest"}},
+        "status": {"const": "READY"}, "created_at": {"$ref": "#/$defs/timestamp"}, "expires_at": {"$ref": "#/$defs/timestamp"},
+        "artifact_sha256": {"$ref": "#/$defs/digest"}
+      }
+    },
+    "action_authority_coverage_receipt": {
+      "type": "object", "additionalProperties": false,
+      "required": ["artifact_type", "schema_version", "run_id", "required_action_ids", "observation_action_ids", "authority_receipt_ids", "policy_coverage_sha256", "status", "artifact_sha256"],
+      "properties": {
+        "artifact_type": {"const": "action_authority_coverage_receipt"}, "schema_version": {"const": "1.0.0"},
+        "run_id": {"type": "string", "minLength": 1},
+        "required_action_ids": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+        "observation_action_ids": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+        "authority_receipt_ids": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+        "policy_coverage_sha256": {"$ref": "#/$defs/digest"},
+        "status": {"const": "PASS"}, "artifact_sha256": {"$ref": "#/$defs/digest"}
+      }
+    },
+    "supmode_entry_gate_receipt": {
+      "type": "object", "additionalProperties": false,
+      "required": ["artifact_type", "schema_version", "status", "reason", "artifact_sha256"],
+      "properties": {
+        "artifact_type": {"const": "supmode_entry_gate_receipt"}, "schema_version": {"const": "1.0.0"},
+        "status": {"enum": ["PASS", "WAIT"]}, "reason": {"type": "string", "minLength": 1},
+        "artifact_sha256": {"$ref": "#/$defs/digest"}
+      }
+    },
+    "action_outcome_receipt": {
+      "type": "object", "additionalProperties": false,
+      "required": ["artifact_type", "schema_version", "outcome", "drift", "decision", "reason", "artifact_sha256"],
+      "properties": {
+        "artifact_type": {"const": "action_outcome_receipt"}, "schema_version": {"const": "1.0.0"},
+        "outcome": {"enum": ["APPLIED", "NOT_APPLIED", "COMPENSATED", "UNKNOWN"]}, "drift": {"type": "boolean"},
+        "decision": {"enum": ["PASS", "WAIT", "REPLAN", "FAIL"]}, "reason": {"type": "string", "minLength": 1},
+        "artifact_sha256": {"$ref": "#/$defs/digest"}
+      }
+    },
+    "wait_resolution_receipt": {
+      "type": "object", "additionalProperties": false,
+      "required": ["artifact_type", "schema_version", "decision", "reason", "artifact_sha256"],
+      "properties": {
+        "artifact_type": {"const": "wait_resolution_receipt"}, "schema_version": {"const": "1.0.0"},
+        "decision": {"enum": ["PASS", "WAIT", "REPLAN", "FAIL"]}, "reason": {"type": "string", "minLength": 1},
+        "artifact_sha256": {"$ref": "#/$defs/digest"}
+      }
+    },
+    "run_event": {
+      "type": "object", "additionalProperties": false,
+      "required": ["artifact_type", "schema_version", "run_id", "stage_id", "package_id", "attempt_id", "event_id", "event_type", "idempotency_key", "side_effect_class", "owner_paths", "input_sha256", "output_sha256", "reason", "budget_remaining", "deadline", "session_fingerprint", "payload_sha256", "provider_receipt_sha256", "previous_event_sha256", "revision", "created_at", "artifact_sha256"],
+      "properties": {
+        "artifact_type": {"const": "run_event"}, "schema_version": {"const": "1.0.0"},
+        "run_id": {"type": "string", "minLength": 1}, "stage_id": {"type": "string", "minLength": 1}, "package_id": {"type": "string", "minLength": 1}, "attempt_id": {"type": "string", "minLength": 1},
+        "event_id": {"type": "string", "minLength": 1}, "event_type": {"enum": ["ATTEMPT_PREPARED", "DISPATCHED", "OUTCOME_RECONCILING", "OUTCOME_OBSERVED", "RESULT_RECORDED", "VERIFYING", "ACCEPTED", "RETRYING", "REPLANNING", "ESCALATING_SPECIALIST", "STAGE_COMPLETE", "COMPLETE", "HUMAN_GATE", "FAILED_TERMINAL"]},
+        "idempotency_key": {"type": "string", "minLength": 1}, "side_effect_class": {"type": "string", "minLength": 1},
+        "owner_paths": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/safe_path"}},
+        "input_sha256": {"$ref": "#/$defs/digest"}, "output_sha256": {"oneOf": [{"$ref": "#/$defs/digest"}, {"type": "null"}]},
+        "reason": {"type": "string", "minLength": 1}, "budget_remaining": {"type": "integer", "minimum": 0},
+        "deadline": {"$ref": "#/$defs/timestamp"}, "session_fingerprint": {"$ref": "#/$defs/digest"},
+        "payload_sha256": {"$ref": "#/$defs/digest"}, "provider_receipt_sha256": {"oneOf": [{"$ref": "#/$defs/digest"}, {"type": "null"}]}, "previous_event_sha256": {"oneOf": [{"$ref": "#/$defs/digest"}, {"type": "null"}]},
+        "revision": {"type": "integer", "minimum": 1}, "created_at": {"$ref": "#/$defs/timestamp"}, "artifact_sha256": {"$ref": "#/$defs/digest"}
+      }
+    },
+    "supervisor_decision": {
+      "type": "object", "additionalProperties": false,
+      "required": ["artifact_type", "schema_version", "decision", "reason", "paths", "artifact_sha256"],
+      "properties": {
+        "artifact_type": {"const": "supervisor_decision"}, "schema_version": {"const": "1.0.0"},
+        "decision": {"enum": ["INVESTIGATE", "AUTO_FIX", "RECONCILE", "HUMAN_GATE"]}, "reason": {"type": "string", "minLength": 1},
+        "paths": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/safe_path"}}, "artifact_sha256": {"$ref": "#/$defs/digest"}
+      }
+    },
+    "corrective_card": {
+      "type": "object", "additionalProperties": false,
+      "required": ["artifact_type", "schema_version", "corrective_id", "paths", "preserved_invariants", "validation", "status", "artifact_sha256"],
+      "properties": {
+        "artifact_type": {"const": "corrective_card"}, "schema_version": {"const": "1.0.0"}, "corrective_id": {"type": "string", "minLength": 1},
+        "paths": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/safe_path"}},
+        "preserved_invariants": {"type": "array", "minItems": 6, "uniqueItems": true, "items": {"type": "string"}},
+        "validation": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string"}},
+        "status": {"const": "AUTHORIZED_WITHIN_OWNER"}, "artifact_sha256": {"$ref": "#/$defs/digest"}
+      }
+    },
+    "validation_receipt": {
+      "type": "object", "additionalProperties": false,
+      "required": ["artifact_type", "schema_version", "tier", "canonical_argv", "cwd", "code_tree_sha256", "selected_test_ids", "tool_versions", "runtime_versions", "dependency_versions", "env_allowlist_value_sha256", "fixture_hashes", "artifact_hashes", "external_snapshot_sha256", "expected_contract_sha256", "producer_identity_sha256", "exit_code", "result", "created_at", "expires_at", "run_id", "stage_id", "reuse_policy", "trust_domain", "artifact_sha256"],
+      "properties": {
+        "artifact_type": {"const": "validation_receipt"}, "schema_version": {"const": "1.0.0"}, "tier": {"enum": ["task-local", "stage", "full"]},
+        "canonical_argv": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}}, "cwd": {"type": "string", "minLength": 1},
+        "code_tree_sha256": {"$ref": "#/$defs/digest"}, "selected_test_ids": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string"}},
+        "tool_versions": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string"}}, "runtime_versions": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string"}},
+        "dependency_versions": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string"}}, "env_allowlist_value_sha256": {"$ref": "#/$defs/digest"},
+        "fixture_hashes": {"type": "object", "additionalProperties": {"$ref": "#/$defs/digest"}}, "artifact_hashes": {"type": "object", "additionalProperties": {"$ref": "#/$defs/digest"}},
+        "external_snapshot_sha256": {"oneOf": [{"$ref": "#/$defs/digest"}, {"const": "none"}]}, "expected_contract_sha256": {"$ref": "#/$defs/digest"}, "producer_identity_sha256": {"$ref": "#/$defs/digest"},
+        "exit_code": {"type": "integer", "minimum": 0}, "result": {"enum": ["PASS", "FAIL"]}, "created_at": {"$ref": "#/$defs/timestamp"}, "expires_at": {"$ref": "#/$defs/timestamp"},
+        "run_id": {"type": "string", "minLength": 1}, "stage_id": {"type": "string", "minLength": 1}, "reuse_policy": {"enum": ["NO_REUSE", "EXACT_MATCH"]},
+        "trust_domain": {"type": "string", "minLength": 1}, "artifact_sha256": {"$ref": "#/$defs/digest"}
+      }
+    },
+    "completion_report": {
+      "type": "object", "additionalProperties": false,
+      "required": ["artifact_type", "schema_version", "plan_sha256", "source_status", "summary", "decisions", "deviations", "preparation", "commits", "commit_metrics", "validation", "pickup", "lifecycle", "remaining_gates", "evidence_index_sha256", "artifact_sha256"],
+      "properties": {
+        "artifact_type": {"const": "completion_report"}, "schema_version": {"const": "1.0.0"}, "plan_sha256": {"$ref": "#/$defs/digest"},
+        "source_status": {"type": "string"}, "summary": {"type": "string"}, "decisions": {"type": "array"}, "deviations": {"type": "array"},
+        "preparation": {"type": "object"}, "commits": {"type": "object"}, "commit_metrics": {"type": "object"}, "validation": {"type": "object"},
+        "pickup": {"type": "object"}, "lifecycle": {"type": "object"}, "remaining_gates": {"type": "array"},
+        "evidence_index_sha256": {"$ref": "#/$defs/digest"}, "artifact_sha256": {"$ref": "#/$defs/digest"}
+      }
+    }
+  },
+  "oneOf": [
+    {"$ref": "#/$defs/action_policy"},
+    {"$ref": "#/$defs/run_ledger_entry"},
+    {"$ref": "#/$defs/preparation_manifest"},
+    {"$ref": "#/$defs/bootstrap_candidate_attestation"},
+    {"$ref": "#/$defs/readiness_receipt"},
+    {"$ref": "#/$defs/action_authority_coverage_receipt"},
+    {"$ref": "#/$defs/supmode_entry_gate_receipt"},
+    {"$ref": "#/$defs/action_outcome_receipt"},
+    {"$ref": "#/$defs/wait_resolution_receipt"},
+    {"$ref": "#/$defs/run_event"},
+    {"$ref": "#/$defs/supervisor_decision"},
+    {"$ref": "#/$defs/corrective_card"},
+    {"$ref": "#/$defs/validation_receipt"},
+    {"$ref": "#/$defs/completion_report"}
+  ]
+}

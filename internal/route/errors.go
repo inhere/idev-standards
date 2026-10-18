@@ -1,0 +1,52 @@
+// Package route implements the four routing steps of the idevstd binary:
+// locate the releases root, read the workspace pin, find a Python
+// interpreter, and dispatch to the selected release's own scripts. It owns
+// exactly the stable error codes listed in the design (GW-D06) and never
+// interprets any release contract itself.
+package route
+
+import (
+	"encoding/json"
+	"fmt"
+)
+
+// Code is a stable idevstd routing error code.
+type Code string
+
+const (
+	CodeReleasesRootMissing      Code = "IDEV_STD_RELEASES_ROOT_MISSING"
+	CodeManifestNotFound         Code = "WORKSPACE_MANIFEST_NOT_FOUND"
+	CodeReleaseDirMissing        Code = "RELEASE_DIR_MISSING"
+	CodePythonNotFound           Code = "PYTHON_NOT_FOUND"
+	CodeLocatorDispatchFailed    Code = "LOCATOR_DISPATCH_FAILED"
+	CodeReleaseOverrideRejected  Code = "RELEASE_OVERRIDE_REJECTED"
+	CodeDefaultReleaseUnresolved Code = "DEFAULT_RELEASE_UNRESOLVED"
+
+	// install failures that happen before the embedded release's own
+	// promotion runs; promotion errors are passed through untouched.
+	CodeInstallBundleUnavailable Code = "INSTALL_BUNDLE_UNAVAILABLE"
+	CodeInstallBundleCorrupt     Code = "INSTALL_BUNDLE_CORRUPT"
+	CodeInstallStagingFailed     Code = "INSTALL_STAGING_FAILED"
+)
+
+// ExitError is the process exit code for every Go-owned routing error.
+// Target scripts' exit codes are passed through untouched.
+const ExitError = 3
+
+// Error is a routing failure that is reported as one JSON line on stdout.
+type Error struct {
+	Code    Code   `json:"error"`
+	Message string `json:"message"`
+}
+
+func (e *Error) Error() string { return fmt.Sprintf("%s: %s", e.Code, e.Message) }
+
+// JSON renders the error as the single-line payload the contract promises.
+func (e *Error) JSON() string {
+	b, _ := json.Marshal(e)
+	return string(b)
+}
+
+func newError(code Code, format string, args ...any) *Error {
+	return &Error{Code: code, Message: fmt.Sprintf(format, args...)}
+}

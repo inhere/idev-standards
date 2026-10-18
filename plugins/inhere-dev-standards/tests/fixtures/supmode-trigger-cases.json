@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "cases": [
+    {
+      "id": "explicit-implement",
+      "request": "按已批准计划实施并跑完全部阶段",
+      "current_explicit_execution_request": true
+    },
+    {
+      "id": "explicit-supmode",
+      "request": "启动 SUPMODE 执行这个计划",
+      "current_explicit_execution_request": true
+    },
+    {
+      "id": "review-approved-plan",
+      "request": "评审这个已批准的实施计划",
+      "current_explicit_execution_request": false
+    },
+    {
+      "id": "summarize-approved-plan",
+      "request": "总结并查看这个已批准计划",
+      "current_explicit_execution_request": false
+    }
+  ]
+}

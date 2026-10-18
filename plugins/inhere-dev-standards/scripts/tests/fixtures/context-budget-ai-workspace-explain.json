@@ -1,0 +1,133 @@
+{
+  "$schema": "inhere-dev-standards://context-budget-fixture/v1",
+  "fixture_id": "ai-workspace-explain-context-budget-v1",
+  "baseline_revision": "20ab5a87aab32d74cfbe49cb3fb647b24fd34911",
+  "measurement_contract": {
+    "decode": "UTF-8 strict",
+    "bom": "remove exactly one optional leading UTF-8 BOM",
+    "newlines": "CRLF and CR become LF; preserve final newline state",
+    "json": "reject duplicate keys; sort_keys=true; ensure_ascii=false; separators=(comma,colon)",
+    "hash": "raw_sha256 always covers original bytes before normalization"
+  },
+  "inputs": [
+    {
+      "logical_path": "synthetic/bom-crlf-chinese-final-newline.txt",
+      "kind": "text",
+      "raw_utf8_hex": "efbbbfe6a087e9a2980d0ae4b8ad410de7bb93e5b0be0a",
+      "raw_sha256": "sha256:3a0b5c44ec1b5f8939d3a99faace7007828c6bb14986bfbd88d35d3ad99538aa",
+      "expected": {
+        "characters": 9,
+        "utf8_bytes": 19
+      }
+    },
+    {
+      "logical_path": "synthetic/no-final-newline.txt",
+      "kind": "text",
+      "raw_utf8_hex": "706c61696e0d0ae7bb88",
+      "raw_sha256": "sha256:160ee5a323558998212a958868ab9b9395a95e8fd72e7311f2539320e26e9382",
+      "expected": {
+        "characters": 7,
+        "utf8_bytes": 9
+      }
+    },
+    {
+      "logical_path": "synthetic/lf-final-newline.txt",
+      "kind": "text",
+      "raw_utf8_hex": "616c7068610a626574610a",
+      "raw_sha256": "sha256:e49c81e2d2f84e259d40e2fb8192f3bcd198b355184845d76d8f58807d0d78ee",
+      "expected": {
+        "characters": 11,
+        "utf8_bytes": 11
+      }
+    },
+    {
+      "logical_path": "synthetic/json-key-order.json",
+      "kind": "json",
+      "raw_utf8_hex": "7b227a223a312c0d0a2261223a22e4b8ad227d0d0a",
+      "raw_sha256": "sha256:004e243caacf4c42b8057d31c47eac724c797eb325283fccedb6393664082e31",
+      "expected": {
+        "characters": 15,
+        "utf8_bytes": 17
+      }
+    },
+    {
+      "logical_path": "C:\\synthetic\\same.txt",
+      "kind": "text",
+      "raw_utf8_hex": "73616d650d0a",
+      "raw_sha256": "sha256:20ddcfe42b02ffc60a49dfa02d9499a76efac00f7d782a59de30369721a165e0",
+      "expected": {
+        "characters": 5,
+        "utf8_bytes": 5
+      }
+    },
+    {
+      "logical_path": "/synthetic/same.txt",
+      "kind": "text",
+      "raw_utf8_hex": "73616d650a",
+      "raw_sha256": "sha256:a6328afc76e9db71da297ebff4b0d3e7a7eb3b01d917c05a6573fef121b6ecb6",
+      "expected": {
+        "characters": 5,
+        "utf8_bytes": 5
+      }
+    },
+    {
+      "logical_path": "synthetic/double-bom.txt",
+      "kind": "text",
+      "raw_utf8_hex": "efbbbfefbbbf58",
+      "raw_sha256": "sha256:933d65ef61f0364046be1377f240124a99879a304e027338e7d9f69d6bc9b7a5",
+      "expected": {
+        "characters": 2,
+        "utf8_bytes": 4
+      }
+    }
+  ],
+  "invalid_inputs": [
+    {
+      "logical_path": "synthetic/invalid-utf8.txt",
+      "kind": "text",
+      "raw_utf8_hex": "ff",
+      "raw_sha256": "sha256:a8100ae6aa1940d0b663bb31cd466142ebbdbd5187131b92d93818987832eb89",
+      "error_code": "INVALID_UTF8"
+    },
+    {
+      "logical_path": "synthetic/duplicate-key.json",
+      "kind": "json",
+      "raw_utf8_hex": "7b2261223a312c2261223a327d",
+      "raw_sha256": "sha256:1c53ee0df7b12fd4d65b976120c7fa6b847dc41dffd7f0331c3237a1ceab1756",
+      "error_code": "DUPLICATE_JSON_KEY"
+    }
+  ],
+  "budget_baseline": {
+    "legacy_reported": {
+      "characters": 15263,
+      "utf8_bytes": 21215,
+      "basis": "2026-07-28 historical component total before the canonical measurement contract"
+    },
+    "canonical_normalized": {
+      "characters": 15097,
+      "utf8_bytes": 21049,
+      "basis": "the same component set after one optional BOM removal, LF normalization, and canonical JSON serialization"
+    },
+    "thresholds": {
+      "loader_characters_max": 2200,
+      "loader_lines_max": 75,
+      "router_characters_max": 1200,
+      "router_lines_max": 48,
+      "baseline_rules_characters_max": 3100,
+      "universal_managed_characters_max": 650,
+      "universal_managed_lines_max": 16,
+      "shim_template_characters_max": 500,
+      "shim_template_lines_max": 18,
+      "rendered_shim_characters_max": 700,
+      "rendered_shim_lines_max": 18,
+      "session_reuse_characters_max": 1600,
+      "idev_owned_fixed_surface_characters_max": 6400,
+      "agent_to_full_characters_ratio_max": 0.6,
+      "agent_to_full_utf8_bytes_ratio_max": 0.6,
+      "receipt_utf8_bytes_max": 1024,
+      "semantic_receipt_utf8_bytes_max": 1024,
+      "first_load_characters_max": 8100,
+      "first_load_utf8_bytes_max": 12000
+    }
+  }
+}
