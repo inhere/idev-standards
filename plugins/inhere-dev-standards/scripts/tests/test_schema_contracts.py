@@ -116,7 +116,7 @@ class SchemaContractTests(unittest.TestCase):
         catalog = json.loads((PLUGIN_ROOT / "standards-catalog.json").read_text(encoding="utf-8"))
         expected = {
             "provenance": {
-                "plugin_version": "0.27.0",
+                "plugin_version": "1.0.0",
             },
         }
         self.assertEqual(expected["provenance"]["plugin_version"], catalog["plugin_version"])
@@ -482,7 +482,7 @@ class SchemaContractTests(unittest.TestCase):
             "status": "RESOLVED",
             "binding_status": "BOUND",
             "plugin_version": "0.6.0",
-            "standards_version": "1.12.0",
+            "standards_version": "2.0.0",
             "standards_revision": "b" * 40,
             "standards_dirty": False,
             "standards_identity_source": "git",
@@ -701,8 +701,8 @@ class SchemaContractTests(unittest.TestCase):
 
     def test_catalog_reminder_policy_schema_is_strict(self) -> None:
         catalog = resolver.validate_catalog(PLUGIN_ROOT)["catalog"]
-        self.assertEqual("0.27.0", catalog["plugin_version"])
-        self.assertEqual("1.12.0", catalog["standards_version"])
+        self.assertEqual("1.0.0", catalog["plugin_version"])
+        self.assertEqual("2.0.0", catalog["standards_version"])
         self.assertEqual(
             [{
                 "id": "supmode-plan-gates",

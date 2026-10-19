@@ -1844,7 +1844,7 @@ class ResolverCoreTests(unittest.TestCase):
             self.assertNotIn("entry_mode", result)
             self.assertNotIn("bundle", result)
             self.assertNotIn("launcher", result)
-            self.assertEqual("1.12.0", result["standards_version"])
+            self.assertEqual("2.0.0", result["standards_version"])
 
 
 if __name__ == "__main__":

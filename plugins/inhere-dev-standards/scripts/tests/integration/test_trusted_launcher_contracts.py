@@ -34,15 +34,15 @@ class TrustedLauncherContractIntegrationTests(unittest.TestCase):
             (PLUGIN_ROOT / "references" / "trusted-launcher-compatibility.json").read_text(encoding="utf-8")
         )
         self.assertEqual(
-            {"0.27.0"},
+            {"1.0.0"},
             {plugin_manifest["version"], catalog["plugin_version"], compatibility["plugin_version"]},
         )
-        self.assertEqual({"1.12.0"}, {catalog["standards_version"], compatibility["standards_version"]})
+        self.assertEqual({"2.0.0"}, {catalog["standards_version"], compatibility["standards_version"]})
         self.assertEqual("full", compatibility["resolver_response"])
         launcher_source = (
             PLUGIN_ROOT / "skills" / "inhere-load-standards" / "scripts" / "trusted_launcher.py"
         ).read_text(encoding="utf-8")
-        self.assertIn('PLUGIN_VERSION = "0.27.0"', launcher_source)
+        self.assertIn('PLUGIN_VERSION = "1.0.0"', launcher_source)
         self.assertIn('RESOLVER_RESPONSE = "full"', launcher_source)
         self.assertIn('"--response", RESOLVER_RESPONSE', launcher_source)
 

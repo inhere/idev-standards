@@ -6,8 +6,8 @@
   "properties": {
     "$schema": {"const": "inhere-dev-standards://trusted-launcher-compatibility/v1"},
     "policy_version": {"const": "1.0.0"},
-    "plugin_version": {"const": "0.27.0"},
-    "standards_version": {"const": "1.12.0"},
+    "plugin_version": {"const": "1.0.0"},
+    "standards_version": {"const": "2.0.0"},
     "launcher_version": {"const": "1.1.0"},
     "resolver_response": {"const": "full"},
     "schemas": {"type": "object", "required": ["bundle", "report", "manifest", "evidence_index"], "properties": {"bundle": {"const": "inhere-dev-standards://trusted-launcher-bundle/v1"}, "report": {"const": "inhere-dev-standards://trusted-launcher-report/v1"}, "manifest": {"const": "inhere-dev-standards://trusted-launcher-manifest/v2"}, "evidence_index": {"const": "inhere-dev-standards://trusted-launcher-evidence-index/v1"}}, "additionalProperties": false},
