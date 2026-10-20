@@ -2924,6 +2924,10 @@ def build_parser() -> argparse.ArgumentParser:
         "--pin-release", action="store_true",
         help="pin only the human-readable release version in standards.json",
     )
+    init.add_argument(
+        "--migration-target", action="store_true",
+        help="select --release as a migration target; it need not equal the workspace pin",
+    )
     init.add_argument("--apply", action="store_true", help="apply the previewed workspace writes")
     init.add_argument("--consumer-mode", action="store_true", help="require a detached clean runtime release root")
     shims = sub.add_parser("skill-shims", help="preview or manage the Universal Loader discovery shim")
@@ -3075,6 +3079,25 @@ def _effective_releases_root(args: argparse.Namespace) -> str | None:
 def _dispatch_collection_target(
     raw_argv: Sequence[str], args: argparse.Namespace
 ) -> int | None:
+    migration_target = bool(getattr(args, "migration_target", False))
+    if migration_target:
+        marker = os.environ.get(runtime_locator.DISPATCH_MARKER_ENV)
+        if (
+            marker
+            and args.standards_root
+            and Path(marker).resolve(strict=False) == Path(args.standards_root).resolve(strict=False)
+        ):
+            # Already dispatched to the migration target; this process is the
+            # target and validates its own root as a runtime release.
+            releases_root = _effective_releases_root(args)
+            if releases_root:
+                os.environ[runtime_locator.RELEASES_ROOT_ENV] = releases_root
+            return None
+        if not args.release or args.standards_root:
+            raise StandardsError(
+                "STANDARDS_SELECTION_CONFLICT",
+                "--migration-target requires --release and excludes --standards-root",
+            )
     if not _collection_dispatch_applicable(args):
         return None
     if args.command == "probe" and not args.release and not args.standards_root:
@@ -3130,6 +3153,7 @@ def _dispatch_collection_target(
             expected_revision=getattr(args, "expected_revision", None),
             entry_mode="universal",
             command_mode=args.command,
+            migration_target=migration_target,
         )
     except runtime_locator.LocatorError as exc:
         raise StandardsError(exc.code, str(exc), exc.resolved_paths) from exc

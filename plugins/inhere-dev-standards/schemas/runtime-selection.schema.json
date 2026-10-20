@@ -19,7 +19,7 @@
         "workspace_root": {"type": "string", "minLength": 1},
         "manifest_path": {"type": ["string", "null"]},
         "selection_source": {
-          "enum": ["workspace-release-pin", "explicit-release", "explicit-plugin-root", "exact-environment", "installed-plugin"]
+          "enum": ["workspace-release-pin", "explicit-release", "migration-target", "explicit-plugin-root", "exact-environment", "installed-plugin"]
         },
         "standards_release": {"type": "string", "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"},
         "standards_revision_pin": {"type": ["string", "null"], "pattern": "^[0-9a-f]{40}$"},

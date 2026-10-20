@@ -32,6 +32,7 @@ HOME_DIR_NAME = ".idevstd"
 CONFIG_FILE_NAME = "config.json"
 DEFAULT_RELEASES_DIR = "releases"
 DISPATCH_MARKER_ENV = "IDEV_STD_DISPATCHED_PLUGIN_ROOT"
+MIGRATION_TARGET_COMMANDS = frozenset({"pin", "init"})
 CAPABILITY_RE = re.compile(r"^[a-z][a-z0-9-]*$")
 CONFIG_SCALAR_KEYS = ("releases_root", "python", "default_release")
 CONFIG_PACK_NAME_RE = re.compile(r"^[a-z][a-z0-9-]*$")
@@ -451,7 +452,26 @@ class RuntimeLocator:
         expected_revision: str | None = None,
         entry_mode: str = "universal",
         command_mode: str = "consumer",
+        migration_target: bool = False,
     ) -> SelectedRuntime:
+        if migration_target:
+            # The target of a pin migration is chosen by version, never by the
+            # workspace pin, so only the commands that rewrite the pin may ask
+            # for it. Every identity check below still applies to the target.
+            if command_mode not in MIGRATION_TARGET_COMMANDS:
+                raise LocatorError(
+                    "STANDARDS_SELECTION_CONFLICT",
+                    "--migration-target is only accepted by: " + ", ".join(sorted(MIGRATION_TARGET_COMMANDS)),
+                )
+            if requested_release is None or explicit_plugin_root:
+                raise LocatorError(
+                    "STANDARDS_SELECTION_CONFLICT",
+                    "--migration-target requires --release and excludes --standards-root",
+                )
+            if entry_mode != "universal":
+                raise LocatorError(
+                    "STANDARDS_SELECTION_CONFLICT", "--migration-target is not available to the trusted entry"
+                )
         if explicit_plugin_root and requested_release:
             raise LocatorError(
                 "STANDARDS_SELECTION_CONFLICT",
@@ -492,7 +512,7 @@ class RuntimeLocator:
                 "releases_root",
             )
             plugin_root = collection / selected_release / "plugins" / PLUGIN_NAME
-            selection_source = "explicit-release"
+            selection_source = "migration-target" if migration_target else "explicit-release"
         elif selected_collection is not None and binding["binding_status"] == "BOUND":
             if manifest_release is None:
                 raise LocatorError(
@@ -537,9 +557,9 @@ class RuntimeLocator:
                 selected_release = manifest_release
 
         actual_release, actual_revision, repository, entries = _validate_target(
-            plugin_root, selected_release, manifest_revision, expected_revision
+            plugin_root, selected_release, None if migration_target else manifest_revision, expected_revision
         )
-        if manifest_release is not None and actual_release != manifest_release:
+        if manifest_release is not None and actual_release != manifest_release and not migration_target:
             raise LocatorError(
                 "STANDARDS_RUNTIME_VERSION_MISMATCH",
                 "exact recovery root does not match the workspace release pin",
@@ -604,6 +624,10 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
     select = sub.add_parser("select", help="select one runtime and emit runtime-selection/v1")
     _add_selection_args(select)
+    select.add_argument(
+        "--migration-target", action="store_true",
+        help="select --release as the target of a pin migration instead of requiring the workspace pin",
+    )
     trusted = sub.add_parser("exec-trusted", help="exec the selected release Trusted Launcher")
     _add_selection_args(trusted)
     trusted.set_defaults(entry="trusted")
@@ -622,6 +646,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             expected_revision=args.expected_revision,
             entry_mode=args.entry,
             command_mode=args.command_mode,
+            migration_target=getattr(args, "migration_target", False),
         )
         if args.command == "select":
             print(json.dumps(_selection_payload(selected), ensure_ascii=False, sort_keys=True))

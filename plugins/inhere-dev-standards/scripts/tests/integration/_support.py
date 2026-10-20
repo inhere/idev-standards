@@ -300,6 +300,36 @@ def write_workspace_pin(
     return manifest
 
 
+def consumer_environment(releases_root: Path, home: Path | None = None) -> dict[str, str]:
+    """Environment for a consumer process: no inherited IDEV_STD_* or exact root, one releases root.
+
+    ``home`` isolates HOME/IDEV_STD_HOME/IDEV_STD_CONFIG so a developer's real
+    global home never leaks into a fixture run.
+    """
+    environment = {key: value for key, value in os.environ.items() if not key.startswith("IDEV_STD_")}
+    environment.pop("INHERE_DEV_STANDARDS_ROOT", None)
+    environment["IDEV_STD_RELEASES_ROOT"] = str(releases_root)
+    environment["PYTHONUTF8"] = "1"
+    if home is not None:
+        environment.update({
+            "HOME": str(home), "USERPROFILE": str(home),
+            "IDEV_STD_HOME": str(home / ".idevstd"),
+            "IDEV_STD_CONFIG": str(home / "no-config.json"),
+        })
+    return environment
+
+
+def run_json(
+    script: Path, arguments: Sequence[str], environment: dict[str, str], cwd: Path | None = None,
+) -> tuple[int, dict[str, object]]:
+    """Run a Python script and parse its JSON object output (stdout, else stderr)."""
+    completed = subprocess.run(
+        [sys.executable, str(script), *arguments], cwd=cwd or REPOSITORY_ROOT, text=True,
+        encoding="utf-8", capture_output=True, check=False, env=environment,
+    )
+    return completed.returncode, _json_from_output(completed.stdout, completed.stderr)
+
+
 def error_code(payload: dict[str, object]) -> str | None:
     direct = payload.get("code")
     if isinstance(direct, str):
