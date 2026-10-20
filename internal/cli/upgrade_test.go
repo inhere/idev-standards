@@ -32,6 +32,43 @@ func TestPackUseMigratesAnOldPinThroughTheTargetRelease(t *testing.T) {
 	if !strings.Contains(o.stderr.String(), "runtime:   1.0.0 -> 1.1.0") {
 		t.Fatalf("summary %q", o.stderr.String())
 	}
+	if !strings.Contains(o.stderr.String(), "core will be upgraded from 1.0.0 to 1.1.0") {
+		t.Fatalf("the core move is stated: %q", o.stderr.String())
+	}
+}
+
+func TestPackUseKeepsAPinnedCoreThatCanPin(t *testing.T) {
+	o := newOrch(t)
+	o.install("1.1.0", "pin", "pack-diff")
+	o.install("1.2.0", "pin", "pack-diff")
+	o.installPackDir("demo", "1.0.0")
+	ws := o.bind("1.1.0", "")
+	if code := o.main("pack", "use", "demo:backend", "--workspace", ws, "--yes"); code != 0 {
+		t.Fatalf("pack use: %d %s %s", code, o.stdout.String(), o.stderr.String())
+	}
+	if got := argAfter(o.resolvers[0].args, "--release"); got != "1.1.0" {
+		t.Fatalf("the pinned core runs the change, got %s", got)
+	}
+	if strings.Contains(o.stderr.String(), "will be upgraded") || len(o.promotions) != 0 {
+		t.Fatalf("no core upgrade: %q %v", o.stderr.String(), o.promotions)
+	}
+}
+
+func TestPackUseFromAPinWithoutCapabilityInstallsTheEmbeddedCore(t *testing.T) {
+	o := newOrch(t)
+	o.install("1.0.0")
+	o.locators["1.1.0"] = []string{"pin"}
+	o.installPackDir("demo", "1.0.0")
+	ws := o.bind("1.0.0", "")
+	if code := o.main("pack", "use", "demo:backend", "--workspace", ws, "--yes"); code != 0 {
+		t.Fatalf("pack use: %d %s %s", code, o.stdout.String(), o.stderr.String())
+	}
+	if len(o.promotions) != 2 || argAfter(o.promotions[0].args, "--release") != "1.1.0" {
+		t.Fatalf("embedded core installed offline: %v", o.promotions)
+	}
+	if !strings.Contains(o.stderr.String(), "core will be upgraded from 1.0.0 to 1.1.0") {
+		t.Fatalf("summary %q", o.stderr.String())
+	}
 }
 
 func TestPackUseFailures(t *testing.T) {
@@ -70,6 +107,7 @@ func TestPackUpdateInstallsDiffsAndPins(t *testing.T) {
 	_, url, commits := gitSource(t, "demo", "1.0.0", "1.1.0")
 	o.addPackSource("demo", url)
 	o.install("1.1.0", "pin", "pack-diff")
+	o.install("1.2.0", "pin", "pack-diff")
 	o.installPackDir("demo", "1.0.0")
 	ws := o.bind("1.1.0", `,"rule_pack":{"name":"demo","release":"1.0.0","revision":"`+commits["1.0.0"]+`"}`)
 	if code := o.main("pack", "update", "--workspace", ws, "--yes"); code != 0 {
@@ -82,7 +120,7 @@ func TestPackUpdateInstallsDiffsAndPins(t *testing.T) {
 	if diff[0] != "pack-diff" || argAfter(diff, "--from") != filepath.Join(o.root, "packs", "demo", "1.0.0") || argAfter(diff, "--to") != filepath.Join(o.root, "packs", "demo", "1.1.0") {
 		t.Fatalf("pack-diff %v", diff)
 	}
-	if pin[0] != "pin" || argAfter(pin, "--rule-pack") != "demo@1.1.0" || contains(pin, "--profile") {
+	if pin[0] != "pin" || argAfter(pin, "--rule-pack") != "demo@1.1.0" || contains(pin, "--profile") || argAfter(pin, "--release") != "1.1.0" {
 		t.Fatalf("pin %v", pin)
 	}
 	if !strings.Contains(o.stderr.String(), "added (1): SR9103") || !strings.Contains(o.stderr.String(), "changed (1): SR9102") {

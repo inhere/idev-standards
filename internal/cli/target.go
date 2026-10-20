@@ -98,6 +98,33 @@ func (a *App) selectTarget(t *tools, mode, workspace string, caps []string, only
 	return tg, nil
 }
 
+// selectPinTarget picks the release that runs `pin` for pack use and pack
+// update: the workspace's current core when it is installed and declares every
+// capability in caps (the core is not upgraded as a side effect), otherwise
+// the usual target selection. The note is non-empty when the core changes.
+func (a *App) selectPinTarget(t *tools, ws boundPin, caps []string) (*target, string, error) {
+	if ws.Release != "" {
+		if _, err := route.ReleaseDir(t.root, ws.Release); err == nil {
+			tg, _, err := a.locateTarget(t, ws.Release, "pin", ws.Dir)
+			if err != nil {
+				return nil, "", err
+			}
+			if tg != nil && hasCapabilities(tg.Selection, caps) {
+				return tg, "", nil
+			}
+		}
+	}
+	tg, err := a.selectTarget(t, "pin", ws.Dir, caps, "")
+	if err != nil {
+		return nil, "", err
+	}
+	note := ""
+	if tg.Release != ws.Release {
+		note = fmt.Sprintf("note: the workspace core will be upgraded from %s to %s (the pinned core cannot run this change)\n", ws.Release, tg.Release)
+	}
+	return tg, note, nil
+}
+
 // selectExact selects an explicitly requested release, installing it first
 // when it is missing (the embedded one offline, others from core.source).
 func (a *App) selectExact(t *tools, mode, workspace string, caps []string, release string) (*target, error) {

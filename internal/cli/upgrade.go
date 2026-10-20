@@ -123,7 +123,7 @@ func (a *App) packUse(args []string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	tg, err := a.selectTarget(t, "pin", ws.Dir, pinCapabilities, "")
+	tg, note, err := a.selectPinTarget(t, ws, pinCapabilities)
 	if err != nil {
 		return 0, err
 	}
@@ -131,7 +131,7 @@ func (a *App) packUse(args []string) (int, error) {
 	for _, p := range f.pos {
 		extra = append(extra, "--profile", p)
 	}
-	return a.previewAndApply(t, tg, pinStep(t, tg, ws, "pack", append([]string{"use"}, args...), f.bools["--yes"], extra, ""))
+	return a.previewAndApply(t, tg, pinStep(t, tg, ws, "pack", append([]string{"use"}, args...), f.bools["--yes"], extra, note))
 }
 
 // packUpdate implements `pack update [--to <ver>]`: install the target pack
@@ -166,7 +166,7 @@ func (a *App) packUpdate(args []string) (int, error) {
 	if to == "" && route.CompareSemver(installed.Release, pinned) <= 0 {
 		return 0, writeJSON(a.Stdout, upToDate(name, pinned, installed.Release, "the newest tag is already pinned"))
 	}
-	tg, err := a.selectTarget(t, "pin", ws.Dir, append(append([]string{}, pinCapabilities...), "pack-diff"), "")
+	tg, note, err := a.selectPinTarget(t, ws, append(append([]string{}, pinCapabilities...), "pack-diff"))
 	if err != nil {
 		return 0, err
 	}
@@ -178,7 +178,7 @@ func (a *App) packUpdate(args []string) (int, error) {
 		return 0, writeJSON(a.Stdout, upToDate(name, pinned, installed.Release, "no rule differences"))
 	}
 	extra := []string{"--rule-pack", name + "@" + installed.Release}
-	return a.previewAndApply(t, tg, pinStep(t, tg, ws, "pack", append([]string{"update"}, args...), f.bools["--yes"], extra, diffText+"\n"))
+	return a.previewAndApply(t, tg, pinStep(t, tg, ws, "pack", append([]string{"update"}, args...), f.bools["--yes"], extra, note+diffText+"\n"))
 }
 
 func upToDate(name, pinned, installed, note string) map[string]string {
