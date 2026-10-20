@@ -568,5 +568,32 @@ class RuntimeLocatorCliTests(unittest.TestCase):
             self.assertEqual("exact-environment", json.loads(completed.stdout)["selection_source"])
 
 
+    def test_select_passes_catalog_capabilities_through(self) -> None:
+        cases = {
+            "declared": (["pin", "pack-diff"], ["pin", "pack-diff"]),
+            "absent": (None, []),
+            "malformed": ("pin", []),
+            "bad name": (["Pin"], []),
+            "duplicates collapse": (["pin", "pin"], ["pin"]),
+        }
+        for label, (declared, expected) in cases.items():
+            with self.subTest(case=label), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                releases = root / "releases"
+                releases.mkdir()
+                plugin, _ = self.create_runtime(releases)
+                if declared is not None:
+                    catalog = plugin / "standards-catalog.json"
+                    document = json.loads(catalog.read_text(encoding="utf-8"))
+                    document["capabilities"] = declared
+                    catalog.write_text(json.dumps(document), encoding="utf-8")
+                    subprocess.run(["git", "commit", "-qam", "capabilities"], cwd=plugin.parents[1], check=True)
+                completed = self.run_locator(
+                    "select", "--workspace", str(root), "--releases-root", str(releases), "--release", "0.10.0",
+                )
+                self.assertEqual(0, completed.returncode, completed.stdout + completed.stderr)
+                self.assertEqual(expected, json.loads(completed.stdout)["capabilities"])
+
+
 if __name__ == "__main__":
     unittest.main()

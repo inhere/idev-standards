@@ -45,7 +45,7 @@ idevstd（PATH 固定入口，Go）
 
 ```text
 <rule-pack-repo>/
-  rule-pack.json            # name、version、modules、profiles
+  rule-pack.json            # name、version、可选 core_min、modules、profiles
   references/rules-*.md     # 包规则，规则 ID 与核心不冲突
   references/profile-*.json # 只能继承核心 Profile、只能列包内模块
 ```

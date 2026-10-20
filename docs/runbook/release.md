@@ -141,7 +141,7 @@
    # 同一命令把 preview 换成 apply 并带上 --staging-token <preview 返回的 token>
    ```
    预期: preview 报 `planned_result=CREATED`（首次发布时 `packs/` 尚不存在也不会被写入）且 `source_identity.validation.status=PASS`；apply 报 `status=CREATED`，`root_role=rule-pack`。`--validator-release` 必须是目标工作区将要 pin 的核心版本，且已发布在同一 releases root 下。容器内 releases root 为只读/9p 时与 publish 相同，须在宿主执行。
-   停止条件: `RULE_PACK_INVALID`（按 validate 输出修包、发新版本）；`STANDARDS_PROMOTION_INPUT_INVALID`（validator runtime 缺失或不可用）；`STANDARDS_RUNTIME_VERSION_MISMATCH`（`rule-pack.json` 的 name/version 与目标不符）；`STANDARDS_RUNTIME_VERSION_CONFLICT`（同版本已存在不同内容，换版本号）。
+   停止条件: `RULE_PACK_INVALID`（按 validate 输出修包、发新版本）；`RULE_PACK_CORE_TOO_OLD`（包的 `core_min` 高于 validator 核心，换用更新的 `--validator-release`）；`STANDARDS_PROMOTION_INPUT_INVALID`（validator runtime 缺失或不可用）；`STANDARDS_RUNTIME_VERSION_MISMATCH`（`rule-pack.json` 的 name/version 与目标不符）；`STANDARDS_RUNTIME_VERSION_CONFLICT`（同版本已存在不同内容，换版本号）。
    工作区引用规则包只经 `adopt --rule-pack <name>@<version> --profiles <list>` 按工作区清单授权写入 `rule_pack` 与 `<pack>:<profile>`，不手工改 `standards.json`。
 
 ## 验证

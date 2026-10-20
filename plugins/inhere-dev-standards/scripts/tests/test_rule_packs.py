@@ -106,6 +106,34 @@ class RulePackReadAndIdentityTests(RulePackTestCase):
                 self.manifest(revision), core=self.core, consumer_mode=True, mutating=False, exact_root=True))
             self.assertIn("IDEV_STD_RELEASES_ROOT", str(exact))
 
+    def test_core_min_is_optional_and_checked_against_the_core_release(self) -> None:
+        core_release = self.core["catalog"]["plugin_version"]
+        major, minor, patch = (int(part) for part in core_release.split("-")[0].split("+")[0].split("."))
+        cases = {
+            "absent": (None, None),
+            "equal": (core_release.split("-")[0].split("+")[0], None),
+            "lower": (f"{major}.{minor}.{max(patch - 1, 0)}" if patch else "0.0.0", None),
+            "higher": (f"{major}.{minor}.{patch + 1}", "RULE_PACK_CORE_TOO_OLD"),
+            "next major": (f"{major + 1}.0.0", "RULE_PACK_CORE_TOO_OLD"),
+        }
+        for label, (core_min, expected) in cases.items():
+            with self.subTest(case=label):
+                source = self.pack_source(
+                    (lambda src, value=core_min: _edit_json(
+                        src / "rule-pack.json", lambda m: m.__setitem__("core_min", value))
+                     ) if core_min else None)
+                if expected:
+                    self.assertCode(expected, lambda: resolver._read_rule_pack_dir(source, core=self.core))
+                else:
+                    self.assertEqual("demo", resolver._read_rule_pack_dir(source, core=self.core).name)
+
+    def test_malformed_core_min_is_rule_pack_invalid(self) -> None:
+        for value in ("1.1", "v1.1.0", 110):
+            with self.subTest(value=value):
+                source = self.pack_source(lambda src, v=value: _edit_json(
+                    src / "rule-pack.json", lambda m: m.__setitem__("core_min", v)))
+                self.assertCode("RULE_PACK_INVALID", lambda: resolver._read_rule_pack_dir(source, core=self.core))
+
     def test_invalid_pack_content(self) -> None:
         cases = {
             "schema": lambda src: _edit_json(src / "rule-pack.json", lambda m: m.__setitem__("skills", {})),

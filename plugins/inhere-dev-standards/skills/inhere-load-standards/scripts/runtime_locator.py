@@ -32,6 +32,7 @@ HOME_DIR_NAME = ".idevstd"
 CONFIG_FILE_NAME = "config.json"
 DEFAULT_RELEASES_DIR = "releases"
 DISPATCH_MARKER_ENV = "IDEV_STD_DISPATCHED_PLUGIN_ROOT"
+CAPABILITY_RE = re.compile(r"^[a-z][a-z0-9-]*$")
 CONFIG_SCALAR_KEYS = ("releases_root", "python", "default_release")
 CONFIG_PACK_NAME_RE = re.compile(r"^[a-z][a-z0-9-]*$")
 SEMVER_RE = re.compile(r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$")
@@ -67,6 +68,7 @@ class SelectedRuntime:
     dispatch_required: bool
     selection_contract: str = SELECTION_CONTRACT
     bootstrap_adapter_version: str = BOOTSTRAP_ADAPTER_VERSION
+    capabilities: tuple[str, ...] = ()
 
 
 def _json_object(raw: bytes, code: str, subject: str) -> dict[str, Any]:
@@ -355,6 +357,21 @@ def default_releases_root(
     return os.path.normpath(chosen[0]), chosen[1]
 
 
+def _catalog_capabilities(catalog_path: Path) -> tuple[str, ...]:
+    """The catalog's declared capabilities; a missing or malformed field means none.
+
+    Only identity checks are fail closed. A runtime that declares nothing (or
+    something unreadable) is simply never chosen for capability-gated work.
+    """
+    declared = _read_json(catalog_path, "STANDARDS_RUNTIME_VERSION_MISMATCH").get("capabilities")
+    if not isinstance(declared, list):
+        return ()
+    names = [item for item in declared if isinstance(item, str) and CAPABILITY_RE.match(item)]
+    if len(names) != len(declared):
+        return ()
+    return tuple(dict.fromkeys(names))
+
+
 def _target_paths(plugin_root: Path) -> dict[str, Path]:
     loader = plugin_root / "skills" / "inhere-load-standards"
     return {
@@ -554,6 +571,7 @@ class RuntimeLocator:
             entry_mode=entry_mode,
             command_mode=command_mode,
             dispatch_required=dispatch_required,
+            capabilities=_catalog_capabilities(entries["catalog"]),
         )
 
 

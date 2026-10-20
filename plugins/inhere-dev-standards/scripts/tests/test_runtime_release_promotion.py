@@ -312,6 +312,9 @@ class RulePackPromotionCliTests(unittest.TestCase):
             "if (pack / 'BAD').exists():\n"
             "    print(json.dumps({'status': 'FAIL', 'errors': [{'code': 'RULE_PACK_INVALID', 'message': 'bad'}]}))\n"
             "    raise SystemExit(2)\n"
+            "if (pack / 'OLD-CORE').exists():\n"
+            "    print(json.dumps({'status': 'FAIL', 'errors': [{'code': 'RULE_PACK_CORE_TOO_OLD', 'message': 'old'}]}))\n"
+            "    raise SystemExit(2)\n"
             "print(json.dumps({'status': 'PASS', 'cwd': str(Path.cwd())}))\n",
             encoding="utf-8",
         )
@@ -362,6 +365,12 @@ class RulePackPromotionCliTests(unittest.TestCase):
         completed, payload = self.run_cli(*self.pack_command("preview", source=source, revision=revision))
         self.assertEqual(2, completed.returncode)
         self.assertEqual("RULE_PACK_INVALID", payload["status"])
+
+    def test_pack_needing_a_newer_core_is_rule_pack_core_too_old(self) -> None:
+        source, revision = self.create_pack(self.root / "old-core-src", extra="OLD-CORE")
+        completed, payload = self.run_cli(*self.pack_command("preview", source=source, revision=revision))
+        self.assertEqual(2, completed.returncode)
+        self.assertEqual("RULE_PACK_CORE_TOO_OLD", payload["status"])
 
     def test_broken_or_missing_validator_is_input_invalid(self) -> None:
         source, revision = self.create_pack(self.root / "broken-src", extra="BROKEN-VALIDATOR")

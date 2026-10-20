@@ -240,7 +240,7 @@ def create_modern_release(
 
     Only the fields the Locator and Loader validate are rewritten: the Plugin
     manifest ``version``, the catalog ``plugin_version`` and the catalog
-    ``capabilities``. Other version surfaces (trusted launcher constants,
+    ``capabilities`` (the catalog schema declares it since E4 B2). Other version surfaces (trusted launcher constants,
     documentation literals) keep their current values; they are not part of
     consumer identity checks. Returns (plugin root, revision).
     """
@@ -255,13 +255,6 @@ def create_modern_release(
     catalog_update: dict[str, object] = {"plugin_version": release}
     if capabilities:
         catalog_update["capabilities"] = list(capabilities)
-        schema_path = plugin / "schemas" / "catalog.schema.json"
-        schema = json.loads(schema_path.read_text(encoding="utf-8"))
-        if "capabilities" not in schema["properties"]:
-            # Until the catalog schema declares capabilities (E4 B2) the copy
-            # needs the property so the release stays self-consistent.
-            schema["properties"]["capabilities"] = {"type": "array", "items": {"type": "string"}}
-            schema_path.write_text(json.dumps(schema, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     _rewrite_json(plugin / "standards-catalog.json", catalog_update)
     revision = _commit_detached(root)
     return plugin, revision

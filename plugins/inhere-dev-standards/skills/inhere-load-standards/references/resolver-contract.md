@@ -260,3 +260,6 @@ v1 稳定集合包括 `STANDARDS_ROOT_MISSING`、`STANDARDS_RELEASES_ROOT_MISSIN
 规则包错误码与唯一恢复动作：`RULE_PACK_MISSING`——把已发布的包放到
 `<releases-root>/packs/<name>/<release>`（包发布需单独授权）；`RULE_PACK_IDENTITY_MISMATCH`——
 把包目录恢复为已发布的 revision；`RULE_PACK_INVALID`——按 `validate --rule-pack` 输出修包并发布新版本。
+`RULE_PACK_CORE_TOO_OLD`——包的可选 `core_min`（`x.y.z`）高于所用核心版本，改用不低于 `core_min` 的核心
+（`validate --rule-pack` 与 promotion `--pack` 同样以此码失败）。不含该字段的旧核心其 schema 拒绝未知字段，
+带 `core_min` 的包只能由支持该字段的核心验证与加载。

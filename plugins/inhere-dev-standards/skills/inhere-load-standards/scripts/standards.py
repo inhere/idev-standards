@@ -74,7 +74,7 @@ STABLE_ERROR_CODES = {
     "STANDARDS_RUNTIME_PATH_UNSAFE", "STANDARDS_RUNTIME_VERSION_MISMATCH",
     "STANDARDS_RUNTIME_VERSION_CONFLICT", "STANDARDS_ENTRYPOINT_MISMATCH",
     "STANDARDS_DISPATCH_LOOP",
-    "RULE_PACK_MISSING", "RULE_PACK_IDENTITY_MISMATCH", "RULE_PACK_INVALID",
+    "RULE_PACK_MISSING", "RULE_PACK_IDENTITY_MISMATCH", "RULE_PACK_INVALID", "RULE_PACK_CORE_TOO_OLD",
 }
 
 CONTEXT_DELIVERY_CONTRACT = "inhere-dev-standards://context-delivery-output/v5"
@@ -1178,6 +1178,12 @@ def _module_rules(root: Path, module_id: str, metadata: dict[str, Any]) -> tuple
     return path, rules
 
 
+def _release_triple(value: str) -> tuple[int, int, int]:
+    """Numeric major.minor.patch of a release (a pre-release or build suffix is ignored)."""
+    major, minor, patch = re.match(r"(\d+)\.(\d+)\.(\d+)", value).groups()  # type: ignore[union-attr]
+    return int(major), int(minor), int(patch)
+
+
 def _read_rule_pack_dir(
     root: Path,
     *,
@@ -1188,7 +1194,8 @@ def _read_rule_pack_dir(
     """Read and structurally validate a rule pack directory (no Git, no env).
 
     ``core`` is the result of ``validate_catalog`` for the runtime that will
-    deliver the pack. Every violation is ``RULE_PACK_INVALID``.
+    deliver the pack. Every violation is ``RULE_PACK_INVALID``, except a
+    ``core_min`` above the core release (``RULE_PACK_CORE_TOO_OLD``).
     """
     def invalid(message: str) -> StandardsError:
         return StandardsError("RULE_PACK_INVALID", message, {"rule_pack_root": str(root)})
@@ -1203,6 +1210,15 @@ def _read_rule_pack_dir(
         raise invalid(f"rule pack name {name} does not match the pin {expect_name}")
     if expect_version is not None and version != expect_version:
         raise invalid(f"rule pack version {version} does not match the pin {expect_version}")
+    core_min = manifest.get("core_min")
+    if core_min is not None:
+        core_release = core["catalog"]["plugin_version"]
+        if _release_triple(core_release) < _release_triple(core_min):
+            raise StandardsError(
+                "RULE_PACK_CORE_TOO_OLD",
+                f"rule pack {name}@{version} needs core {core_min} or newer, this runtime is {core_release}",
+                {"rule_pack_root": str(root)},
+            )
     core_modules = core["catalog"]["modules"]
     core_profiles = core["profiles"]
     modules: dict[str, dict[str, Any]] = manifest["modules"]
@@ -3252,7 +3268,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 pack = _read_rule_pack_dir(pack_dir, core=validated)
                 merged = _merge_rule_pack(validated["rules"], pack)
             except StandardsError as exc:
-                if exc.code != "RULE_PACK_INVALID":
+                if exc.code not in {"RULE_PACK_INVALID", "RULE_PACK_CORE_TOO_OLD"}:
                     raise
                 result.update(status="FAIL", errors=[{"code": exc.code, "message": str(exc)}])
                 print(json.dumps(result, ensure_ascii=False, sort_keys=True))

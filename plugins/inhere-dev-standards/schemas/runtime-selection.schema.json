@@ -30,7 +30,8 @@
         "trusted_launcher_path": {"type": "string", "minLength": 1},
         "entry_mode": {"enum": ["universal", "trusted"]},
         "command_mode": {"type": "string", "minLength": 1},
-        "dispatch_required": {"type": "boolean"}
+        "dispatch_required": {"type": "boolean"},
+        "capabilities": {"type": "array", "uniqueItems": true, "items": {"type": "string", "pattern": "^[a-z][a-z0-9-]*$"}}
       },
       "additionalProperties": false
     },

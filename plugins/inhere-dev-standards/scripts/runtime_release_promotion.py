@@ -414,7 +414,7 @@ def _pack_releases_root(releases_root_value: str) -> tuple[Path, Path]:
 def _validate_pack_content(collection: Path, validator_release: str, source: Path) -> dict[str, Any]:
     """Run the published validator runtime's ``validate --rule-pack``.
 
-    A FAIL with RULE_PACK_INVALID is the pack's fault; anything else (missing
+    A FAIL with RULE_PACK_INVALID or RULE_PACK_CORE_TOO_OLD is the pack's fault; anything else (missing
     or broken validator) is an input problem of this promotion.
     """
     if STRICT_SEMVER.fullmatch(validator_release) is None:
@@ -445,9 +445,15 @@ def _validate_pack_content(collection: Path, validator_release: str, source: Pat
     if (
         result.get("status") == "FAIL"
         and isinstance(errors, list) and errors
-        and isinstance(errors[0], dict) and errors[0].get("code") == "RULE_PACK_INVALID"
+        and isinstance(errors[0], dict) and errors[0].get("code") in {"RULE_PACK_INVALID", "RULE_PACK_CORE_TOO_OLD"}
     ):
-        raise PromotionError("RULE_PACK_INVALID", "rule pack failed validation", details=details)
+        code = errors[0]["code"]
+        raise PromotionError(
+            code,
+            "rule pack failed validation" if code == "RULE_PACK_INVALID"
+            else "rule pack needs a newer core than the validator release",
+            details=details,
+        )
     raise PromotionError(
         "STANDARDS_PROMOTION_INPUT_INVALID", "validator runtime could not validate the rule pack", details=details
     )
