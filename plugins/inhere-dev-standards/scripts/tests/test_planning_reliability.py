@@ -859,15 +859,21 @@ class GitNativeDocumentWorkflowTests(unittest.TestCase):
         self.assertEqual([], [item.as_dict() for item in findings])
 
         registry = self.producer.strict_json_loads(V2_REGISTRY_PATH.read_bytes())
+        # Template versions are independent surfaces whose value may happen to
+        # equal the plugin release (review/blocker/decision templates are 1.1.0).
+        plugin_surfaces = [
+            surface for surface in registry["surfaces"]
+            if surface["kind"] not in {"template-header", "template-index"}
+        ]
         active_plugin_surfaces = {
             surface["surface_id"]
-            for surface in registry["surfaces"]
+            for surface in plugin_surfaces
             if surface["target_value"] == current
         }
         self.assertEqual(16, len(active_plugin_surfaces))
         active_plugin_paths = {
             surface["path"]
-            for surface in registry["surfaces"]
+            for surface in plugin_surfaces
             if surface["target_value"] == current
         }
         self.assertEqual(
