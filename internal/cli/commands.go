@@ -58,6 +58,11 @@ type App struct {
 	Stdin      io.Reader
 	IsTerminal func() bool
 	LockWait   time.Duration // fetch lock wait; zero means the default
+	// ProbeAtomic overrides the atomic-create probe of the releases root that
+	// write commands run first; nil means the real probe.
+	ProbeAtomic func(root string) error
+
+	invocation []string // the command line being run, for host-execution hints
 }
 
 // embeddedRuntime reports the embedded bundle, treating a nil hook as none.
@@ -99,6 +104,7 @@ func (a *App) Main(args []string) int {
 	}
 	cmd := args[0]
 	opts := parseOptions(args[1:])
+	a.invocation = args
 	code, err := a.dispatch(cmd, opts)
 	if err != nil {
 		if pe, ok := err.(passthroughExit); ok {

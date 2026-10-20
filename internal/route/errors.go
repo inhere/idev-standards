@@ -34,6 +34,9 @@ const (
 	CodePackNotPinned      Code = "IDEV_STD_PACK_NOT_PINNED"
 	CodeRevisionMismatch   Code = "IDEV_STD_REVISION_MISMATCH"
 
+	// the releases root cannot take a promoted release from this process
+	CodeHostExecutionRequired Code = "IDEV_STD_HOST_EXECUTION_REQUIRED"
+
 	// install failures that happen before the embedded release's own
 	// promotion runs; promotion errors are passed through untouched.
 	CodeInstallBundleUnavailable Code = "INSTALL_BUNDLE_UNAVAILABLE"

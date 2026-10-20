@@ -42,8 +42,12 @@ func (a *App) newTools(flagRoot string) (*tools, error) {
 	if err != nil {
 		return nil, err
 	}
-	root, _, err := a.releasesRoot(flagRoot, config)
+	root, source, err := a.releasesRoot(flagRoot, config)
 	if err != nil {
+		return nil, err
+	}
+	// Every command that builds tools writes under the releases root.
+	if err := a.requireWritableRoot(root, source); err != nil {
 		return nil, err
 	}
 	python, err := route.FindPython(a.Getenv, a.LookPath, a.GOOS, config)

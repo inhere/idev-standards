@@ -32,6 +32,17 @@ func (a *App) install(o options) (int, error) {
 		}
 		return code, err
 	}
+	_, config, err := a.loadConfig()
+	if err != nil {
+		return 0, err
+	}
+	root, source, err := a.releasesRoot(flagRoot, config)
+	if err != nil {
+		return 0, err
+	}
+	if err := a.requireWritableRoot(root, source); err != nil {
+		return 0, err
+	}
 	_, code, err = a.installEmbedded(flagRoot, false)
 	return code, err
 }
