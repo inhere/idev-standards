@@ -330,3 +330,8 @@ E2 满足完成定义 1–4 后，波次 A–E 完成并写完成总结（≤8 �
 | C1 | `a48f0d6` | `internal/fetch`（非交互 git、镜像、锁、`--no-hardlinks` staging）；`pack add/install/list`；新增 `IDEV_STD_PACK_SOURCE_CONFLICT`；validator 只按 `core_min` 选 |
 | C2 | `191756e`、`6fe6c98` | init 由 Go 编排；`init --migration-target` 强制 consumer 校验（加固，含反向用例）；preview 也带 `--pin-current-revision` 使摘要与写入一致；stdout 恒为一个 JSON，摘要在 stderr |
 | C3 | `24fe78b` | `pack use`/`pack update`/`upgrade`；新增 `IDEV_STD_CORE_CAPABILITY_MISSING`、`IDEV_STD_PACK_NOT_PINNED`；全量 659 全绿（监督复跑）；监督决定：`pack use`/`pack update` 改为优先使用工作区当前 pin 的 release（已具备 `pin` 能力时不顺带升级核心），在 C4 批次修正 |
+| C3 修正 | `7726b99` | `pack use`/`pack update` 优先用工作区当前 pin 的核心（已安装且具备 `pin` 能力时不升级核心）；否则取已安装中具备能力的最高版本或离线安装内嵌核心，stderr 写明“核心将从 X 升到 Y”；`upgrade` 不变 |
+| C4 | `4dcd993` | `sync`：缺核心（内嵌离线，否则 `core.source`）与缺包按 pin 安装，安装来源的提交须等于 pin，否则新增 `IDEV_STD_REVISION_MISMATCH`；已就位的包用 `git rev-parse` 离线核对；Python 侧 `RULE_PACK_MISSING` 的 message 与详情带 `idevstd sync` |
+| C5 | `3b9dbc0` | 写入类命令（install、pack install、init、pack use/update、upgrade、sync、setup）写 releases root 前做原子创建探测（`.probe-` 目录，Linux `renameat2(RENAME_NOREPLACE)`、Windows `MoveFileExW` 无替换标志），失败报 `IDEV_STD_HOST_EXECUTION_REQUIRED`，`next` 为同一命令并按 `/x/…`→`X:/…` 换算；只读命令不探测；新增该码 |
+| C6 | `6696c8d` | `check`（OK/WARN/FAIL，JSON + 表，FAIL 退出 3，只读）与 `setup`（建目录、内嵌核心离线安装、登记包、对 universal/claude 做 `skill-shims` preview→install --apply、运行 check）；偏差：setup 本身即同意，shim 不再二次确认，shim 失败只警告 |
+| D1 | `69f735d` | README 快速开始五条命令；install.md 分使用者/维护者并更新错误契约与 21 个码（有测试守住表格完整）；architecture、Skill 与 references、`VERSION` 0.4.0；SKILL.md 受 context budget 限制只加一行，细则在 references |
