@@ -306,3 +306,38 @@ func TestSetupFailures(t *testing.T) {
 		t.Fatalf("usage %d", code)
 	}
 }
+
+// User-scope shims do not depend on the working directory: a directory bound
+// to another release must not steer the Locator or the skill-shims calls.
+func TestSetupAndCheckShimsIgnoreTheWorkingDirectoryPin(t *testing.T) {
+	o := newOrch(t)
+	o.locators["1.1.0"] = []string{"pin"}
+	o.shimAnswers("", "")
+	o.install("1.0.0", "pin")
+	cwd := o.bind("1.0.0", "")
+	o.app.Getwd = func() (string, error) { return cwd, nil }
+	global := filepath.Join(o.home, ".idevstd")
+	assertGlobal := func(step string) {
+		t.Helper()
+		if len(o.locatorCalls) == 0 {
+			t.Fatalf("%s: the Locator selected nothing", step)
+		}
+		for _, c := range o.locatorCalls {
+			if ws := argAfter(c.args, "--workspace"); ws != global || argAfter(c.args, "--release") != "1.1.0" {
+				t.Fatalf("%s: shim Locator workspace %q release %q, want %q 1.1.0: %v", step, ws, argAfter(c.args, "--release"), global, c.args)
+			}
+		}
+		for _, r := range o.resolvers {
+			if r.args[0] == "skill-shims" && (contains(r.args, cwd) || contains(r.args, "--workspace")) {
+				t.Fatalf("%s: skill-shims must not carry the working directory: %v", step, r.args)
+			}
+		}
+	}
+	if code := o.main("setup"); code != 0 {
+		t.Fatalf("setup: %d %s %s", code, o.stdout.String(), o.stderr.String())
+	}
+	assertGlobal("setup")
+	o.locatorCalls, o.resolvers = nil, nil
+	o.main("check")
+	assertGlobal("check")
+}

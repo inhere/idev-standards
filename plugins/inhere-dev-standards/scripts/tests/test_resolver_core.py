@@ -86,6 +86,17 @@ class ResolverCoreTests(unittest.TestCase):
             self.assertEqual(str(Path(directory).resolve()), env["IDEV_STD_RELEASES_ROOT"])
             self.assertNotIn("IDEV_STD_RELEASES_ROOT", os.environ)
 
+    def test_user_scope_skill_shims_ignore_the_working_directory_pin(self) -> None:
+        with tempfile.TemporaryDirectory() as directory, mock.patch.dict(os.environ, {}, clear=False):
+            os.environ["IDEV_STD_RELEASES_ROOT"] = directory
+            args = self._bound_dispatch_args(directory, directory)
+            args.command, args.scope, args.workspace = "skill-shims", "user", None
+            with mock.patch.object(resolver.runtime_locator.RuntimeLocator, "resolve") as locate:
+                self.assertIsNone(resolver._dispatch_collection_target([], args))
+            locate.assert_not_called()
+            args.scope = "workspace"
+            self.assertTrue(resolver._collection_dispatch_applicable(args))
+
     def test_dispatch_without_collection_input_exports_nothing(self) -> None:
         with tempfile.TemporaryDirectory() as directory, mock.patch.dict(os.environ, {}, clear=False):
             os.environ.pop("IDEV_STD_RELEASES_ROOT", None)

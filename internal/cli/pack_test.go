@@ -26,11 +26,12 @@ import (
 // the host end-to-end run, not here.
 type orch struct {
 	*harness
-	t          *testing.T
-	gitCalls   []call
-	locators   map[string][]string // release -> capabilities; a missing release has an old Locator (exit 2)
-	resolvers  []call
-	promotions []call
+	t            *testing.T
+	gitCalls     []call
+	locators     map[string][]string // release -> capabilities; a missing release has an old Locator (exit 2)
+	resolvers    []call
+	locatorCalls []call // every Locator select, with its arguments
+	promotions   []call
 	// answers, by Resolver command; the default answers describe a change.
 	answer map[string]func(args []string) (string, int)
 	// promotionPreview overrides the promotion preview answer.
@@ -181,6 +182,7 @@ func (o *orch) run(name string, args []string, extraEnv []string) (route.Command
 			return route.CommandResult{Stdout: []byte(version + "\n")}, nil
 		}
 	case "runtime_locator.py":
+		o.locatorCalls = append(o.locatorCalls, call{script, rest, extraEnv})
 		release := argAfter(rest, "--release")
 		caps, ok := o.locators[release]
 		if !ok {

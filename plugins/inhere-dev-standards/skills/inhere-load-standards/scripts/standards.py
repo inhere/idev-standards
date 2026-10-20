@@ -3368,6 +3368,11 @@ def _collection_dispatch_applicable(args: argparse.Namespace) -> bool:
     # (_require_runtime_release), so the workspace's old pin must not route it.
     if args.command in {"pin", "pack-diff"}:
         return False
+    # User-scope shims belong to the user, not to a workspace. The caller has
+    # already chosen the release through its own Locator, so the working
+    # directory's pin must not re-route (or reject) the shim content.
+    if args.command == "skill-shims" and getattr(args, "scope", None) == "user":
+        return False
     if (
         args.command == "validate"
         and (args.catalog is not None or getattr(args, "rule_pack", None))
