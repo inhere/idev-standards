@@ -336,3 +336,15 @@ E2 满足完成定义 1–4 后，波次 A–E 完成并写完成总结（≤8 �
 | C6 | `6696c8d` | `check`（OK/WARN/FAIL，JSON + 表，FAIL 退出 3，只读）与 `setup`（建目录、内嵌核心离线安装、登记包、对 universal/claude 做 `skill-shims` preview→install --apply、运行 check）；偏差：setup 本身即同意，shim 不再二次确认，shim 失败只警告 |
 | D1 | `69f735d` | README 快速开始五条命令；install.md 分使用者/维护者并更新错误契约与 21 个码（有测试守住表格完整）；architecture、Skill 与 references、`VERSION` 0.4.0；SKILL.md 受 context budget 限制只加一行，细则在 references |
 | E1 前置修正 | `c661e7c`、`866b84e` | 一次性 clone 中 `prepare 1.1.0` 首次失败：1.1.0 与 trusted launcher 等既有无关字面量冲突（测试示例版本改 9.1.0、文档去字面量、6 条无关字面量登记）；context budget 测量含检出路径（clone 更深多 34 字符），改为以 `<workspace>` 占位测量，上限不变；重演 prepare APPLIED，全量 659 全绿 |
+| E1 修正 | `9b7b383`、`c1ef68d` | 首次主机 E1 发现：setup 在已绑定（pin 其他版本）目录下安装 user-scope shim 时被工作区 pin 拦下（`SESSION_FINGERPRINT_CHANGED`）；user-scope `skill-shims` 不做按 pin 的派发，Locator 新增仅限 `skill-shims` 的 `--user-scope`（不读工作区 pin，目标完整校验）；全量 662 全绿 |
+| E1 | 主机 job `20261020-215135-ad9391f2` | 一次性 clone 构建 `idevstd 0.4.0 (50f2a14) embedded=1.1.0`，临时 HOME、无 `IDEV_STD_*`：setup（shim APPLIED）→ init 预览/`--yes` → load（hash、包规则下发）→ 包 v1.0.1 → `pack update`（核心不变、fingerprint 变化）→ 删 releases 后 load 提示 `idevstd sync` → sync → 1.0.0 工作区经 `core.source` sync、load、`pack use`（核心升 1.1.0、包已 pin）→ 不可达来源报 `IDEV_STD_PACK_FETCH_FAILED` 带 next → check；38/38 通过（前两次失败为脚本问题与上行 bug） |
+| E2 | 主机 job `20261020-212536-8b29d7b7` | 6 个业务工作区 idevstd 0.3.0 与 0.4.0 的 `which`、`resolve --response full`（explain/implement）完全相同（release 1.0.0、revision、effective_rules） |
+
+完成总结（波次 A–E）：
+
+1. 使用者路径为 `setup`、`init`、`pack use`、`pack update`、`sync` 五条命令，不需要环境变量；默认目录 `~/.idevstd`。
+2. Python Loader/Locator 新增 `pin`、`pack-diff`、`init --rule-pack`、迁移目标与 user-scope 选择、默认目录回落、`core_min`；身份校验未放宽。
+3. idevstd 新增 fetch、pack、init 编排、upgrade、sync、check、setup、主机执行检测与错误 `next` 字段。
+4. 一次性 clone 中 `prepare 1.1.0` 演练通过；发版前置修正已合入主仓库。
+5. 完成定义 1–4 均满足：全量 662 全绿、validate PASS、go test 通过；E1 38/38；E2 6/6 相同。
+6. 未做（波次 F，逐项授权）：真实 1.1.0 prepare/tag/publish、中央与业务工作区迁移、0.4.0 安装、push 与 GitHub Release。
