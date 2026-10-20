@@ -99,6 +99,38 @@ class MigrationTargetTests(unittest.TestCase):
         self.assertEqual(2, code, payload)
         self.assertEqual("STANDARDS_SELECTION_CONFLICT", payload["error"]["code"])
 
+    def test_user_scope_selection_ignores_the_workspace_pin_but_keeps_target_checks(self) -> None:
+        code, payload = self.select("--user-scope", "--command-mode", "skill-shims", "--release", "9.1.0")
+        self.assertEqual(0, code, payload)
+        self.assertEqual("UNBOUND", payload["binding_status"])
+        self.assertEqual("explicit-release", payload["selection_source"])
+        self.assertEqual("9.1.0", payload["standards_release"])
+        self.assertEqual(str(self.modern_plugin.resolve()), payload["plugin_root"])
+        code, payload = self.select("--user-scope", "--command-mode", "skill-shims", "--release", "1.2.0")
+        self.assertEqual(2, code, payload)
+        self.assertEqual("STANDARDS_RUNTIME_NOT_FOUND", payload["error"]["code"])
+        code, payload = self.select(
+            "--user-scope", "--command-mode", "skill-shims", "--release", "9.1.0",
+            "--expected-revision", self.legacy_revision,
+        )
+        self.assertEqual(2, code, payload)
+        self.assertEqual("SESSION_FINGERPRINT_CHANGED", payload["error"]["code"])
+
+    def test_user_scope_flag_is_limited_to_skill_shims_with_a_release(self) -> None:
+        for label, arguments in {
+            "load": ["--user-scope", "--release", "9.1.0", "--command-mode", "load"],
+            "no release": ["--user-scope", "--command-mode", "skill-shims"],
+            "exact root": [
+                "--user-scope", "--release", "9.1.0", "--command-mode", "skill-shims",
+                "--standards-root", str(self.modern_plugin),
+            ],
+            "trusted": ["--user-scope", "--release", "9.1.0", "--command-mode", "skill-shims", "--entry", "trusted"],
+        }.items():
+            with self.subTest(case=label):
+                code, payload = self.select(*arguments)
+                self.assertEqual(2, code, payload)
+                self.assertEqual("STANDARDS_SELECTION_CONFLICT", payload["error"]["code"])
+
     def test_ordinary_selection_still_requires_the_workspace_pin(self) -> None:
         code, payload = self.select()
         self.assertEqual(0, code, payload)

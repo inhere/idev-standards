@@ -33,6 +33,7 @@ CONFIG_FILE_NAME = "config.json"
 DEFAULT_RELEASES_DIR = "releases"
 DISPATCH_MARKER_ENV = "IDEV_STD_DISPATCHED_PLUGIN_ROOT"
 MIGRATION_TARGET_COMMANDS = frozenset({"pin", "init"})
+USER_SCOPE_COMMANDS = frozenset({"skill-shims"})
 CAPABILITY_RE = re.compile(r"^[a-z][a-z0-9-]*$")
 CONFIG_SCALAR_KEYS = ("releases_root", "python", "default_release")
 CONFIG_PACK_NAME_RE = re.compile(r"^[a-z][a-z0-9-]*$")
@@ -453,7 +454,26 @@ class RuntimeLocator:
         entry_mode: str = "universal",
         command_mode: str = "consumer",
         migration_target: bool = False,
+        user_scope: bool = False,
     ) -> SelectedRuntime:
+        if user_scope:
+            # A user-scope command belongs to the user, not to a workspace: the
+            # release is named explicitly and no workspace pin is read or
+            # compared. Every identity check of the target still applies.
+            if command_mode not in USER_SCOPE_COMMANDS:
+                raise LocatorError(
+                    "STANDARDS_SELECTION_CONFLICT",
+                    "--user-scope is only accepted by: " + ", ".join(sorted(USER_SCOPE_COMMANDS)),
+                )
+            if requested_release is None or explicit_plugin_root or migration_target:
+                raise LocatorError(
+                    "STANDARDS_SELECTION_CONFLICT",
+                    "--user-scope requires --release and excludes --standards-root and --migration-target",
+                )
+            if entry_mode != "universal":
+                raise LocatorError(
+                    "STANDARDS_SELECTION_CONFLICT", "--user-scope is not available to the trusted entry"
+                )
         if migration_target:
             # The target of a pin migration is chosen by version, never by the
             # workspace pin, so only the commands that rewrite the pin may ask
@@ -480,7 +500,14 @@ class RuntimeLocator:
         if entry_mode not in {"universal", "trusted"}:
             raise LocatorError("STANDARDS_SELECTION_CONFLICT", f"unsupported entry mode: {entry_mode}")
         expected_revision = _strict_revision(expected_revision)
-        binding = _binding(workspace)
+        if user_scope:
+            binding = {
+                "binding_status": "UNBOUND",
+                "workspace_root": Path(workspace or Path.cwd()).resolve(strict=False),
+                "manifest_path": None,
+            }
+        else:
+            binding = _binding(workspace)
         manifest_release: str | None = None
         manifest_revision: str | None = None
         if binding["manifest_path"] is not None:
@@ -628,6 +655,10 @@ def build_parser() -> argparse.ArgumentParser:
         "--migration-target", action="store_true",
         help="select --release as the target of a pin migration instead of requiring the workspace pin",
     )
+    select.add_argument(
+        "--user-scope", action="store_true",
+        help="select --release for a user-scope command without reading any workspace pin",
+    )
     trusted = sub.add_parser("exec-trusted", help="exec the selected release Trusted Launcher")
     _add_selection_args(trusted)
     trusted.set_defaults(entry="trusted")
@@ -647,6 +678,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             entry_mode=args.entry,
             command_mode=args.command_mode,
             migration_target=getattr(args, "migration_target", False),
+            user_scope=getattr(args, "user_scope", False),
         )
         if args.command == "select":
             print(json.dumps(_selection_payload(selected), ensure_ascii=False, sort_keys=True))

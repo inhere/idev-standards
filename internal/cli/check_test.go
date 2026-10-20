@@ -341,3 +341,25 @@ func TestSetupAndCheckShimsIgnoreTheWorkingDirectoryPin(t *testing.T) {
 	o.main("check")
 	assertGlobal("check")
 }
+
+// The global directory may sit below a bound workspace (a temporary HOME inside
+// a repository): the Locator is asked not to read any pin for the shims.
+func TestShimLocatorSkipsTheWorkspacePin(t *testing.T) {
+	o := newOrch(t)
+	o.locators["1.1.0"] = []string{"pin"}
+	o.shimAnswers("", "")
+	o.app.Getwd = func() (string, error) { return t.TempDir(), nil }
+	if code := o.main("setup"); code != 0 {
+		t.Fatalf("setup: %d %s", code, o.stderr.String())
+	}
+	o.locatorCalls = nil
+	o.main("check")
+	if len(o.locatorCalls) == 0 {
+		t.Fatal("no Locator call")
+	}
+	for _, c := range o.locatorCalls {
+		if !contains(c.args, "--user-scope") || argAfter(c.args, "--command-mode") != "skill-shims" || contains(c.args, "--standards-root") {
+			t.Fatalf("shim Locator must be a user-scope selection: %v", c.args)
+		}
+	}
+}

@@ -301,7 +301,7 @@ func (a *App) shimResolver(python []string, root, release string) (*route.Select
 	if err != nil {
 		return nil, err
 	}
-	args := []string{"--workspace", dir, "--entry", "universal", "--releases-root", root, "--release", release}
+	args := []string{"--workspace", dir, "--entry", "universal", "--command-mode", "skill-shims", "--user-scope", "--releases-root", root, "--release", release}
 	out, err := route.Locate(a.Run, python, pluginRoot, args, a.rootEnv(root))
 	if err != nil {
 		return nil, err
