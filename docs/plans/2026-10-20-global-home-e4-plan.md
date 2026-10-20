@@ -335,3 +335,4 @@ E2 满足完成定义 1–4 后，波次 A–E 完成并写完成总结（≤8 �
 | C5 | `3b9dbc0` | 写入类命令（install、pack install、init、pack use/update、upgrade、sync、setup）写 releases root 前做原子创建探测（`.probe-` 目录，Linux `renameat2(RENAME_NOREPLACE)`、Windows `MoveFileExW` 无替换标志），失败报 `IDEV_STD_HOST_EXECUTION_REQUIRED`，`next` 为同一命令并按 `/x/…`→`X:/…` 换算；只读命令不探测；新增该码 |
 | C6 | `6696c8d` | `check`（OK/WARN/FAIL，JSON + 表，FAIL 退出 3，只读）与 `setup`（建目录、内嵌核心离线安装、登记包、对 universal/claude 做 `skill-shims` preview→install --apply、运行 check）；偏差：setup 本身即同意，shim 不再二次确认，shim 失败只警告 |
 | D1 | `69f735d` | README 快速开始五条命令；install.md 分使用者/维护者并更新错误契约与 21 个码（有测试守住表格完整）；architecture、Skill 与 references、`VERSION` 0.4.0；SKILL.md 受 context budget 限制只加一行，细则在 references |
+| E1 前置修正 | `c661e7c`、`866b84e` | 一次性 clone 中 `prepare 1.1.0` 首次失败：1.1.0 与 trusted launcher 等既有无关字面量冲突（测试示例版本改 9.1.0、文档去字面量、6 条无关字面量登记）；context budget 测量含检出路径（clone 更深多 34 字符），改为以 `<workspace>` 占位测量，上限不变；重演 prepare APPLIED，全量 659 全绿 |
