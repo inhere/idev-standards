@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/inhere/idev-standards/internal/embedded"
 	"github.com/inhere/idev-standards/internal/route"
 )
 
@@ -31,54 +32,50 @@ func (a *App) install(o options) (int, error) {
 		}
 		return code, err
 	}
+	_, code, err = a.installEmbedded(flagRoot, false)
+	return code, err
+}
+
+// installEmbedded installs the embedded runtime into the releases root and
+// returns its metadata. quiet suppresses the success output and captures the
+// apply step, for callers that orchestrate several steps and print their own
+// result; failures are always written out.
+func (a *App) installEmbedded(flagRoot string, quiet bool) (embedded.Meta, int, error) {
 	bundle, meta, ok := a.embeddedRuntime()
 	if !ok {
-		return 0, &route.Error{Code: route.CodeInstallBundleUnavailable,
+		return meta, 0, &route.Error{Code: route.CodeInstallBundleUnavailable,
 			Message: "this idevstd binary was built without an embedded runtime (build with --bundle-tag)"}
 	}
 	sum := sha256.Sum256(bundle)
 	if hex.EncodeToString(sum[:]) != meta.BundleSHA256 {
-		return 0, &route.Error{Code: route.CodeInstallBundleCorrupt,
+		return meta, 0, &route.Error{Code: route.CodeInstallBundleCorrupt,
 			Message: "embedded runtime bundle does not match its recorded sha256"}
 	}
 	_, config, err := a.loadConfig()
 	if err != nil {
-		return 0, err
+		return meta, 0, err
 	}
 	root, _, err := a.releasesRoot(flagRoot, config)
 	if err != nil {
-		return 0, err
+		return meta, 0, err
 	}
 	python, err := route.FindPython(a.Getenv, a.LookPath, a.GOOS, config)
 	if err != nil {
-		return 0, err
+		return meta, 0, err
 	}
 	if _, err := a.LookPath("git"); err != nil {
-		return 0, stagingError("git not found on PATH: %v", err)
+		return meta, 0, stagingError("git not found on PATH: %v", err)
 	}
-	if err := os.MkdirAll(root, 0o755); err != nil {
-		return 0, stagingError("cannot create releases root %s: %v", root, err)
-	}
-	token, err := randomToken()
+	staging, cleanup, err := a.makeStaging(root)
 	if err != nil {
-		return 0, stagingError("cannot create a staging token: %v", err)
+		return meta, 0, err
 	}
-	staging := filepath.Join(root, ".install-"+token)
-	if err := os.Mkdir(staging, 0o755); err != nil {
-		return 0, stagingError("cannot create staging %s: %v", staging, err)
-	}
-	// DV-1: a cleanup failure never overrides the install result; it is
-	// reported on stderr with the leftover path.
-	defer func() {
-		if err := installRemoveAll(staging); err != nil {
-			fmt.Fprintf(a.Stderr, "idevstd install: warning: staging left at %s: %v\n", staging, err)
-		}
-	}()
+	defer cleanup()
 
 	bundlePath := filepath.Join(staging, "runtime.bundle")
 	repo := filepath.Join(staging, "repo")
 	if err := os.WriteFile(bundlePath, bundle, 0o644); err != nil {
-		return 0, stagingError("cannot write %s: %v", bundlePath, err)
+		return meta, 0, stagingError("cannot write %s: %v", bundlePath, err)
 	}
 	for _, args := range [][]string{
 		{"clone", "--no-checkout", bundlePath, repo},
@@ -86,52 +83,119 @@ func (a *App) install(o options) (int, error) {
 	} {
 		res, runErr := a.Run("git", args, nil)
 		if runErr != nil || res.Exit != 0 {
-			return 0, stagingError("git %s failed: %v %s", strings.Join(args, " "), runErr, strings.TrimSpace(string(res.Stderr)))
+			return meta, 0, stagingError("git %s failed: %v %s", strings.Join(args, " "), runErr, strings.TrimSpace(string(res.Stderr)))
 		}
 	}
 
 	script := filepath.Join(route.PluginRoot(repo), "scripts", "runtime_release_promotion.py")
 	promotion := append(append([]string{}, python[1:]...), script,
 		"--source", repo, "--releases-root", root, "--release", meta.Release, "--revision", meta.Revision)
-	res, runErr := a.Run(python[0], append(append([]string{}, promotion...), "preview"), nil)
+	result, err := a.runPromotion(python[0], promotion, !quiet)
+	if err != nil {
+		return meta, 0, err
+	}
+	if result.Exit != 0 {
+		a.Stdout.Write(result.Stdout)
+		a.Stderr.Write(result.Stderr)
+		return meta, result.Exit, nil
+	}
+	a.ensureStable(root, meta.Release)
+	if result.Already && !quiet {
+		return meta, 0, writeJSON(a.Stdout, map[string]string{
+			"status":      "ALREADY_INSTALLED",
+			"release":     meta.Release,
+			"revision":    meta.Revision,
+			"target_path": filepath.Join(root, meta.Release),
+		})
+	}
+	return meta, 0, nil
+}
+
+// promotionResult is what a preview/apply pair of runtime_release_promotion.py
+// produced. A non-zero Exit means promotion refused or failed and Stdout and
+// Stderr hold its output (empty when the apply step streamed to the terminal).
+type promotionResult struct {
+	Already bool
+	Exit    int
+	Stdout  []byte
+	Stderr  []byte
+	ErrCode string // promotion's own error code when its JSON carried one
+}
+
+// runPromotion runs `preview` and, when it plans a CREATED result, `apply`
+// with the preview's staging token. promotion is everything but the operation
+// and the token. Every identity decision is promotion's. streamApply passes
+// the apply output straight to the terminal instead of capturing it.
+func (a *App) runPromotion(python string, promotion []string, streamApply bool) (promotionResult, error) {
+	res, runErr := a.Run(python, append(append([]string{}, promotion...), "preview"), nil)
 	if runErr != nil {
-		return 0, stagingError("cannot run promotion preview: %v", runErr)
+		return promotionResult{}, stagingError("cannot run promotion preview: %v", runErr)
 	}
 	if res.Exit != 0 {
-		a.Stdout.Write(res.Stdout)
-		a.Stderr.Write(res.Stderr)
-		return res.Exit, nil
+		return promotionResult{Exit: res.Exit, Stdout: res.Stdout, Stderr: res.Stderr, ErrCode: promotionErrorCode(res.Stdout)}, nil
 	}
 	var preview struct {
 		PlannedResult string `json:"planned_result"`
 		StagingToken  string `json:"staging_token"`
 	}
 	if err := json.Unmarshal(res.Stdout, &preview); err != nil {
-		return 0, stagingError("promotion preview did not print JSON: %v", err)
+		return promotionResult{}, stagingError("promotion preview did not print JSON: %v", err)
 	}
 	switch {
 	case preview.PlannedResult == "ALREADY_PRESENT":
-		a.ensureStable(root, meta.Release)
-		return 0, writeJSON(a.Stdout, map[string]string{
-			"status":      "ALREADY_INSTALLED",
-			"release":     meta.Release,
-			"revision":    meta.Revision,
-			"target_path": filepath.Join(root, meta.Release),
-		})
+		return promotionResult{Already: true}, nil
 	case preview.PlannedResult == "CREATED" && preview.StagingToken != "":
 		apply := append(append([]string{}, promotion...), "--staging-token", preview.StagingToken, "apply")
 		if a.Getenv(TraceEnv) == "1" {
-			fmt.Fprintf(a.Stderr, "idevstd exec: %s %s\n", python[0], strings.Join(apply, " "))
+			fmt.Fprintf(a.Stderr, "idevstd exec: %s %s\n", python, strings.Join(apply, " "))
 		}
-		code := a.Exec(python[0], apply, nil)
-		if code == 0 {
-			a.ensureStable(root, meta.Release)
+		if streamApply {
+			return promotionResult{Exit: a.Exec(python, apply, nil)}, nil
 		}
-		return code, nil
+		applied, applyErr := a.Run(python, apply, nil)
+		if applyErr != nil {
+			return promotionResult{}, stagingError("cannot run promotion apply: %v", applyErr)
+		}
+		return promotionResult{Exit: applied.Exit, Stdout: applied.Stdout, Stderr: applied.Stderr, ErrCode: promotionErrorCode(applied.Stdout)}, nil
 	default:
-		return 0, stagingError("unexpected promotion preview: planned_result=%q staging_token present=%v",
+		return promotionResult{}, stagingError("unexpected promotion preview: planned_result=%q staging_token present=%v",
 			preview.PlannedResult, preview.StagingToken != "")
 	}
+}
+
+// promotionErrorCode extracts error.code from a promotion error payload.
+func promotionErrorCode(stdout []byte) string {
+	var payload struct {
+		Error struct {
+			Code string `json:"code"`
+		} `json:"error"`
+	}
+	if json.Unmarshal(stdout, &payload) != nil {
+		return ""
+	}
+	return payload.Error.Code
+}
+
+// makeStaging creates <root>/.install-<token> (creating the releases root when
+// needed) and returns it with its cleanup. DV-1: a cleanup failure never
+// overrides the install result; it is reported on stderr with the leftover path.
+func (a *App) makeStaging(root string) (string, func(), error) {
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		return "", nil, stagingError("cannot create releases root %s: %v", root, err)
+	}
+	token, err := randomToken()
+	if err != nil {
+		return "", nil, stagingError("cannot create a staging token: %v", err)
+	}
+	staging := filepath.Join(root, ".install-"+token)
+	if err := os.Mkdir(staging, 0o755); err != nil {
+		return "", nil, stagingError("cannot create staging %s: %v", staging, err)
+	}
+	return staging, func() {
+		if err := installRemoveAll(staging); err != nil {
+			fmt.Fprintf(a.Stderr, "idevstd install: warning: staging left at %s: %v\n", staging, err)
+		}
+	}, nil
 }
 
 // ensureStable writes the stable pointer when the releases root has none, so

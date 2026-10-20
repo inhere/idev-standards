@@ -1,6 +1,8 @@
 // Package cli maps idevstd subcommands onto the selected release's scripts.
 // The subcommand names mirror the canonical Loader one-to-one (GW-D03); the
-// Go-local commands are locate, releases, which, version, config and install.
+// Go-local commands are locate, releases, which, version, config, install and
+// pack (pack orchestrates fetching and the release's own promotion; it never
+// decides identity).
 package cli
 
 import (
@@ -11,6 +13,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/inhere/idev-standards/internal/embedded"
 	"github.com/inhere/idev-standards/internal/route"
@@ -50,6 +53,7 @@ type App struct {
 	// Embedded returns the runtime bundle compiled into the binary; nil
 	// means no embedded runtime.
 	Embedded func() ([]byte, embedded.Meta, bool)
+	LockWait time.Duration // fetch lock wait; zero means the default
 }
 
 // embeddedRuntime reports the embedded bundle, treating a nil hook as none.
@@ -93,6 +97,9 @@ func (a *App) Main(args []string) int {
 	opts := parseOptions(args[1:])
 	code, err := a.dispatch(cmd, opts)
 	if err != nil {
+		if pe, ok := err.(passthroughExit); ok {
+			return int(pe)
+		}
 		if re, ok := err.(*route.Error); ok {
 			fmt.Fprintln(a.Stdout, re.JSON())
 			return route.ExitError
@@ -143,6 +150,8 @@ func (a *App) dispatch(cmd string, o options) (int, error) {
 		return a.config(o)
 	case cmd == "install":
 		return a.install(o)
+	case cmd == "pack":
+		return a.pack(o)
 	case cmd == "releases":
 		return a.releases(o)
 	case cmd == "which":
@@ -651,6 +660,9 @@ Other subcommands:
   which                          print the routing plan without executing
   version                        print the idevstd version and the embedded runtime (or embedded=none)
   install [--releases-root <dir>] install the embedded runtime through its own promotion
+  pack add <git url> [--replace] register a rule pack source (the pack name comes from its rule-pack.json)
+  pack install <name>[@<ver>]    fetch the tag from the registered source and install it
+  pack list                      registered pack sources and installed versions
   config set KEY=VALUE | get KEY | unset KEY | list | path
                                  global config at ~/.idevstd/config.json (keys: releases_root, python,
                                  default_release, core.source, packs.<name>.source); an explicit flag or

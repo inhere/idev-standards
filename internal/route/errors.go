@@ -23,6 +23,16 @@ const (
 	CodeDefaultReleaseUnresolved Code = "DEFAULT_RELEASE_UNRESOLVED"
 	CodeConfigInvalid            Code = "IDEV_STD_CONFIG_INVALID"
 
+	// rule pack and non-embedded core sources (fetch)
+	CodePackSourceMissing  Code = "IDEV_STD_PACK_SOURCE_MISSING"
+	CodePackSourceConflict Code = "IDEV_STD_PACK_SOURCE_CONFLICT"
+	CodePackFetchFailed    Code = "IDEV_STD_PACK_FETCH_FAILED"
+	CodePackTagMissing     Code = "IDEV_STD_PACK_TAG_MISSING"
+	CodePackTagMoved       Code = "IDEV_STD_PACK_TAG_MOVED"
+	CodeCoreSourceMissing  Code = "IDEV_STD_CORE_SOURCE_MISSING"
+	CodeCoreCapability     Code = "IDEV_STD_CORE_CAPABILITY_MISSING"
+	CodePackNotPinned      Code = "IDEV_STD_PACK_NOT_PINNED"
+
 	// install failures that happen before the embedded release's own
 	// promotion runs; promotion errors are passed through untouched.
 	CodeInstallBundleUnavailable Code = "INSTALL_BUNDLE_UNAVAILABLE"
@@ -51,6 +61,10 @@ var defaultNext = map[Code]string{
 	CodePythonNotFound:           "idevstd config set python=<python 3.11+ executable>",
 	CodeConfigInvalid:            "idevstd config list",
 	CodeInstallBundleUnavailable: "download an idevstd build with an embedded runtime",
+	CodePackSourceMissing:        "idevstd pack add <git url>",
+	CodeCoreSourceMissing:        "idevstd config set core.source=<git url>",
+	CodeCoreCapability:           "idevstd upgrade",
+	CodePackNotPinned:            "idevstd pack use <pack>:<profile>",
 }
 
 func (e *Error) Error() string { return fmt.Sprintf("%s: %s", e.Code, e.Message) }

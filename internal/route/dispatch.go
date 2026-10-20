@@ -61,12 +61,13 @@ func PluginScriptPath(pluginRoot, name string) string {
 // Selection is the subset of the Locator's runtime-selection/v1 payload that
 // the binary consumes. Raw keeps the full document for pass-through output.
 type Selection struct {
-	Status              string `json:"status"`
-	PluginRoot          string `json:"plugin_root"`
-	ResolverPath        string `json:"resolver_path"`
-	TrustedLauncherPath string `json:"trusted_launcher_path"`
-	StandardsRelease    string `json:"standards_release"`
-	Raw                 []byte `json:"-"`
+	Status              string   `json:"status"`
+	PluginRoot          string   `json:"plugin_root"`
+	ResolverPath        string   `json:"resolver_path"`
+	TrustedLauncherPath string   `json:"trusted_launcher_path"`
+	StandardsRelease    string   `json:"standards_release"`
+	Capabilities        []string `json:"capabilities"`
+	Raw                 []byte   `json:"-"`
 }
 
 // CommandResult is what a CommandRunner returns for a captured subprocess.

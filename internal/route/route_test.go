@@ -385,3 +385,14 @@ func TestReleasesRootCasesTable(t *testing.T) {
 		})
 	}
 }
+
+func TestCompareAndSortSemverAreNumeric(t *testing.T) {
+	if CompareSemver("1.10.0", "1.9.0") != 1 || CompareSemver("1.0.0", "1.0.0") != 0 || CompareSemver("0.9.9", "1.0.0") != -1 {
+		t.Fatal("versions must compare numerically, not lexically")
+	}
+	versions := []string{"1.0.0", "1.10.0", "1.9.0", "2.0.0"}
+	SortSemverDesc(versions)
+	if strings.Join(versions, ",") != "2.0.0,1.10.0,1.9.0,1.0.0" {
+		t.Fatalf("sorted %v", versions)
+	}
+}
