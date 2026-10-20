@@ -180,6 +180,133 @@ def create_rule_pack_repo(
     return root, revision
 
 
+def _git(path: Path, *args: str) -> str:
+    return subprocess.run(
+        ["git", *args], cwd=path, check=True, capture_output=True, text=True, encoding="utf-8",
+    ).stdout.strip()
+
+
+def _commit_detached(path: Path) -> str:
+    """Make ``path`` a clean, self-contained repository detached at its only commit."""
+    commit_clean_baseline(path)
+    _git(path, "checkout", "--quiet", "--detach", "HEAD")
+    return _git(path, "rev-parse", "HEAD")
+
+
+def _rewrite_json(path: Path, update: dict[str, object]) -> None:
+    document = json.loads(path.read_text(encoding="utf-8"))
+    document.update(update)
+    path.write_text(json.dumps(document, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
+DEFAULT_CAPABILITIES = ("pin", "pack-diff", "init-rule-pack", "migration-target")
+LEGACY_RELEASE_TAG = "v1.0.0"
+
+
+def create_legacy_release(
+    releases_root: Path, release: str = "1.0.0", *, tag: str = LEGACY_RELEASE_TAG
+) -> tuple[Path, str]:
+    """Export the real ``tag`` with ``git archive`` as ``<releases_root>/<release>``.
+
+    The export is re-initialised as its own clean, detached repository, so the
+    real repository and its tag are never modified. Returns (plugin root,
+    revision). Raises unittest.SkipTest when the tag is not available.
+    """
+    import io
+    import tarfile
+    import unittest
+
+    probe = subprocess.run(
+        ["git", "rev-parse", "--verify", "--quiet", f"{tag}^{{commit}}"],
+        cwd=REPOSITORY_ROOT, capture_output=True, text=True, encoding="utf-8", check=False,
+    )
+    if probe.returncode != 0:
+        raise unittest.SkipTest(f"real tag {tag} is not available in this checkout")
+    root = releases_root / release
+    root.mkdir(parents=True)
+    archive = subprocess.run(
+        ["git", "archive", "--format=tar", tag], cwd=REPOSITORY_ROOT, check=True, capture_output=True,
+    ).stdout
+    with tarfile.open(fileobj=io.BytesIO(archive)) as bundle:
+        bundle.extractall(root, filter="data")
+    revision = _commit_detached(root)
+    return root / "plugins" / "inhere-dev-standards", revision
+
+
+def create_modern_release(
+    releases_root: Path, release: str = "1.1.0", *, capabilities: Sequence[str] = DEFAULT_CAPABILITIES,
+) -> tuple[Path, str]:
+    """Copy the current Plugin as ``<releases_root>/<release>`` with a self-consistent version.
+
+    Only the fields the Locator and Loader validate are rewritten: the Plugin
+    manifest ``version``, the catalog ``plugin_version`` and the catalog
+    ``capabilities``. Other version surfaces (trusted launcher constants,
+    documentation literals) keep their current values; they are not part of
+    consumer identity checks. Returns (plugin root, revision).
+    """
+    root = releases_root / release
+    plugin = root / "plugins" / "inhere-dev-standards"
+    plugin.parent.mkdir(parents=True)
+    shutil.copytree(
+        PLUGIN_ROOT, plugin,
+        ignore=shutil.ignore_patterns(".git", "__pycache__", "*.py[cod]"),
+    )
+    _rewrite_json(plugin / ".codex-plugin" / "plugin.json", {"version": release})
+    catalog_update: dict[str, object] = {"plugin_version": release}
+    if capabilities:
+        catalog_update["capabilities"] = list(capabilities)
+        schema_path = plugin / "schemas" / "catalog.schema.json"
+        schema = json.loads(schema_path.read_text(encoding="utf-8"))
+        if "capabilities" not in schema["properties"]:
+            # Until the catalog schema declares capabilities (E4 B2) the copy
+            # needs the property so the release stays self-consistent.
+            schema["properties"]["capabilities"] = {"type": "array", "items": {"type": "string"}}
+            schema_path.write_text(json.dumps(schema, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    _rewrite_json(plugin / "standards-catalog.json", catalog_update)
+    revision = _commit_detached(root)
+    return plugin, revision
+
+
+def create_tagged_pack_repo(
+    base: Path, name: str = "demo", versions: Sequence[str] = ("1.0.0",), *, source: Path = RULE_PACK_FIXTURE,
+) -> tuple[Path, str, dict[str, str]]:
+    """Create a rule pack repository with one commit and tag ``v<version>`` per version.
+
+    Returns (repository path, ``file://`` URL, {tag: revision}).
+    """
+    repo = base / f"{name}-pack-src"
+    shutil.copytree(source, repo)
+    commit_clean_baseline(repo)
+    revisions: dict[str, str] = {}
+    for version in versions:
+        _rewrite_json(repo / "rule-pack.json", {"version": version})
+        _git(repo, "add", "--all")
+        _git(repo, "commit", "--quiet", "--allow-empty", "-m", f"pack {version}")
+        _git(repo, "tag", f"v{version}")
+        revisions[f"v{version}"] = _git(repo, "rev-parse", "HEAD")
+    return repo, repo.resolve().as_uri(), revisions
+
+
+def write_workspace_pin(
+    workspace: Path, release: str, revision: str, profiles: Sequence[str] = ("ai-workspace",)
+) -> Path:
+    """Write a minimal consumer ``standards.json`` pinning ``release``@``revision``."""
+    workspace.mkdir(parents=True, exist_ok=True)
+    manifest = workspace / "standards.json"
+    manifest.write_text(
+        json.dumps({
+            "$schema": "inhere-dev-standards://workspace-manifest/v1",
+            "standards_release": release,
+            "standards_revision": revision,
+            "exceptions": [],
+            "local_context": ["workspace.md"],
+            "profiles": list(profiles),
+        }, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    return manifest
+
+
 def error_code(payload: dict[str, object]) -> str | None:
     direct = payload.get("code")
     if isinstance(direct, str):
