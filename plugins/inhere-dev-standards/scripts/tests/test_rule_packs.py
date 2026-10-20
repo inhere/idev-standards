@@ -130,7 +130,7 @@ class RulePackReadAndIdentityTests(RulePackTestCase):
                     self.assertEqual("demo", resolver._read_rule_pack_dir(source, core=self.core).name)
 
     def test_malformed_core_min_is_rule_pack_invalid(self) -> None:
-        for value in ("1.1", "v1.1.0", 110):
+        for value in ("1.1", "v9.1.0", 110):
             with self.subTest(value=value):
                 source = self.pack_source(lambda src, v=value: _edit_json(
                     src / "rule-pack.json", lambda m: m.__setitem__("core_min", v)))

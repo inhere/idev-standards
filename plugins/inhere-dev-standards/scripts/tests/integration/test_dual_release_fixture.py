@@ -46,7 +46,7 @@ class DualReleaseFixtureTests(unittest.TestCase):
         modern_plugin, modern_revision = create_modern_release(self.releases)
         self.assertNotEqual(legacy_revision, modern_revision)
         for release, revision, plugin in (
-            ("1.0.0", legacy_revision, legacy_plugin), ("1.1.0", modern_revision, modern_plugin),
+            ("1.0.0", legacy_revision, legacy_plugin), ("9.1.0", modern_revision, modern_plugin),
         ):
             report = self.consumer_doctor(release, revision, plugin)
             self.assertEqual("PASS", report["status"], report)
@@ -54,23 +54,23 @@ class DualReleaseFixtureTests(unittest.TestCase):
         modern_catalog = json.loads((modern_plugin / "standards-catalog.json").read_text(encoding="utf-8"))
         self.assertEqual("1.0.0", legacy_catalog["plugin_version"])
         self.assertNotIn("capabilities", legacy_catalog)
-        self.assertEqual("1.1.0", modern_catalog["plugin_version"])
+        self.assertEqual("9.1.0", modern_catalog["plugin_version"])
         self.assertEqual(list(DEFAULT_CAPABILITIES), modern_catalog["capabilities"])
 
     def test_tagged_pack_repo_has_one_tag_per_version_over_file_url(self) -> None:
-        repo, url, revisions = create_tagged_pack_repo(self.base, versions=("1.0.0", "1.1.0"))
+        repo, url, revisions = create_tagged_pack_repo(self.base, versions=("1.0.0", "9.1.0"))
         self.assertTrue(url.startswith("file://"))
-        self.assertEqual({"v1.0.0", "v1.1.0"}, set(revisions))
-        self.assertNotEqual(revisions["v1.0.0"], revisions["v1.1.0"])
+        self.assertEqual({"v1.0.0", "v9.1.0"}, set(revisions))
+        self.assertNotEqual(revisions["v1.0.0"], revisions["v9.1.0"])
         listed = subprocess.run(
             ["git", "ls-remote", "--tags", url], capture_output=True, text=True, encoding="utf-8", check=True,
         ).stdout
         for tag, revision in revisions.items():
             self.assertIn(f"{revision}\trefs/tags/{tag}", listed)
         manifest = subprocess.run(
-            ["git", "show", "v1.1.0:rule-pack.json"], cwd=repo, capture_output=True, text=True, encoding="utf-8", check=True,
+            ["git", "show", "v9.1.0:rule-pack.json"], cwd=repo, capture_output=True, text=True, encoding="utf-8", check=True,
         ).stdout
-        self.assertEqual("1.1.0", json.loads(manifest)["version"])
+        self.assertEqual("9.1.0", json.loads(manifest)["version"])
 
 
 if __name__ == "__main__":

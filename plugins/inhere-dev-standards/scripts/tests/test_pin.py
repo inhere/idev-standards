@@ -83,23 +83,23 @@ class PinMigrationTests(PinTestCase):
     def test_preview_changes_nothing_and_reports_the_expected_revision(self) -> None:
         self.write_legacy_entries()
         before = {path.name: path.read_bytes() for path in self.workspace.iterdir()}
-        code, result = self.pin("--release", "1.1.0")
+        code, result = self.pin("--release", "9.1.0")
         self.assertEqual(0, code, result)
         self.assertEqual("PREVIEW", result["status"])
         self.assertEqual(self.modern_revision, result["expected_revision"])
         self.assertEqual("1.0.0", result["before"]["standards_release"])
-        self.assertEqual("1.1.0", result["after"]["standards_release"])
+        self.assertEqual("9.1.0", result["after"]["standards_release"])
         self.assertEqual({"AGENTS.md": "UNCHANGED", "CLAUDE.md": "UPDATE"}, result["managed_blocks"])
         self.assertEqual(before, {path.name: path.read_bytes() for path in self.workspace.iterdir()})
 
     def test_legacy_pinned_copy_migrates_and_then_loads(self) -> None:
         self.write_legacy_entries()
         old_claude = (self.workspace / "CLAUDE.md").read_bytes()
-        code, result = self.pin("--release", "1.1.0", "--expected-revision", self.modern_revision, "--apply")
+        code, result = self.pin("--release", "9.1.0", "--expected-revision", self.modern_revision, "--apply")
         self.assertEqual(0, code, result)
         self.assertEqual("APPLIED", result["status"])
         manifest = self.manifest()
-        self.assertEqual("1.1.0", manifest["standards_release"])
+        self.assertEqual("9.1.0", manifest["standards_release"])
         self.assertEqual(self.modern_revision, manifest["standards_revision"])
         claude = (self.workspace / "CLAUDE.md").read_bytes()
         self.assertNotEqual(old_claude, claude)
@@ -109,12 +109,12 @@ class PinMigrationTests(PinTestCase):
         code, loaded = self.load()
         self.assertEqual(0, code, loaded)
         self.assertEqual("BOUND", loaded["binding_status"])
-        again_code, again = self.pin("--release", "1.1.0", "--expected-revision", self.modern_revision, "--apply")
+        again_code, again = self.pin("--release", "9.1.0", "--expected-revision", self.modern_revision, "--apply")
         self.assertEqual((0, "UNCHANGED"), (again_code, again["status"]))
 
     def test_absent_entry_files_are_not_created_and_unmarked_ones_are_left_alone(self) -> None:
         (self.workspace / "AGENTS.md").write_text("no managed block here\n", encoding="utf-8")
-        code, result = self.pin("--release", "1.1.0", "--expected-revision", self.modern_revision, "--apply")
+        code, result = self.pin("--release", "9.1.0", "--expected-revision", self.modern_revision, "--apply")
         self.assertEqual(0, code, result)
         self.assertEqual({"AGENTS.md": "SKIPPED_NO_BLOCK", "CLAUDE.md": "SKIPPED_ABSENT"}, result["managed_blocks"])
         self.assertFalse((self.workspace / "CLAUDE.md").exists())
@@ -125,7 +125,7 @@ class PinMigrationTests(PinTestCase):
         broken = (self.workspace / "CLAUDE.md").read_bytes() + b"<!-- BEGIN INHERE DEV STANDARDS v:1 -->\n"
         (self.workspace / "CLAUDE.md").write_bytes(broken)
         before = self.manifest()
-        code, result = self.pin("--release", "1.1.0", "--expected-revision", self.modern_revision, "--apply")
+        code, result = self.pin("--release", "9.1.0", "--expected-revision", self.modern_revision, "--apply")
         self.assertEqual(2, code, result)
         self.assertEqual("INIT_TARGET_CONFLICT", result["code"])
         self.assertEqual(before, self.manifest())
@@ -135,8 +135,8 @@ class PinMigrationTests(PinTestCase):
 class PinGuardTests(PinTestCase):
     def test_revision_and_release_guards(self) -> None:
         for label, arguments, code_name in (
-            ("wrong revision", ["--release", "1.1.0", "--expected-revision", self.legacy_revision], "SESSION_FINGERPRINT_CHANGED"),
-            ("apply needs revision", ["--release", "1.1.0", "--apply"], "SESSION_VERIFICATION_INVALID"),
+            ("wrong revision", ["--release", "9.1.0", "--expected-revision", self.legacy_revision], "SESSION_FINGERPRINT_CHANGED"),
+            ("apply needs revision", ["--release", "9.1.0", "--apply"], "SESSION_VERIFICATION_INVALID"),
             ("revision needs release", ["--expected-revision", "a" * 40], "SESSION_VERIFICATION_INVALID"),
             ("not the executing release", ["--release", "1.0.0"], "STANDARDS_RUNTIME_VERSION_MISMATCH"),
             ("no release and a different pin", ["--profile", "go-tools"], "STANDARDS_RUNTIME_VERSION_MISMATCH"),
@@ -150,18 +150,18 @@ class PinGuardTests(PinTestCase):
     def test_unbound_workspace_is_refused(self) -> None:
         empty = self.base / "empty"
         empty.mkdir()
-        code, result = self.pin("--release", "1.1.0", workspace=empty)
+        code, result = self.pin("--release", "9.1.0", workspace=empty)
         self.assertEqual(2, code, result)
         self.assertEqual("WORKSPACE_NOT_BOUND", result["code"])
 
     def test_dirty_and_attached_executing_releases_are_refused(self) -> None:
         (self.modern_plugin / "extra.txt").write_text("dirty\n", encoding="utf-8")
-        code, result = self.pin("--release", "1.1.0")
+        code, result = self.pin("--release", "9.1.0")
         self.assertEqual((2, "STANDARDS_DIRTY"), (code, result["code"]))
         (self.modern_plugin / "extra.txt").unlink()
         import subprocess
         subprocess.run(["git", "checkout", "--quiet", "-b", "attached"], cwd=self.modern_plugin.parents[1], check=True)
-        code, result = self.pin("--release", "1.1.0")
+        code, result = self.pin("--release", "9.1.0")
         self.assertEqual((2, "STANDARDS_RELEASE_REQUIRED"), (code, result["code"]))
 
     def test_resolver_origin_must_match_the_standards_root(self) -> None:
@@ -179,7 +179,7 @@ class PinProfileAndPackTests(PinTestCase):
         _, self.pack_revision = create_rule_pack_repo(self.releases)
         self.pack_pin = {"name": "demo", "release": "1.0.0", "revision": self.pack_revision}
         self.current = self.base / "current"
-        write_workspace_pin(self.current, "1.1.0", self.modern_revision, ["ai-workspace", "go-tools"])
+        write_workspace_pin(self.current, "9.1.0", self.modern_revision, ["ai-workspace", "go-tools"])
         (self.current / "workspace.md").write_text("# workspace\n", encoding="utf-8")
 
     def add_pack(self) -> None:
@@ -190,7 +190,7 @@ class PinProfileAndPackTests(PinTestCase):
 
     def test_migration_can_add_a_pack_and_its_profile_in_one_step(self) -> None:
         code, result = self.pin(
-            "--release", "1.1.0", "--expected-revision", self.modern_revision, "--rule-pack", "demo@1.0.0",
+            "--release", "9.1.0", "--expected-revision", self.modern_revision, "--rule-pack", "demo@1.0.0",
             "--profile", "demo:demo-backend", "--apply",
         )
         self.assertEqual(0, code, result)
@@ -214,15 +214,15 @@ class PinProfileAndPackTests(PinTestCase):
 
     def test_unknown_pack_profile_and_missing_pack_are_refused(self) -> None:
         code, result = self.pin(
-            "--release", "1.1.0", "--rule-pack", "demo@1.0.0", "--profile", "demo:nope", workspace=self.workspace,
+            "--release", "9.1.0", "--rule-pack", "demo@1.0.0", "--profile", "demo:nope", workspace=self.workspace,
         )
         self.assertEqual((2, "RULE_PACK_INVALID"), (code, result["code"]))
-        code, result = self.pin("--release", "1.1.0", "--rule-pack", "demo@9.9.9", "--profile", "demo:demo-backend")
+        code, result = self.pin("--release", "9.1.0", "--rule-pack", "demo@9.9.9", "--profile", "demo:demo-backend")
         self.assertEqual((2, "RULE_PACK_MISSING"), (code, result["code"]))
         self.assertNotIn("rule_pack", self.manifest())
 
     def test_pack_profile_without_a_pack_is_refused(self) -> None:
-        code, result = self.pin("--release", "1.1.0", "--profile", "demo:demo-backend")
+        code, result = self.pin("--release", "9.1.0", "--profile", "demo:demo-backend")
         self.assertEqual((2, "PROFILE_INVALID"), (code, result["code"]))
 
 
@@ -256,10 +256,10 @@ class PinAdoptEquivalenceTests(PinTestCase):
         }.items():
             with self.subTest(case=label):
                 workspace = self.copy_with_raw(f"ws-{label.replace(' ', '-')}", raw)
-                expected_manifest = release_flow._pin_manifest_text(raw, "1.1.0", self.modern_revision)
+                expected_manifest = release_flow._pin_manifest_text(raw, "9.1.0", self.modern_revision)
                 expected_blocks = self.adopt_blocks(workspace)
                 code, result = self.pin(
-                    "--release", "1.1.0", "--expected-revision", self.modern_revision, "--apply", workspace=workspace,
+                    "--release", "9.1.0", "--expected-revision", self.modern_revision, "--apply", workspace=workspace,
                 )
                 self.assertEqual(0, code, result)
                 self.assertEqual(expected_manifest.encode("utf-8"), (workspace / "standards.json").read_bytes())
@@ -272,13 +272,13 @@ class PinAdoptEquivalenceTests(PinTestCase):
         workspace = self.copy_with_raw("ws-extended", raw)
         pack = {"name": "demo", "release": "1.0.0", "revision": pack_revision}
         after = {
-            "standards_release": "1.1.0", "standards_revision": self.modern_revision,
+            "standards_release": "9.1.0", "standards_revision": self.modern_revision,
             "rule_pack": pack, "profiles": ["ai-workspace", "demo:demo-backend"],
         }
         expected_manifest = release_flow._render_manifest_json(raw, after)
         expected_blocks = self.adopt_blocks(workspace)
         code, result = self.pin(
-            "--release", "1.1.0", "--expected-revision", self.modern_revision, "--rule-pack", "demo@1.0.0",
+            "--release", "9.1.0", "--expected-revision", self.modern_revision, "--rule-pack", "demo@1.0.0",
             "--profile", "ai-workspace", "--profile", "demo:demo-backend", "--apply", workspace=workspace,
         )
         self.assertEqual(0, code, result)

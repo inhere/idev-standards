@@ -23,7 +23,7 @@ Agent 执行这些写入类命令的规则：
 2. 把摘要交给用户确认；只有用户明确同意后才运行带 `--yes` 的同一命令。不要在没有确认的情况下直接加 `--yes`，也不要手改 `standards.json` 或托管块绕过 preview。
 3. 出错时只执行错误 JSON 里 `next` 给出的唯一恢复命令，并停止同类重试；缺核心或规则包的恢复统一是 `idevstd sync`，容器里发现 releases 目录不可写时报 `IDEV_STD_HOST_EXECUTION_REQUIRED`，把 `next` 交给用户在主机执行。
 
-规则包的 `rule-pack.json` 可声明 `core_min`，仅 1.1.0 以上的核心能验证和加载带 `core_min` 的包；低于它时报 `RULE_PACK_CORE_TOO_OLD`，`next` 为 `idevstd upgrade`。工作区 pin 在 1.1.0 以下时，`pack use`/`pack update` 会改用已安装中具备 `pin` 能力的最高核心（必要时离线安装内嵌核心），摘要里会写明核心升级。
+规则包的 `rule-pack.json` 可声明 `core_min`，仅具备 `pin` 能力的核心能验证和加载带 `core_min` 的包；低于它时报 `RULE_PACK_CORE_TOO_OLD`，`next` 为 `idevstd upgrade`。工作区 pin 的核心不具备 `pin` 能力时，`pack use`/`pack update` 会改用已安装中具备 `pin` 能力的最高核心（必要时离线安装内嵌核心），摘要里会写明核心升级。
 
 ## 项目索引
 

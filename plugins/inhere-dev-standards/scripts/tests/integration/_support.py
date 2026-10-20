@@ -234,7 +234,7 @@ def create_legacy_release(
 
 
 def create_modern_release(
-    releases_root: Path, release: str = "1.1.0", *, capabilities: Sequence[str] = DEFAULT_CAPABILITIES,
+    releases_root: Path, release: str = "9.1.0", *, capabilities: Sequence[str] = DEFAULT_CAPABILITIES,
 ) -> tuple[Path, str]:
     """Copy the current Plugin as ``<releases_root>/<release>`` with a self-consistent version.
 
@@ -346,7 +346,7 @@ _PLAN_CANDIDATES: dict[tuple[str, str], dict[str, str]] = {}
 
 def create_plan_candidate(
     declaration: str = "",
-    template_version: str = "1.1.0",
+    template_version: str = "9.1.0",
 ) -> dict[str, str]:
     """Commit a minimal Draft 0.3 plan in a throwaway repository and return its candidate.
 

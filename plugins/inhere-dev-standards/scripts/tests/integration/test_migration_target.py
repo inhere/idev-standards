@@ -50,22 +50,22 @@ class MigrationTargetTests(unittest.TestCase):
         )
 
     def test_legacy_pinned_workspace_selects_the_modern_target(self) -> None:
-        code, payload = self.select("--migration-target", "--release", "1.1.0", "--command-mode", "pin")
+        code, payload = self.select("--migration-target", "--release", "9.1.0", "--command-mode", "pin")
         self.assertEqual(0, code, payload)
         self.assertEqual("migration-target", payload["selection_source"])
-        self.assertEqual("1.1.0", payload["standards_release"])
+        self.assertEqual("9.1.0", payload["standards_release"])
         self.assertEqual(str(self.modern_plugin.resolve()), payload["plugin_root"])
         self.assertEqual(self.legacy_revision, payload["standards_revision_pin"])
         self.assertIn("migration-target", payload["capabilities"])
 
     def test_target_revision_is_still_compared_when_expected(self) -> None:
         code, payload = self.select(
-            "--migration-target", "--release", "1.1.0", "--command-mode", "init",
+            "--migration-target", "--release", "9.1.0", "--command-mode", "init",
             "--expected-revision", self.modern_revision,
         )
         self.assertEqual(0, code, payload)
         code, payload = self.select(
-            "--migration-target", "--release", "1.1.0", "--command-mode", "init",
+            "--migration-target", "--release", "9.1.0", "--command-mode", "init",
             "--expected-revision", self.legacy_revision,
         )
         self.assertEqual(2, code)
@@ -79,11 +79,11 @@ class MigrationTargetTests(unittest.TestCase):
 
     def test_other_commands_and_modes_reject_the_flag(self) -> None:
         for label, arguments in {
-            "load": ["--migration-target", "--release", "1.1.0", "--command-mode", "load"],
-            "default mode": ["--migration-target", "--release", "1.1.0"],
+            "load": ["--migration-target", "--release", "9.1.0", "--command-mode", "load"],
+            "default mode": ["--migration-target", "--release", "9.1.0"],
             "no release": ["--migration-target", "--command-mode", "pin"],
             "exact root": [
-                "--migration-target", "--release", "1.1.0", "--command-mode", "pin",
+                "--migration-target", "--release", "9.1.0", "--command-mode", "pin",
                 "--standards-root", str(self.modern_plugin),
             ],
         }.items():
@@ -94,7 +94,7 @@ class MigrationTargetTests(unittest.TestCase):
 
     def test_trusted_entry_cannot_use_migration_target(self) -> None:
         code, payload = self.select(
-            "--migration-target", "--release", "1.1.0", "--command-mode", "pin", "--entry", "trusted",
+            "--migration-target", "--release", "9.1.0", "--command-mode", "pin", "--entry", "trusted",
         )
         self.assertEqual(2, code, payload)
         self.assertEqual("STANDARDS_SELECTION_CONFLICT", payload["error"]["code"])
@@ -104,7 +104,7 @@ class MigrationTargetTests(unittest.TestCase):
         self.assertEqual(0, code, payload)
         self.assertEqual("workspace-release-pin", payload["selection_source"])
         self.assertEqual("1.0.0", payload["standards_release"])
-        code, payload = self.select("--release", "1.1.0")
+        code, payload = self.select("--release", "9.1.0")
         self.assertEqual(2, code, payload)
         self.assertEqual("SESSION_FINGERPRINT_CHANGED", payload["error"]["code"])
 
@@ -114,7 +114,7 @@ class MigrationTargetTests(unittest.TestCase):
                 code, payload = run_json(
                     self.modern_plugin / RESOLVER_RELATIVE,
                     [command, "--workspace", str(self.workspace), "--task", "explain",
-                     "--release", "1.1.0", "--consumer-mode", "--agent", "claude"],
+                     "--release", "9.1.0", "--consumer-mode", "--agent", "claude"],
                     self.environment,
                 )
                 self.assertEqual(2, code, payload)
@@ -131,12 +131,12 @@ class MigrationTargetTests(unittest.TestCase):
 
     def test_init_dispatches_to_the_target_instead_of_failing_on_the_pin(self) -> None:
         # Without the flag the pin revision mismatch stops the dispatch before the target runs.
-        code, payload = self.init_preview("--release", "1.1.0")
+        code, payload = self.init_preview("--release", "9.1.0")
         self.assertEqual(2, code, payload)
         self.assertEqual("SESSION_FINGERPRINT_CHANGED", payload["code"])
         # With it the target Resolver runs and reaches its own init checks: the
         # existing manifest differs from the requested one.
-        code, payload = self.init_preview("--release", "1.1.0", "--migration-target")
+        code, payload = self.init_preview("--release", "9.1.0", "--migration-target")
         self.assertEqual(2, code, payload)
         self.assertEqual("INIT_TARGET_CONFLICT", payload["code"])
 
@@ -147,21 +147,21 @@ class MigrationTargetTests(unittest.TestCase):
 
     def test_dirty_target_is_refused_by_the_consumer_check(self) -> None:
         (self.modern_plugin / "extra.txt").write_text("dirty\n", encoding="utf-8")
-        code, payload = self.init_preview("--release", "1.1.0", "--migration-target")
+        code, payload = self.init_preview("--release", "9.1.0", "--migration-target")
         self.assertEqual(2, code, payload)
         self.assertEqual("STANDARDS_DIRTY", payload["code"])
 
     def test_attached_target_is_refused_by_the_consumer_check(self) -> None:
         repository = self.modern_plugin.parents[1]
         subprocess.run(["git", "checkout", "--quiet", "-b", "attached"], cwd=repository, check=True)
-        code, payload = self.init_preview("--release", "1.1.0", "--migration-target")
+        code, payload = self.init_preview("--release", "9.1.0", "--migration-target")
         self.assertEqual(2, code, payload)
         self.assertEqual("STANDARDS_RELEASE_REQUIRED", payload["code"])
 
     def test_migration_target_implies_the_consumer_check_without_the_flag(self) -> None:
         arguments = [
             "init", "--workspace", str(self.workspace), "--profile", "ai-workspace",
-            "--release", "1.1.0", "--migration-target",
+            "--release", "9.1.0", "--migration-target",
         ]
         (self.modern_plugin / "extra.txt").write_text("dirty\n", encoding="utf-8")
         code, payload = run_json(self.modern_plugin / RESOLVER_RELATIVE, arguments, self.environment)
@@ -175,7 +175,7 @@ class MigrationTargetTests(unittest.TestCase):
 
     def test_revision_mismatch_on_apply_is_refused(self) -> None:
         code, payload = self.init_preview(
-            "--release", "1.1.0", "--migration-target", "--apply", "--pin-current-revision",
+            "--release", "9.1.0", "--migration-target", "--apply", "--pin-current-revision",
             "--expected-revision", self.legacy_revision,
         )
         self.assertEqual(2, code, payload)
