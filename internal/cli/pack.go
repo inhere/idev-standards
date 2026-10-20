@@ -243,6 +243,13 @@ type packInstalled struct {
 // locking happen here; whether the pack is clean, detached, valid for its
 // validator core and unchanged is decided by promotion --pack.
 func (a *App) installPack(t *tools, name, version, workspace string) (packInstalled, error) {
+	return a.installPackAt(t, name, version, workspace, "")
+}
+
+// installPackAt is installPack with an optional expected revision: a tag that
+// resolves to another commit is refused before anything is installed (sync
+// reproduces a workspace pin, so the tag must still point at the pinned commit).
+func (a *App) installPackAt(t *tools, name, version, workspace, wantRevision string) (packInstalled, error) {
 	source := t.config[route.PackSourceKey(name)]
 	if source == "" {
 		return packInstalled{}, &route.Error{Code: route.CodePackSourceMissing,
@@ -258,6 +265,9 @@ func (a *App) installPack(t *tools, name, version, workspace string) (packInstal
 	tag, err := a.resolveSourceTag(t, mirror, source, version, "idevstd pack update")
 	if err != nil {
 		return packInstalled{}, err
+	}
+	if wantRevision != "" && tag.Commit != wantRevision {
+		return packInstalled{}, revisionMismatch("rule pack "+name+"@"+tag.Version, wantRevision, tag.Commit, source, "idevstd pack update")
 	}
 	var manifest packManifest
 	if raw, showErr := t.client.Show(mirror, tag.Commit, "rule-pack.json"); showErr == nil {
@@ -403,7 +413,16 @@ func (a *App) ensurePack(t *tools, name, workspace string) (string, error) {
 // through the same mirror/staging mechanism as packs; the embedded release is
 // installed offline instead.
 func (a *App) installCore(t *tools, version string) error {
+	return a.installCoreAt(t, version, "")
+}
+
+// installCoreAt is installCore with an optional expected revision (see
+// installPackAt).
+func (a *App) installCoreAt(t *tools, version, wantRevision string) error {
 	if _, meta, ok := a.embeddedRuntime(); ok && meta.Release == version {
+		if wantRevision != "" && meta.Revision != wantRevision {
+			return revisionMismatch("core "+version, wantRevision, meta.Revision, "this idevstd binary", "idevstd upgrade")
+		}
 		_, exit, err := a.installEmbedded(t.root, true)
 		if err != nil {
 			return err
@@ -428,6 +447,9 @@ func (a *App) installCore(t *tools, version string) error {
 	if err != nil {
 		return err
 	}
+	if wantRevision != "" && tag.Commit != wantRevision {
+		return revisionMismatch("core "+version, wantRevision, tag.Commit, source, "idevstd upgrade")
+	}
 	staging, cleanup, err := a.makeStaging(t.root)
 	if err != nil {
 		return err
@@ -449,4 +471,12 @@ func (a *App) installCore(t *tools, version string) error {
 	}
 	a.ensureStable(t.root, version)
 	return nil
+}
+
+// revisionMismatch reports that the revision a source now provides differs
+// from the revision the workspace pins; nothing is installed.
+func revisionMismatch(what, pinned, got, source, next string) error {
+	return &route.Error{Code: route.CodeRevisionMismatch,
+		Message: fmt.Sprintf("%s: the workspace pins revision %s but %s provides %s", what, shortRevision(pinned), source, shortRevision(got)),
+		Next:    next}
 }

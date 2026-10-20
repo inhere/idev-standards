@@ -16,6 +16,7 @@ import (
 type boundPin struct {
 	Dir      string
 	Release  string
+	Revision string
 	Profiles []string
 	Pack     *pinnedPack
 }
@@ -47,13 +48,14 @@ func (a *App) boundWorkspace(flag, initHint string) (boundPin, error) {
 	}
 	var doc struct {
 		Release  string      `json:"standards_release"`
+		Revision string      `json:"standards_revision"`
 		Profiles []string    `json:"profiles"`
 		Pack     *pinnedPack `json:"rule_pack"`
 	}
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		return boundPin{}, &route.Error{Code: route.CodeManifestNotFound, Message: fmt.Sprintf("%s is not valid JSON: %v", manifest, err)}
 	}
-	return boundPin{Dir: filepath.Dir(manifest), Release: doc.Release, Profiles: doc.Profiles, Pack: doc.Pack}, nil
+	return boundPin{Dir: filepath.Dir(manifest), Release: doc.Release, Revision: doc.Revision, Profiles: doc.Profiles, Pack: doc.Pack}, nil
 }
 
 // pinStep builds the `pin` preview/apply of the target release. extra holds

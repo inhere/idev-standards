@@ -32,6 +32,7 @@ const (
 	CodeCoreSourceMissing  Code = "IDEV_STD_CORE_SOURCE_MISSING"
 	CodeCoreCapability     Code = "IDEV_STD_CORE_CAPABILITY_MISSING"
 	CodePackNotPinned      Code = "IDEV_STD_PACK_NOT_PINNED"
+	CodeRevisionMismatch   Code = "IDEV_STD_REVISION_MISMATCH"
 
 	// install failures that happen before the embedded release's own
 	// promotion runs; promotion errors are passed through untouched.

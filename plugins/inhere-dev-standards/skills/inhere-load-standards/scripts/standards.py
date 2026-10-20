@@ -1289,7 +1289,11 @@ def _rule_pack_dir(name: str, release: str, *, exact_root: bool = False) -> Path
         )
     root = Path(releases_root) / RULE_PACK_DIR / name / release
     if not root.is_dir():
-        raise StandardsError("RULE_PACK_MISSING", f"rule pack not found: {root}", {"rule_pack_root": str(root)})
+        raise StandardsError(
+            "RULE_PACK_MISSING",
+            f"rule pack not found: {root} (next: idevstd sync)",
+            {"rule_pack_root": str(root), "next": "idevstd sync"},
+        )
     return root
 
 

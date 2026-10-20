@@ -88,7 +88,9 @@ class RulePackReadAndIdentityTests(RulePackTestCase):
         self.assertEqual((None, []), self.load({}))
 
     def test_missing_pack_or_releases_root(self) -> None:
-        self.assertCode("RULE_PACK_MISSING", lambda: self.load(self.manifest("a" * 40)))
+        missing = self.assertCode("RULE_PACK_MISSING", lambda: self.load(self.manifest("a" * 40)))
+        self.assertIn("idevstd sync", str(missing))
+        self.assertEqual("idevstd sync", missing.resolved_paths.get("next"))
         with mock.patch.dict(os.environ, {"IDEV_STD_RELEASES_ROOT": "relative/root"}):
             self.assertCode("RULE_PACK_MISSING", lambda: self.load(self.manifest("a" * 40)))
         with mock.patch.dict(os.environ, {}, clear=False):

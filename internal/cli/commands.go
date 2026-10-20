@@ -1,7 +1,7 @@
 // Package cli maps idevstd subcommands onto the selected release's scripts.
 // The subcommand names mirror the canonical Loader one-to-one (GW-D03); the
 // Go-local commands are locate, releases, which, version, config, install,
-// init, pack and upgrade (these orchestrate fetching and the release's own
+// init, pack, upgrade and sync (these orchestrate fetching and the release's own
 // scripts; they never decide identity).
 package cli
 
@@ -160,6 +160,8 @@ func (a *App) dispatch(cmd string, o options) (int, error) {
 		return a.pack(o)
 	case cmd == "upgrade":
 		return a.upgrade(o)
+	case cmd == "sync":
+		return a.sync(o)
 	case cmd == "releases":
 		return a.releases(o)
 	case cmd == "which":
@@ -678,6 +680,7 @@ Other subcommands:
   pack use <name>:<profile>...   change the pack profiles of a bound workspace [--yes]
   pack update [--to <ver>]       install the newest pack tag, show the rule differences, pin it [--yes]
   upgrade [--to <ver>]           move the workspace core pin to the newest installed core [--yes]
+  sync                           install the core and rule pack the current workspace pin needs
   config set KEY=VALUE | get KEY | unset KEY | list | path
                                  global config at ~/.idevstd/config.json (keys: releases_root, python,
                                  default_release, core.source, packs.<name>.source); an explicit flag or
