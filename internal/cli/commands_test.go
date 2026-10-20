@@ -474,3 +474,18 @@ func TestConfigWriteMigratesTheLegacyFile(t *testing.T) {
 		t.Fatal("the legacy file must be left in place")
 	}
 }
+
+func TestRoutingErrorsCarryOneRecoveryCommand(t *testing.T) {
+	h := newHarness(t)
+	os.WriteFile(filepath.Join(h.ws, route.ManifestName), []byte(`{"standards_release":"0.30.0"}`), 0o644)
+	if code := h.app.Main([]string{"probe"}); code != route.ExitError {
+		t.Fatalf("missing release: %d", code)
+	}
+	var out map[string]string
+	if err := json.Unmarshal(h.stdout.Bytes(), &out); err != nil || out["error"] != string(route.CodeReleaseDirMissing) || out["next"] != "idevstd sync" {
+		t.Fatalf("error JSON must stay one line with a next command: %v %q", err, h.stdout.String())
+	}
+	if strings.Count(strings.TrimSpace(h.stdout.String()), "\n") != 0 {
+		t.Fatalf("error must be a single line: %q", h.stdout.String())
+	}
+}

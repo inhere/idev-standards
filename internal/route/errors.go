@@ -35,16 +35,33 @@ const (
 const ExitError = 3
 
 // Error is a routing failure that is reported as one JSON line on stdout.
+// Next is the single recovery command shown to the user; when empty the
+// code's default recovery (if any) is used.
 type Error struct {
 	Code    Code   `json:"error"`
 	Message string `json:"message"`
+	Next    string `json:"next,omitempty"`
+}
+
+// defaultNext is the one recovery action for codes that have a fixed one.
+var defaultNext = map[Code]string{
+	CodeReleasesRootMissing:      "idevstd config set releases_root=<absolute dir>",
+	CodeReleaseDirMissing:        "idevstd sync",
+	CodeDefaultReleaseUnresolved: "idevstd setup",
+	CodePythonNotFound:           "idevstd config set python=<python 3.11+ executable>",
+	CodeConfigInvalid:            "idevstd config list",
+	CodeInstallBundleUnavailable: "download an idevstd build with an embedded runtime",
 }
 
 func (e *Error) Error() string { return fmt.Sprintf("%s: %s", e.Code, e.Message) }
 
 // JSON renders the error as the single-line payload the contract promises.
 func (e *Error) JSON() string {
-	b, _ := json.Marshal(e)
+	out := *e
+	if out.Next == "" {
+		out.Next = defaultNext[out.Code]
+	}
+	b, _ := json.Marshal(out)
 	return string(b)
 }
 

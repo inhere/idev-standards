@@ -223,3 +223,29 @@ func TestRemoveTreeHandlesReadOnlyEntries(t *testing.T) {
 		t.Fatalf("dir still exists: %v", err)
 	}
 }
+
+func TestInstallWritesStableOnlyWhenAbsent(t *testing.T) {
+	stable := func(ih *installHarness) string {
+		raw, _ := os.ReadFile(filepath.Join(ih.root, route.StablePointerFile))
+		return string(raw)
+	}
+	ih := newInstallHarness(t)
+	if code := ih.app.Main([]string{"install"}); code != 0 || stable(ih) != "0.27.0\n" {
+		t.Fatalf("created install must write a missing stable pointer: %d %q", code, stable(ih))
+	}
+	ih = newInstallHarness(t)
+	ih.preview = `{"planned_result":"ALREADY_PRESENT","staging_token":"tok"}`
+	if code := ih.app.Main([]string{"install"}); code != 0 || stable(ih) != "0.27.0\n" {
+		t.Fatalf("already-present install must write a missing stable pointer: %d %q", code, stable(ih))
+	}
+	ih = newInstallHarness(t)
+	os.WriteFile(filepath.Join(ih.root, route.StablePointerFile), []byte("0.19.0\n"), 0o644)
+	if code := ih.app.Main([]string{"install"}); code != 0 || stable(ih) != "0.19.0\n" {
+		t.Fatalf("an existing stable pointer must never change: %d %q", code, stable(ih))
+	}
+	ih = newInstallHarness(t)
+	ih.exit = 2
+	if ih.app.Main([]string{"install"}); stable(ih) != "" {
+		t.Fatalf("a failed apply must not write the stable pointer: %q", stable(ih))
+	}
+}

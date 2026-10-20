@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -110,6 +111,7 @@ func (a *App) install(o options) (int, error) {
 	}
 	switch {
 	case preview.PlannedResult == "ALREADY_PRESENT":
+		a.ensureStable(root, meta.Release)
 		return 0, writeJSON(a.Stdout, map[string]string{
 			"status":      "ALREADY_INSTALLED",
 			"release":     meta.Release,
@@ -121,10 +123,37 @@ func (a *App) install(o options) (int, error) {
 		if a.Getenv(TraceEnv) == "1" {
 			fmt.Fprintf(a.Stderr, "idevstd exec: %s %s\n", python[0], strings.Join(apply, " "))
 		}
-		return a.Exec(python[0], apply, nil), nil
+		code := a.Exec(python[0], apply, nil)
+		if code == 0 {
+			a.ensureStable(root, meta.Release)
+		}
+		return code, nil
 	default:
 		return 0, stagingError("unexpected promotion preview: planned_result=%q staging_token present=%v",
 			preview.PlannedResult, preview.StagingToken != "")
+	}
+}
+
+// ensureStable writes the stable pointer when the releases root has none, so
+// a fresh machine can reach a runtime from a directory without a workspace
+// pin. An existing pointer is never changed; stable promotion stays a
+// maintainer action. Failures are warnings: the install itself succeeded.
+func (a *App) ensureStable(root, release string) {
+	pointer := filepath.Join(root, route.StablePointerFile)
+	if _, err := os.Lstat(pointer); err == nil || !errors.Is(err, fs.ErrNotExist) {
+		return
+	}
+	// O_EXCL never overwrites a pointer written concurrently by someone else.
+	f, err := os.OpenFile(pointer, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		if !errors.Is(err, fs.ErrExist) {
+			fmt.Fprintf(a.Stderr, "idevstd install: warning: cannot create the stable pointer: %v\n", err)
+		}
+		return
+	}
+	defer f.Close()
+	if _, err := f.WriteString(release + "\n"); err != nil {
+		fmt.Fprintf(a.Stderr, "idevstd install: warning: cannot write the stable pointer: %v\n", err)
 	}
 }
 
