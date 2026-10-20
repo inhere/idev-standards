@@ -3,7 +3,7 @@
   "schema_version": 1,
   "plugin_version": "1.0.0",
   "standards_version": "2.0.0",
-  "capabilities": ["init-rule-pack", "migration-target"],
+  "capabilities": ["init-rule-pack", "migration-target", "pin"],
   "agent_adapters": {
     "universal": {
       "bootstrap_template": "templates/AGENTS.bootstrap.md",
