@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -394,5 +395,26 @@ func TestCompareAndSortSemverAreNumeric(t *testing.T) {
 	SortSemverDesc(versions)
 	if strings.Join(versions, ",") != "2.0.0,1.10.0,1.9.0,1.0.0" {
 		t.Fatalf("sorted %v", versions)
+	}
+}
+
+// Every Go-owned error code is documented in the install runbook.
+func TestEveryErrorCodeIsDocumentedInTheRunbook(t *testing.T) {
+	source, err := os.ReadFile("errors.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, err := os.ReadFile(filepath.Join("..", "..", "docs", "runbook", "install.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	codes := regexp.MustCompile(`Code = "([A-Z_]+)"`).FindAllStringSubmatch(string(source), -1)
+	if len(codes) != 21 {
+		t.Fatalf("the runbook says 21 codes, errors.go defines %d: update docs/runbook/install.md", len(codes))
+	}
+	for _, m := range codes {
+		if !strings.Contains(string(doc), "| `"+m[1]+"` |") {
+			t.Errorf("%s is missing from the error table in docs/runbook/install.md", m[1])
+		}
 	}
 }

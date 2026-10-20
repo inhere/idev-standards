@@ -26,7 +26,7 @@ description: 强制：工作区可见 standards.json 时，本 Skill 须在回�
 按当前请求判断是否需要下列参考，不需要不读。
 
 - Resolver/schema/response/error：[Resolver 合同](references/resolver-contract.md)
-- `init`/binding：[工作区初始化](references/workspace-init.md)
+- `init`/binding/写入（先预览，确认后 `--yes`）：[工作区初始化](references/workspace-init.md)
 - shim 管理：[Skill Shims](references/skill-shims.md)
 - runtime root、`doctor --consumer`、Docker：[Runtime Consumer](references/runtime-consumer.md)
 - runtime 分层诊断：[Runtime Pickup](references/runtime-pickup.md)

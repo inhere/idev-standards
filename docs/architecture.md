@@ -11,7 +11,7 @@ release + 工作区 pin”的方式交付给各个工作区。本文说明各部
 |---|---|---|
 | 源码仓库 | 本仓库的开发 checkout：规则、Profile、Loader、Skill、测试 | 维护者 |
 | runtime release | `<releases-root>/<SemVer>`：从 release tag 克隆出的 clean、detached、自包含 Git 仓库，只读、不可覆盖 | `release_flow publish`（经 promotion 原子创建） |
-| 工作区 | 业务项目根下的 `standards.json`：pin `standards_release` 与 `standards_revision`，选择 Profile | `release_flow adopt` |
+| 工作区 | 业务项目根下的 `standards.json`：pin `standards_release` 与 `standards_revision`，选择 Profile | 使用者：`idevstd init`/`pack use`/`pack update`/`upgrade`；维护者：`release_flow adopt` |
 
 Agent 只消费 runtime release，不消费开发 checkout，也不把插件缓存当作规范来源。
 
@@ -50,19 +50,52 @@ idevstd（PATH 固定入口，Go）
   references/profile-*.json # 只能继承核心 Profile、只能列包内模块
 ```
 
-- 发布：`runtime_release_promotion.py --pack --validator-release <核心版本>` 把包的 tag 发布到
-  `<releases-root>/packs/<name>/<version>`，同样是 clean、detached、不可覆盖。
+- 来源：使用者把包仓库地址登记在全局配置（`packs.<name>.source`，包名取自 `rule-pack.json`），
+  不写进工作区。`idevstd` 用非交互 git 拉取 tag，在 staging 里做非 bare detached clone，再交给
+  `runtime_release_promotion.py --pack` 发布到 `<releases-root>/packs/<name>/<version>`，同样是 clean、
+  detached、不可覆盖；同一版本的 tag 被移动时不覆盖已安装版本（`IDEV_STD_PACK_TAG_MOVED`）。
 - 使用：工作区 `standards.json` 的 `rule_pack` pin 包名、版本与 revision，Profile 写成
-  `<包名>:<profile>`；`release_flow adopt --rule-pack <name>@<version> --profiles <list>` 负责写入。
+  `<包名>:<profile>`；使用者用 `idevstd init`、`pack use`、`pack update` 写入，维护者仍可用
+  `release_flow adopt --rule-pack <name>@<version> --profiles <list>`。pin 是身份，来源只是取货地址。
+- `rule-pack.json` 的可选 `core_min` 声明所需核心的最低版本；仅 1.1.0 以上的核心能验证和加载带
+  `core_min` 的包，核心更低时报 `RULE_PACK_CORE_TOO_OLD`。
 - 包规则与核心规则同等身份校验，进入 fingerprint 与 payload；只有 manifest 声明的文件会被读取。
 - 一个工作区最多 pin 一个规则包；trusted 模式不支持规则包。
 
-## idevstd 二进制
+## 全局目录与 idevstd 二进制
 
-- Go 源码在 `cmd/idevstd`（入口）与 `internal/`（`route` 路由、`cli` 本地命令、`embedded` 内嵌 runtime）。
-- 用 `--bundle-tag v<release>` 构建时，二进制内嵌该 release 的 Git bundle；`idevstd install` 经该
+```text
+~/.idevstd/                  # IDEV_STD_HOME 可覆盖；Windows 为 %USERPROFILE%\.idevstd
+  config.json                # releases_root、python、default_release、core.source、packs.<name>.source
+  releases/                  # 默认 releases root：<version>/ 核心、packs/<name>/<version>/ 规则包、stable 指针
+  cache/packs/<name>.git     # bare 镜像，只用于取 tag 与对象
+  locks/                     # 同一包的拉取与安装串行化
+```
+
+releases root 优先级（Go 与 Python 相同）：`--releases-root` > `IDEV_STD_RELEASES_ROOT` > 配置 `releases_root` >
+`$IDEV_STD_HOME/releases` > `~/.idevstd/releases`。已设置环境变量的机器行为不变。
+
+- Go 源码在 `cmd/idevstd`（入口）与 `internal/`（`route` 路由与配置、`cli` 命令、`fetch` 非交互 git 与镜像、
+  `embedded` 内嵌 runtime）。
+- 用 `--bundle-tag v<release>` 构建时，二进制内嵌该 release 的 Git bundle；`idevstd setup`/`install` 经该
   release 自带的 promotion 把它安装成 `<releases-root>/<release>`，不需要先有源码仓库。
 - 不带 bundle 构建（含 `go install`）得到的二进制只做路由。
+
+## 编排与分层
+
+使用者只和 `idevstd` 打交道：`setup`、`init`、`pack use`、`pack update`、`sync`，另有 `upgrade` 与只读的 `check`。
+这些命令在 Go 里只做编排（取 tag、选目标 release、串联 preview → 摘要 → 确认 → apply），**身份校验全部留在
+runtime Python**：目标 release 的 Locator 以“迁移目标模式”校验目标完整身份，其 `init`、`pin`、`pack-diff`
+执行实际改写与比较。目标 release 按 `standards-catalog.json` 声明的 capability 选择（`pin`、`pack-diff`、
+`init-rule-pack`、`migration-target`），而不是比较版本号；工作区 pin 在较旧核心（如 1.0.0）时也能迁移。
+
+- 写入类命令先 preview；`--yes` 或交互确认后用 preview 的 revision apply。非交互且没有 `--yes` 时只预览，
+  退出 0，输出里的 `next` 是加了 `--yes` 的同一命令。
+- 写 releases 目录前先做原子创建探测，不支持（容器里的只读或挂载目录）时报
+  `IDEV_STD_HOST_EXECUTION_REQUIRED`，`next` 给出主机上可直接运行的命令。`load`/`resolve` 从不探测、从不联网。
+- 每个 Go 错误是单行 JSON（`error`、`message`、可选 `next`），`next` 是唯一的恢复命令；缺规则包或核心的恢复
+  统一为 `idevstd sync`。
+- `check` 逐项报告 `OK|WARN|FAIL` 与修复命令，不修复任何东西。
 
 ## 发版流程
 

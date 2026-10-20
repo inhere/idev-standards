@@ -14,6 +14,23 @@ pin 一个已发布的 runtime release，避免每个工作区复制规则文件
 `IDEV-STD` 是面向人的简称；Plugin 名、目录、schema URI、生成器标识和机器输出
 统一使用 canonical 名称 `inhere-dev-standards`。
 
+## 快速开始
+
+使用者只需要下面五条命令（机器上有 `git` 与 Python 3.11 或更高版本，`idevstd` 已在 PATH 中）：
+
+```bash
+idevstd setup --pack <规则包 git 地址>      # 每台机器一次：建 ~/.idevstd、装内嵌核心与 skill shim、登记规则包
+idevstd init --profile <包名>:<profile>      # 新工作区：绑定 Profile
+idevstd pack use <包名>:<profile>            # 已绑定的工作区：加上规则包或换 Profile
+idevstd pack update                          # 升级规则包：先看规则差异，确认后更新
+idevstd sync                                 # 换机器后：按工作区的 pin 装齐所需版本
+```
+
+- 写入类命令先显示摘要；交互终端会询问确认，非交互环境不带 `--yes` 只预览，并在输出的 `next`
+  里给出带 `--yes` 的同一命令。
+- 出错时单行 JSON 里的 `next` 是唯一的恢复命令；`idevstd check` 逐项自检并给出修复命令。
+- 不需要设置环境变量。构建、分发与发版等维护者流程见 [`docs/runbook/install.md`](docs/runbook/install.md)。
+
 当前版本：
 
 | 组件 | 版本 |
@@ -67,6 +84,8 @@ Process、Resolver/conversation pickup 和业务工作区接入都是独立状�
 分别授权。普通中央源码编辑不会自动改变其中任何一层。
 
 ## 新工作区初始化
+
+> 本节是维护者与诊断用的底层路径：不经 `idevstd`，直接调用 Resolver。使用者请看上面的“快速开始”。
 
 ### 1. 准备路径
 
