@@ -905,16 +905,20 @@ def _build_context_budget_report_for_workspace(
     semantic_delivery["second_load_utf8_bytes"] = 0
     semantic_delivery["same_hash_reread_utf8_bytes"] = 0
 
+    def canonical_response(response: Mapping[str, Any]) -> bytes:
+        # The generated workspace lives under the repository checkout; measure
+        # with a fixed stand-in so the budget does not depend on checkout depth.
+        text = json.dumps(
+            response, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False
+        )
+        for root in {str(source_workspace), str(source_workspace.resolve())}:
+            text = text.replace(json.dumps(root, ensure_ascii=False)[1:-1], "<workspace>")
+        return text.encode("utf-8")
+
     try:
-        agent_raw = json.dumps(
-            agent_response, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False
-        ).encode("utf-8")
-        full_raw = json.dumps(
-            full_response, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False
-        ).encode("utf-8")
-        receipt_raw = json.dumps(
-            receipt, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False
-        ).encode("utf-8")
+        agent_raw = canonical_response(agent_response)
+        full_raw = canonical_response(full_response)
+        receipt_raw = canonical_response(receipt)
     except (TypeError, ValueError, UnicodeError) as exc:
         raise context_budget.BudgetError("RESPONSE_INVALID", f"cannot canonicalize Resolver response: {exc}") from exc
 
