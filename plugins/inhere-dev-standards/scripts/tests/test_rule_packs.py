@@ -379,6 +379,88 @@ class RulePackDeliveryTests(RulePackTestCase):
         self.assertEqual("RULE_PACK_IDENTITY_MISMATCH", caught.exception.code)
 
 
+class RulePackInitTests(RulePackTestCase):
+    def init(self, profiles, spec="demo@1.0.0", *, apply=False, consumer_mode=False):
+        workspace = self.tmp / "ws"
+        workspace.mkdir(exist_ok=True)
+        return workspace, resolver.init_workspace(
+            str(workspace), profiles, ["universal"], str(PLUGIN_ROOT), False, apply,
+            consumer_mode=consumer_mode, rule_pack=spec,
+        )
+
+    def test_pack_profile_is_written_with_the_installed_head_revision(self) -> None:
+        _, revision = create_rule_pack_repo(self.releases_root)
+        real_identity = resolver._git_identity
+
+        def identity(root):
+            # Applying needs a clean standards root; a work tree under test is not one.
+            return ("a" * 40, False, "git") if Path(root).resolve() == PLUGIN_ROOT.resolve() else real_identity(root)
+
+        with mock.patch.object(resolver, "_git_identity", identity):
+            workspace, result = self.init(["go-tools", "demo:demo-backend"], apply=True)
+        self.assertEqual("APPLIED", result["status"])
+        self.assertEqual({"name": "demo", "release": "1.0.0", "revision": revision}, result["rule_pack"])
+        manifest = json.loads((workspace / "standards.json").read_text(encoding="utf-8"))
+        self.assertEqual(["go-tools", "demo:demo-backend"], manifest["profiles"])
+        self.assertEqual(result["rule_pack"], manifest["rule_pack"])
+        resolved = resolver.resolve_workspace(str(workspace), ["design"], str(PLUGIN_ROOT), None, False, False, "codex")
+        self.assertIn("pack:demo/demo-service", resolved["modules"])
+
+    def test_preview_writes_nothing(self) -> None:
+        create_rule_pack_repo(self.releases_root)
+        workspace, result = self.init(["demo:demo-backend"])
+        self.assertEqual("PREVIEW", result["status"])
+        self.assertFalse((workspace / "standards.json").exists())
+
+    def test_consumer_mode_accepts_a_clean_detached_pack(self) -> None:
+        create_rule_pack_repo(self.releases_root)
+        with mock.patch.object(resolver, "_require_runtime_release"):
+            _, result = self.init(["demo:demo-backend"], consumer_mode=True)
+        self.assertEqual("PREVIEW", result["status"])
+
+    def test_pack_profiles_still_need_the_flag(self) -> None:
+        create_rule_pack_repo(self.releases_root)
+        self.assertCode("PROFILE_INVALID", lambda: self.init(["demo:demo-backend"], None))
+
+    def test_profile_errors(self) -> None:
+        create_rule_pack_repo(self.releases_root)
+        self.assertCode("RULE_PACK_INVALID", lambda: self.init(["demo:nope"]))
+        self.assertCode("PROFILE_INVALID", lambda: self.init(["other:demo-backend"]))
+        self.assertCode("RULE_PACK_INVALID", lambda: self.init(["go-tools"], "demo"))
+        self.assertCode("RULE_PACK_INVALID", lambda: self.init(["go-tools"], "demo@1.0"))
+
+    def test_missing_pack(self) -> None:
+        self.assertCode("RULE_PACK_MISSING", lambda: self.init(["demo:demo-backend"]))
+        create_rule_pack_repo(self.releases_root)
+        self.assertCode("RULE_PACK_MISSING", lambda: self.init(["demo:demo-backend"], "demo@2.0.0"))
+
+    def test_identity_failures(self) -> None:
+        root, _ = create_rule_pack_repo(self.releases_root)
+        (root / "references" / "extra.md").write_text("dirty\n", encoding="utf-8")
+        self.assertCode("RULE_PACK_IDENTITY_MISMATCH", lambda: self.init(["demo:demo-backend"]))
+        shutil.rmtree(root)
+        shutil.copytree(RULE_PACK_FIXTURE, root)
+        self.assertCode("RULE_PACK_IDENTITY_MISMATCH", lambda: self.init(["demo:demo-backend"]))
+
+    def test_attached_pack_is_refused_in_consumer_mode(self) -> None:
+        create_rule_pack_repo(self.releases_root, detached=False)
+        with mock.patch.object(resolver, "_require_runtime_release"):
+            self.assertCode("RULE_PACK_IDENTITY_MISMATCH", lambda: self.init(["demo:demo-backend"], consumer_mode=True))
+
+    def test_cli_accepts_the_flag(self) -> None:
+        _, revision = create_rule_pack_repo(self.releases_root)
+        workspace = self.tmp / "cli-ws"
+        workspace.mkdir()
+        completed = subprocess.run(
+            [sys.executable, str(SCRIPT), "init", "--workspace", str(workspace), "--profile", "demo:demo-backend",
+             "--standards-root", str(PLUGIN_ROOT), "--rule-pack", "demo@1.0.0"],
+            cwd=self.tmp, capture_output=True, text=True, encoding="utf-8", check=False,
+            env={**os.environ, "PYTHONUTF8": "1", "IDEV_STD_RELEASES_ROOT": str(self.releases_root)},
+        )
+        self.assertEqual(0, completed.returncode, completed.stdout + completed.stderr)
+        self.assertEqual(revision, json.loads(completed.stdout)["rule_pack"]["revision"])
+
+
 class RulePackValidateCliTests(RulePackTestCase):
     def run_validate(self, pack_dir: Path, *, cwd: Path | None = None, env: dict[str, str] | None = None):
         completed = subprocess.run(

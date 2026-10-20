@@ -117,6 +117,7 @@ RULE_PACK_DIR = "packs"
 # A workspace profile is a core profile id or ``<pack>:<profile id>``.
 PROFILE_REFERENCE_RE = re.compile(r"(?:[a-z][a-z0-9-]*:)?[a-z][a-z0-9-]*")
 RULE_PACK_MANIFEST = "rule-pack.json"
+RULE_PACK_SPEC_RE = re.compile(r"([a-z][a-z0-9-]*)@(\d+\.\d+\.\d+)")
 # Payload section markers that pack text must never contain, so a pack cannot
 # masquerade as a core resource section of the semantic delivery.
 RULE_PACK_FORBIDDEN_MARKER_RE = re.compile(r"IDEV-STD (?:SEMANTIC RESOURCE|ACTIVE RESOURCES)")
@@ -1272,6 +1273,26 @@ def _read_rule_pack_dir(
     return RulePack(name, version, "", root, manifest, modules, profiles, rules)
 
 
+def _rule_pack_dir(name: str, release: str, *, exact_root: bool = False) -> Path:
+    """``<releases root>/packs/<name>/<release>``; RULE_PACK_MISSING when it cannot be located."""
+    releases_root = os.environ.get(runtime_locator.RELEASES_ROOT_ENV)
+    if not releases_root and not exact_root:
+        try:
+            fallback = runtime_locator.default_releases_root()
+        except runtime_locator.LocatorError as exc:
+            raise StandardsError("RULE_PACK_MISSING", f"rule pack {name}@{release}: {exc}") from exc
+        releases_root = fallback[0] if fallback else None
+    if not releases_root or not Path(releases_root).is_absolute():
+        raise StandardsError(
+            "RULE_PACK_MISSING",
+            f"rule pack {name}@{release} needs an absolute {runtime_locator.RELEASES_ROOT_ENV}",
+        )
+    root = Path(releases_root) / RULE_PACK_DIR / name / release
+    if not root.is_dir():
+        raise StandardsError("RULE_PACK_MISSING", f"rule pack not found: {root}", {"rule_pack_root": str(root)})
+    return root
+
+
 def _load_rule_pack(
     manifest: dict[str, Any], *, core: dict[str, Any], consumer_mode: bool, mutating: bool,
     exact_root: bool = False,
@@ -1288,21 +1309,7 @@ def _load_rule_pack(
     if pin is None:
         return None, []
     name, release, revision = pin["name"], pin["release"], pin["revision"]
-    releases_root = os.environ.get(runtime_locator.RELEASES_ROOT_ENV)
-    if not releases_root and not exact_root:
-        try:
-            fallback = runtime_locator.default_releases_root()
-        except runtime_locator.LocatorError as exc:
-            raise StandardsError("RULE_PACK_MISSING", f"rule pack {name}@{release}: {exc}") from exc
-        releases_root = fallback[0] if fallback else None
-    if not releases_root or not Path(releases_root).is_absolute():
-        raise StandardsError(
-            "RULE_PACK_MISSING",
-            f"rule pack {name}@{release} needs an absolute {runtime_locator.RELEASES_ROOT_ENV}",
-        )
-    root = Path(releases_root) / RULE_PACK_DIR / name / release
-    if not root.is_dir():
-        raise StandardsError("RULE_PACK_MISSING", f"rule pack not found: {root}", {"rule_pack_root": str(root)})
+    root = _rule_pack_dir(name, release, exact_root=exact_root)
     pack = _read_rule_pack_dir(root, core=core, expect_name=name, expect_version=release)
 
     def mismatch(message: str) -> StandardsError:
@@ -1333,6 +1340,36 @@ def _load_rule_pack(
     finally:
         _LAST_GIT_IDENTITY_ERROR = saved_error
     return RulePack(name, release, revision, root, pack.manifest, pack.modules, pack.profiles, pack.rules), warnings
+
+
+def _installed_rule_pack(
+    spec: str, *, core: dict[str, Any], consumer_mode: bool, exact_root: bool = False,
+) -> tuple[dict[str, str], RulePack]:
+    """Resolve ``<name>@<release>`` to its installed pack and the ``rule_pack`` pin for it.
+
+    The revision is the installed directory's HEAD. The pack then goes through
+    ``_load_rule_pack`` with that pin, so it meets the same content and Git
+    identity bar (own repository, clean, detached when consumer mode) as when
+    a workspace later loads it.
+    """
+    match = RULE_PACK_SPEC_RE.fullmatch(spec)
+    if match is None:
+        raise StandardsError("RULE_PACK_INVALID", f"--rule-pack must be <name>@<release>, got {spec!r}")
+    name, release = match.groups()
+    root = _rule_pack_dir(name, release, exact_root=exact_root)
+    revision, _, source = _git_identity(root)
+    if source != "git":
+        raise StandardsError(
+            "RULE_PACK_IDENTITY_MISMATCH",
+            f"rule pack {name}@{release} has no Git revision" + _git_identity_detail(),
+            {"rule_pack_root": str(root)},
+        )
+    pin = {"name": name, "release": release, "revision": revision}
+    pack, _ = _load_rule_pack(
+        {"rule_pack": pin}, core=core, consumer_mode=consumer_mode, mutating=True, exact_root=exact_root,
+    )
+    assert pack is not None
+    return pin, pack
 
 
 def _merge_rule_pack(core_rules: dict[str, str], pack: RulePack) -> dict[str, str]:
@@ -2623,6 +2660,7 @@ def init_workspace(
     apply: bool,
     consumer_mode: bool = False,
     pin_release: bool = False,
+    rule_pack: str | None = None,
 ) -> dict[str, Any]:
     if not workspace or not _is_absolute_any_platform(workspace):
         raise StandardsError(
@@ -2644,13 +2682,26 @@ def init_workspace(
         _require_runtime_release(root, revision_source, root_role, dirty)
     validated = validate_catalog(root)
     selected_profiles = list(dict.fromkeys(profiles))
-    if any(":" in item for item in selected_profiles):
+    if rule_pack is None and any(":" in item for item in selected_profiles):
         raise StandardsError(
-            "PROFILE_INVALID", "init accepts core profiles only; rule_pack and pack profiles are written by adopt"
+            "PROFILE_INVALID",
+            "init accepts core profiles only unless --rule-pack <name>@<release> names the pack",
         )
     if not selected_profiles:
         raise StandardsError("PROFILE_INVALID", "at least one profile is required")
-    expand_profiles(selected_profiles, validated["profiles"], validated["catalog"]["modules"])
+    pack_pin: dict[str, str] | None = None
+    if rule_pack is None:
+        expand_profiles(selected_profiles, validated["profiles"], validated["catalog"]["modules"])
+    else:
+        pack_pin, installed_pack = _installed_rule_pack(
+            rule_pack, core=validated, consumer_mode=consumer_mode, exact_root=bool(standards_root),
+        )
+        foreign = [item for item in selected_profiles if ":" in item and item.split(":", 1)[0] != pack_pin["name"]]
+        if foreign:
+            raise StandardsError(
+                "PROFILE_INVALID", f"profile {foreign[0]} names a rule pack other than {pack_pin['name']}"
+            )
+        _expand_with_pack(selected_profiles, validated["profiles"], validated["catalog"]["modules"], installed_pack)
 
     requested_agents = list(dict.fromkeys(agents or ("universal", "claude")))
     selected_agents: list[str] = []
@@ -2681,6 +2732,8 @@ def init_workspace(
         manifest["standards_release"] = validated["catalog"]["plugin_version"]
     if pin_current_revision:
         manifest["standards_revision"] = revision
+    if pack_pin is not None:
+        manifest["rule_pack"] = pack_pin
     validate_workspace_manifest(manifest, root)
 
     desired: dict[Path, bytes] = {workspace_root / "standards.json": _json_bytes(manifest)}
@@ -2771,6 +2824,7 @@ def init_workspace(
         "actions": actions,
         "changed_paths": changed,
         "unchanged_paths": unchanged,
+        **({"rule_pack": pack_pin} if pack_pin is not None else {}),
     }
 
 
@@ -2923,6 +2977,10 @@ def build_parser() -> argparse.ArgumentParser:
     init.add_argument(
         "--pin-release", action="store_true",
         help="pin only the human-readable release version in standards.json",
+    )
+    init.add_argument(
+        "--rule-pack", metavar="NAME@RELEASE",
+        help="installed rule pack to pin; allows <name>:<profile> profiles",
     )
     init.add_argument(
         "--migration-target", action="store_true",
@@ -3212,6 +3270,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 args.apply,
                 args.consumer_mode,
                 pin_release=getattr(args, "pin_release", False),
+                rule_pack=getattr(args, "rule_pack", None),
             )
         elif args.command == "skill-shims":
             root = resolve_standards_root(args.standards_root)
