@@ -81,17 +81,32 @@ def default_snapshot_dir() -> Path:
 
 
 
-def run_file(root: Path, rel: str) -> tuple[str, int, float, str]:
+def isolated_environment(home: Path) -> dict[str, str]:
+    """Environment for a test process that ignores the developer's real global home.
+
+    IDEV_STD_HOME points at an empty directory and IDEV_STD_CONFIG at a file that
+    never exists, so neither ~/.idevstd nor the legacy ~/.config/idev-std/config.json
+    can change a result. IDEV_STD_RELEASES_ROOT is left as the caller set it.
+    """
+    environment = os.environ.copy()
+    environment["IDEV_STD_HOME"] = str(home)
+    environment["IDEV_STD_CONFIG"] = str(home / "no-such-config.json")
+    return environment
+
+
+def run_file(root: Path, rel: str, environment: dict[str, str] | None = None) -> tuple[str, int, float, str]:
     started = time.monotonic()
     result = subprocess.run(
         [sys.executable, "-m", "unittest", "discover", "-s", str(TESTS), "-t", str(TESTS), "-p", Path(rel).name],
-        cwd=root, capture_output=True, text=True, encoding="utf-8", errors="replace",
+        cwd=root, capture_output=True, text=True, encoding="utf-8", errors="replace", env=environment,
     )
     return rel, result.returncode, time.monotonic() - started, result.stdout + result.stderr
 
 
-def run_group(root: Path, files: list[str]) -> list[tuple[str, int, float, str]]:
-    return [run_file(root, rel) for rel in files]
+def run_group(
+    root: Path, files: list[str], environment: dict[str, str] | None = None
+) -> list[tuple[str, int, float, str]]:
+    return [run_file(root, rel, environment) for rel in files]
 
 
 def main() -> int:
@@ -113,13 +128,17 @@ def main() -> int:
     serial = [f for f in files if f in SHARED_CACHE_FILES]
     groups = [[f] for f in files if f not in SHARED_CACHE_FILES] + ([serial] if serial else [])
 
-    results: list[tuple[str, int, float, str]] = []
-    with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
-        for batch in pool.map(lambda group: run_group(root, group), groups):
-            results.extend(batch)
-
     log_dir = REPO / "tmp" / "test-runs" / dt.datetime.now().strftime("%Y%m%d-%H%M%S")
     log_dir.mkdir(parents=True, exist_ok=True)
+    home = log_dir / "idev-std-home"
+    home.mkdir(exist_ok=True)
+    environment = isolated_environment(home)
+
+    results: list[tuple[str, int, float, str]] = []
+    with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
+        for batch in pool.map(lambda group: run_group(root, group, environment), groups):
+            results.extend(batch)
+
     failures: list[str] = []
     total = 0
     for rel, code, seconds, output in sorted(results, key=lambda item: -item[2]):
