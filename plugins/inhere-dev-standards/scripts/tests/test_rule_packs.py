@@ -461,6 +461,74 @@ class RulePackInitTests(RulePackTestCase):
         self.assertEqual(revision, json.loads(completed.stdout)["rule_pack"]["revision"])
 
 
+class RulePackDiffTests(RulePackTestCase):
+    def diff(self, mutate, *, name_change: bool = False):
+        old = self.pack_source()
+        new = self.pack_source(mutate)
+        return resolver.pack_diff(str(old), str(new), str(PLUGIN_ROOT))
+
+    def rules_file(self, source: Path) -> Path:
+        return source / "references" / "rules-demo-service.md"
+
+    def test_identical_packs_have_no_differences(self) -> None:
+        result = self.diff(None)
+        self.assertEqual(([], [], [], []), (result["added"], result["removed"], result["changed"], result["profiles_changed"]))
+        self.assertEqual(("demo", "1.0.0", "1.0.0"), (result["pack"], result["from_version"], result["to_version"]))
+
+    def test_added_removed_and_changed_rules(self) -> None:
+        def mutate(source: Path) -> None:
+            rules = self.rules_file(source)
+            rules.write_text(
+                "# Demo\n\n## SR9101 Demo endpoint naming\n\nChanged body text.\n\n## SR9103 Brand new\n\nnew rule\n",
+                encoding="utf-8",
+            )
+        result = self.diff(mutate)
+        self.assertEqual(["SR9103"], result["added"])
+        self.assertEqual(["SR9102"], result["removed"])
+        self.assertEqual(["SR9101"], result["changed"])
+        self.assertEqual([], result["profiles_changed"])
+
+    def test_whitespace_only_rewrites_do_not_count_as_changes(self) -> None:
+        def mutate(source: Path) -> None:
+            rules = self.rules_file(source)
+            rules.write_text(rules.read_text(encoding="utf-8").replace("\n", "\r\n") + "\n\n", encoding="utf-8")
+        self.assertEqual([], self.diff(mutate)["changed"])
+
+    def test_profile_additions_removals_and_edits(self) -> None:
+        def mutate(source: Path) -> None:
+            profile = source / "references" / "profile-demo-backend.json"
+            _edit_json(profile, lambda data: data.update(description="Changed."))
+            extra = source / "references" / "profile-demo-extra.json"
+            extra.write_text(json.dumps({
+                "$schema": "../schemas/profile.schema.json", "id": "demo-extra", "description": "Extra.",
+                "extends": ["go-tools"], "modules": ["demo-service"],
+            }), encoding="utf-8")
+            _edit_json(source / "rule-pack.json", lambda data: data["profiles"].update({"demo-extra": "references/profile-demo-extra.json"}))
+        self.assertEqual(["demo-backend", "demo-extra"], self.diff(mutate)["profiles_changed"])
+
+    def test_files_the_manifest_does_not_declare_are_not_read(self) -> None:
+        result = self.diff(lambda source: (source / "NOTES.md").write_text("## SR9999 Not a rule\n\nignored\n", encoding="utf-8"))
+        self.assertEqual([], result["added"])
+
+    def test_different_pack_names_and_invalid_packs_are_refused(self) -> None:
+        self.assertCode("RULE_PACK_INVALID", lambda: self.diff(
+            lambda source: _edit_json(source / "rule-pack.json", lambda data: data.update(name="other"))))
+        self.assertCode("RULE_PACK_INVALID", lambda: self.diff(
+            lambda source: self.rules_file(source).write_text("## SR9101 A\n\na\n\n## SR9101 B\n\nb\n", encoding="utf-8")))
+
+    def test_cli_prints_the_diff_as_json(self) -> None:
+        old = self.pack_source()
+        new = self.pack_source(lambda source: self.rules_file(source).write_text(
+            self.rules_file(source).read_text(encoding="utf-8") + "\n## SR9104 Late\n\nlate\n", encoding="utf-8"))
+        completed = subprocess.run(
+            [sys.executable, str(SCRIPT), "pack-diff", "--from", str(old), "--to", str(new), "--standards-root", str(PLUGIN_ROOT)],
+            cwd=self.tmp, capture_output=True, text=True, encoding="utf-8", check=False,
+            env={**os.environ, "PYTHONUTF8": "1", "IDEV_STD_RELEASES_ROOT": str(self.releases_root)},
+        )
+        self.assertEqual(0, completed.returncode, completed.stdout + completed.stderr)
+        self.assertEqual(["SR9104"], json.loads(completed.stdout)["added"])
+
+
 class RulePackValidateCliTests(RulePackTestCase):
     def run_validate(self, pack_dir: Path, *, cwd: Path | None = None, env: dict[str, str] | None = None):
         completed = subprocess.run(

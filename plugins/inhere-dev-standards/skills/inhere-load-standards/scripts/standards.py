@@ -1372,6 +1372,44 @@ def _installed_rule_pack(
     return pin, pack
 
 
+def pack_diff(from_dir: str, to_dir: str, standards_root: str | None = None) -> dict[str, Any]:
+    """Compare two rule pack directories by rule ID and profile definition.
+
+    Read-only: it reads only the manifest and the files the manifest declares,
+    through the same validation a load applies, and needs no Git identity.
+    """
+    core = validate_catalog(resolve_standards_root(standards_root))
+    packs = [
+        _read_rule_pack_dir(Path(directory).resolve(strict=False), core=core)
+        for directory in (from_dir, to_dir)
+    ]
+    old, new = packs
+
+    if old.name != new.name:
+        raise StandardsError(
+            "RULE_PACK_INVALID", f"cannot compare different rule packs: {old.name} and {new.name}",
+        )
+
+    def by_rule(pack: RulePack) -> dict[str, str]:
+        return {
+            item["rule_id"]: item["normalized_hash"]
+            for _, module_rules in pack.rules.values() for item in module_rules
+        }
+
+    before, after = by_rule(old), by_rule(new)
+    profile_ids = sorted(set(old.profiles) | set(new.profiles))
+    return {
+        "command": "pack-diff",
+        "pack": new.name,
+        "from_version": old.release,
+        "to_version": new.release,
+        "added": sorted(set(after) - set(before), key=_rule_sort_key),
+        "removed": sorted(set(before) - set(after), key=_rule_sort_key),
+        "changed": sorted((rid for rid in set(before) & set(after) if before[rid] != after[rid]), key=_rule_sort_key),
+        "profiles_changed": [pid for pid in profile_ids if old.profiles.get(pid) != new.profiles.get(pid)],
+    }
+
+
 def _merge_rule_pack(core_rules: dict[str, str], pack: RulePack) -> dict[str, str]:
     """Map every pack rule to ``pack:<name>/<module>``; IDs must not repeat core.
 
@@ -3225,6 +3263,10 @@ def build_parser() -> argparse.ArgumentParser:
     pin.add_argument("--rule-pack", metavar="NAME@RELEASE", help="installed rule pack to pin")
     pin.add_argument("--apply", action="store_true", help="apply the previewed workspace writes")
     pin.add_argument("--consumer-mode", action="store_true", help="accepted for symmetry; pin always requires a runtime release")
+    pack_diff_parser = sub.add_parser("pack-diff", help="compare two installed rule pack directories (read only)")
+    pack_diff_parser.add_argument("--from", dest="from_dir", required=True, help="absolute rule pack directory (older)")
+    pack_diff_parser.add_argument("--to", dest="to_dir", required=True, help="absolute rule pack directory (newer)")
+    pack_diff_parser.add_argument("--standards-root", help="absolute Plugin root whose core the packs are read against")
     shims = sub.add_parser("skill-shims", help="preview or manage the Universal Loader discovery shim")
     shim_sub = shims.add_subparsers(dest="skill_shim_operation", required=True)
     for operation in ("preview", "install", "verify", "uninstall"):
@@ -3320,7 +3362,7 @@ def _collection_dispatch_applicable(args: argparse.Namespace) -> bool:
     # pin runs from the release it pins to. That release is chosen by the
     # caller through the Locator's migration-target mode and checks itself
     # (_require_runtime_release), so the workspace's old pin must not route it.
-    if args.command == "pin":
+    if args.command in {"pin", "pack-diff"}:
         return False
     if (
         args.command == "validate"
@@ -3514,6 +3556,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 pin_release=getattr(args, "pin_release", False),
                 rule_pack=getattr(args, "rule_pack", None),
             )
+        elif args.command == "pack-diff":
+            result = pack_diff(args.from_dir, args.to_dir, args.standards_root)
         elif args.command == "pin":
             if args.releases_root:
                 releases_root = Path(args.releases_root)
