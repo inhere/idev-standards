@@ -211,11 +211,16 @@ class IdevStdBinaryIntegrationTests(unittest.TestCase):
         self.assertEqual(0, which_override.returncode, which_override.stdout + which_override.stderr)
         self.assertIn(b"release_override=true", which_override.stderr)
 
-    def test_releases_root_missing_env_reports_stable_error(self) -> None:
-        env = {key: value for key, value in self.base_env.items() if key != RELEASES_ROOT_ENV}
-        completed = self._binary(["probe", "--workspace", str(REPOSITORY_ROOT)], env=env)
-        self.assertEqual(3, completed.returncode)
-        self.assertEqual("IDEV_STD_RELEASES_ROOT_MISSING", _json(completed)["error"])
+    def test_releases_root_without_env_defaults_to_the_global_home(self) -> None:
+        with tempfile.TemporaryDirectory() as home:
+            env = {key: value for key, value in self.base_env.items() if key != RELEASES_ROOT_ENV}
+            env["IDEV_STD_HOME"] = home
+            env["IDEV_STD_CONFIG"] = str(Path(home) / "config.json")
+            completed = self._binary(["probe", "--workspace", str(REPOSITORY_ROOT)], env=env)
+            self.assertEqual(3, completed.returncode)
+            payload = _json(completed)
+            self.assertEqual("RELEASE_DIR_MISSING", payload["error"])
+            self.assertIn(str(Path(home) / "releases"), payload["message"])
 
     def test_workspace_without_manifest_falls_back_to_the_default_release(self) -> None:
         # The filesystem root has no standards.json and no parent, so cwd alone
