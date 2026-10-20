@@ -1257,19 +1257,28 @@ def _read_rule_pack_dir(
 
 
 def _load_rule_pack(
-    manifest: dict[str, Any], *, core: dict[str, Any], consumer_mode: bool, mutating: bool
+    manifest: dict[str, Any], *, core: dict[str, Any], consumer_mode: bool, mutating: bool,
+    exact_root: bool = False,
 ) -> tuple[RulePack | None, list[str]]:
     """Locate, read and identity-check the workspace's pinned rule pack.
 
     Returns the pack (or None when the manifest pins none) and warnings. The
-    pack lives at ``$IDEV_STD_RELEASES_ROOT/packs/<name>/<release>`` and must
-    meet the same Git identity bar as the runtime release.
+    pack lives at ``<releases root>/packs/<name>/<release>`` and must meet the
+    same Git identity bar as the runtime release. The releases root is
+    ``IDEV_STD_RELEASES_ROOT``; without it (and without an exact root) the
+    global config and ``~/.idevstd/releases`` apply, as for the Go binary.
     """
     pin = manifest.get("rule_pack")
     if pin is None:
         return None, []
     name, release, revision = pin["name"], pin["release"], pin["revision"]
     releases_root = os.environ.get(runtime_locator.RELEASES_ROOT_ENV)
+    if not releases_root and not exact_root:
+        try:
+            fallback = runtime_locator.default_releases_root()
+        except runtime_locator.LocatorError as exc:
+            raise StandardsError("RULE_PACK_MISSING", f"rule pack {name}@{release}: {exc}") from exc
+        releases_root = fallback[0] if fallback else None
     if not releases_root or not Path(releases_root).is_absolute():
         raise StandardsError(
             "RULE_PACK_MISSING",
@@ -1868,7 +1877,8 @@ def _build_resolution_snapshot(
                 raise StandardsError("STANDARDS_DIRTY", "central standards checkout is dirty", {"standards_root": str(root)})
             warnings.append("central standards checkout is dirty")
     rule_pack, pack_warnings = _load_rule_pack(
-        manifest, core=validated, consumer_mode=consumer_mode, mutating=mutating
+        manifest, core=validated, consumer_mode=consumer_mode, mutating=mutating,
+        exact_root=bool(standards_root or os.environ.get("INHERE_DEV_STANDARDS_ROOT")),
     )
     warnings.extend(pack_warnings)
     # Profile expansion follows the pack load: a ``<pack>:<id>`` profile needs

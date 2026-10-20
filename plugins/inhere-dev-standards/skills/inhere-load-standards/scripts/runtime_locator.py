@@ -26,7 +26,14 @@ BOOTSTRAP_ADAPTER_VERSION = "1.0.0"
 PLUGIN_NAME = "inhere-dev-standards"
 RELEASES_ROOT_ENV = "IDEV_STD_RELEASES_ROOT"
 EXACT_ROOT_ENV = "INHERE_DEV_STANDARDS_ROOT"
+HOME_ENV = "IDEV_STD_HOME"
+CONFIG_ENV = "IDEV_STD_CONFIG"
+HOME_DIR_NAME = ".idevstd"
+CONFIG_FILE_NAME = "config.json"
+DEFAULT_RELEASES_DIR = "releases"
 DISPATCH_MARKER_ENV = "IDEV_STD_DISPATCHED_PLUGIN_ROOT"
+CONFIG_SCALAR_KEYS = ("releases_root", "python", "default_release")
+CONFIG_PACK_NAME_RE = re.compile(r"^[a-z][a-z0-9-]*$")
 SEMVER_RE = re.compile(r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$")
 REVISION_RE = re.compile(r"^[0-9a-f]{40}$")
 MANAGED_BLOCK_BEGIN = b"<!-- BEGIN INHERE DEV STANDARDS v:1 -->"
@@ -236,6 +243,118 @@ def _git_head(repository: Path) -> str:
     return revision
 
 
+def _global_home(environ: dict[str, str] | os._Environ[str]) -> Path:
+    """The global idevstd directory: IDEV_STD_HOME, else ~/.idevstd (Go route.Home)."""
+    explicit = environ.get(HOME_ENV)
+    if explicit:
+        if not _is_absolute(explicit):
+            raise LocatorError(
+                "STANDARDS_RELEASES_ROOT_MISSING", f"{HOME_ENV} must be an absolute path: {explicit}"
+            )
+        return Path(os.path.normpath(explicit))
+    try:
+        return Path.home() / HOME_DIR_NAME
+    except (RuntimeError, KeyError) as exc:
+        raise LocatorError(
+            "STANDARDS_RELEASES_ROOT_MISSING", f"cannot determine the home directory: {exc}"
+        ) from exc
+
+
+def _config_file(environ: dict[str, str] | os._Environ[str]) -> Path | None:
+    """The config file to read, in the same order as Go route.LocateConfig.
+
+    IDEV_STD_CONFIG > $IDEV_STD_HOME/config.json > the legacy
+    ~/.config/idev-std/config.json (read only). None means no file exists.
+    """
+    explicit = environ.get(CONFIG_ENV)
+    if explicit:
+        path = Path(os.path.normpath(explicit))
+        return path if path.is_file() else None
+    current = _global_home(environ) / CONFIG_FILE_NAME
+    if current.is_file():
+        return current
+    try:
+        legacy = Path.home() / ".config" / "idev-std" / CONFIG_FILE_NAME
+    except (RuntimeError, KeyError):
+        return None
+    return legacy if legacy.is_file() else None
+
+
+def _config_releases_root(path: Path | None) -> str:
+    """The config's releases_root, validating the file like Go route.LoadConfig."""
+    if path is None:
+        return ""
+
+    def invalid(detail: str) -> LocatorError:
+        return LocatorError("STANDARDS_RELEASES_ROOT_MISSING", f"config {path}: {detail}")
+
+    try:
+        document = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise invalid(f"cannot be read as JSON: {exc}") from exc
+    if not isinstance(document, dict):
+        raise invalid("is not a JSON object")
+    for key, value in document.items():
+        if key == "core":
+            if not isinstance(value, dict) or not all(isinstance(v, str) for v in value.values()):
+                raise invalid("core must be an object of strings")
+            unknown = sorted(set(value) - {"source"})
+            if unknown:
+                raise invalid(f"unknown key core.{unknown[0]}")
+        elif key == "packs":
+            if not isinstance(value, dict) or not all(
+                isinstance(entry, dict) and all(isinstance(v, str) for v in entry.values())
+                for entry in value.values()
+            ):
+                raise invalid("packs must map pack names to objects of strings")
+            for name, entry in value.items():
+                for sub in entry:
+                    if sub != "source" or not CONFIG_PACK_NAME_RE.match(name):
+                        raise invalid(f"unknown key packs.{name}.{sub}")
+        elif key in CONFIG_SCALAR_KEYS:
+            if not isinstance(value, str):
+                raise invalid(f"{key} must be a string")
+        else:
+            raise invalid(f"unknown key {key!r}")
+    return document.get("releases_root", "")
+
+
+def default_releases_root(
+    explicit: str | None = None, environ: dict[str, str] | os._Environ[str] | None = None
+) -> tuple[str, str] | None:
+    """Resolve the releases root with the same chain as the Go binary.
+
+    Returns (root, source) with source one of flag, env, config, default, or
+    None when nothing is configured. Priority: explicit argument >
+    IDEV_STD_RELEASES_ROOT > config releases_root > $IDEV_STD_HOME/releases
+    (default ~/.idevstd/releases). The built-in default only counts while the
+    directory exists, so an installed Plugin without a global home keeps its
+    previous behaviour. Callers apply this only when no environment variable
+    and no exact root selected a runtime.
+    """
+    environ = os.environ if environ is None else environ
+    chosen: tuple[str, str] | None = None
+    if explicit:
+        chosen = explicit, "flag"
+    elif environ.get(RELEASES_ROOT_ENV):
+        chosen = environ[RELEASES_ROOT_ENV], "env"
+    else:
+        from_config = _config_releases_root(_config_file(environ))
+        if from_config:
+            chosen = from_config, "config"
+        else:
+            default = _global_home(environ) / DEFAULT_RELEASES_DIR
+            if default.is_dir():
+                chosen = str(default), "default"
+    if chosen is None:
+        return None
+    if not _is_absolute(chosen[0]):
+        raise LocatorError(
+            "STANDARDS_RELEASES_ROOT_MISSING", f"releases root must be an absolute path: {chosen[0]}"
+        )
+    return os.path.normpath(chosen[0]), chosen[1]
+
+
 def _target_paths(plugin_root: Path) -> dict[str, Path]:
     loader = plugin_root / "skills" / "inhere-load-standards"
     return {
@@ -332,6 +451,14 @@ class RuntimeLocator:
 
         environment_collection = os.environ.get(RELEASES_ROOT_ENV)
         selected_collection = releases_root if releases_root is not None else environment_collection
+        if (
+            releases_root is None
+            and not environment_collection
+            and not explicit_plugin_root
+            and not os.environ.get(EXACT_ROOT_ENV)
+        ):
+            fallback = default_releases_root()
+            selected_collection = fallback[0] if fallback else None
         selected_release: str | None = None
         selection_source: str
         if explicit_plugin_root:

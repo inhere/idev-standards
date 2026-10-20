@@ -8,6 +8,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 
 PLUGIN_ROOT = Path(__file__).resolve().parents[2]
@@ -16,6 +17,7 @@ LOCATOR = (
 )
 RESOLVER = PLUGIN_ROOT / "skills" / "inhere-load-standards" / "scripts" / "standards.py"
 STARTUP_FIXTURE = Path(__file__).resolve().parent / "fixtures" / "startup-session-cases.json"
+RELEASES_ROOT_CASES = Path(__file__).resolve().parent / "fixtures" / "releases-root-cases.json"
 
 
 class RuntimeLocatorCliTests(unittest.TestCase):
@@ -480,6 +482,90 @@ class RuntimeLocatorCliTests(unittest.TestCase):
             self.assertEqual(
                 str((target / "plugins" / "inhere-dev-standards").resolve()), root_check["detail"]
             )
+
+
+    def _locator_module(self):
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location("runtime_locator_under_test", LOCATOR)
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = module
+        self.addCleanup(sys.modules.pop, spec.name, None)
+        spec.loader.exec_module(module)
+        return module
+
+    def test_default_releases_root_matches_the_shared_fallback_table(self) -> None:
+        module = self._locator_module()
+        for case in json.loads(RELEASES_ROOT_CASES.read_text(encoding="utf-8"))["cases"]:
+            with self.subTest(case=case["name"]), tempfile.TemporaryDirectory() as directory:
+                tmp = Path(directory).resolve().as_posix()
+                expand = lambda text: text.replace("{tmp}", tmp)  # noqa: E731
+                for relative in case.get("dirs", []):
+                    (Path(tmp) / relative).mkdir(parents=True)
+                for relative, body in case.get("files", {}).items():
+                    path = Path(tmp) / relative
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text(expand(json.dumps(body)), encoding="utf-8")
+                home = str(Path(tmp) / "home")
+                environment = {"HOME": home, "USERPROFILE": home}
+                environment.update({key: expand(value) for key, value in case["env"].items()})
+                with mock.patch.dict(os.environ, environment, clear=True):
+                    if case["expect"].get("error"):
+                        with self.assertRaises(module.LocatorError):
+                            module.default_releases_root(expand(case.get("flag", "")) or None)
+                        continue
+                    root, source = module.default_releases_root(expand(case.get("flag", "")) or None)
+                self.assertEqual(os.path.normpath(expand(case["expect"]["root"])), root)
+                self.assertEqual(case["expect"]["source"], source)
+
+    def test_built_in_default_only_counts_while_the_directory_exists(self) -> None:
+        module = self._locator_module()
+        with tempfile.TemporaryDirectory() as directory:
+            home = str(Path(directory) / "home")
+            with mock.patch.dict(os.environ, {"HOME": home, "USERPROFILE": home}, clear=True):
+                self.assertIsNone(module.default_releases_root())
+
+    def test_select_finds_the_pinned_release_under_the_global_home_without_environment(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            home = root / "home"
+            releases = home / ".idevstd" / "releases"
+            releases.mkdir(parents=True)
+            plugin, revision = self.create_runtime(releases)
+            workspace = self.create_workspace(root, "0.10.0", revision)
+            environment = {
+                key: value for key, value in os.environ.items()
+                if not key.startswith("IDEV_STD_") and key != "INHERE_DEV_STANDARDS_ROOT"
+            }
+            environment.update({"HOME": str(home), "USERPROFILE": str(home)})
+
+            completed = self.run_locator("select", "--workspace", str(workspace), env=environment)
+
+            self.assertEqual(0, completed.returncode, completed.stdout + completed.stderr)
+            payload = json.loads(completed.stdout)
+            self.assertEqual("workspace-release-pin", payload["selection_source"])
+            self.assertEqual(str(plugin.resolve()), payload["plugin_root"])
+
+    def test_exact_root_environment_disables_the_global_home_default(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            home = root / "home"
+            releases = home / ".idevstd" / "releases"
+            releases.mkdir(parents=True)
+            plugin, revision = self.create_runtime(releases)
+            workspace = self.create_workspace(root, "0.10.0", revision)
+            environment = {
+                key: value for key, value in os.environ.items() if not key.startswith("IDEV_STD_")
+            }
+            environment.update({
+                "HOME": str(home), "USERPROFILE": str(home),
+                "INHERE_DEV_STANDARDS_ROOT": str(plugin),
+            })
+
+            completed = self.run_locator("select", "--workspace", str(workspace), env=environment)
+
+            self.assertEqual(0, completed.returncode, completed.stdout + completed.stderr)
+            self.assertEqual("exact-environment", json.loads(completed.stdout)["selection_source"])
 
 
 if __name__ == "__main__":

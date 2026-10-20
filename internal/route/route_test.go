@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -314,4 +315,73 @@ func TestLocate(t *testing.T) {
 func jsonString(s string) string {
 	b, _ := json.Marshal(s)
 	return string(b)
+}
+
+// TestReleasesRootCasesTable runs the fallback table shared with the Python
+// locator (test_runtime_locator.py), so both chains stay identical.
+func TestReleasesRootCasesTable(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "plugins", "inhere-dev-standards", "scripts", "tests", "fixtures", "releases-root-cases.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var table struct {
+		Cases []struct {
+			Name   string            `json:"name"`
+			Dirs   []string          `json:"dirs"`
+			Files  map[string]any    `json:"files"`
+			Env    map[string]string `json:"env"`
+			Flag   string            `json:"flag"`
+			Expect struct {
+				Root   string `json:"root"`
+				Source string `json:"source"`
+				Error  bool   `json:"error"`
+			} `json:"expect"`
+		} `json:"cases"`
+	}
+	if err := json.Unmarshal(raw, &table); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range table.Cases {
+		t.Run(c.Name, func(t *testing.T) {
+			tmp := t.TempDir()
+			sub := func(s string) string { return strings.ReplaceAll(s, "{tmp}", filepath.ToSlash(tmp)) }
+			for _, d := range c.Dirs {
+				os.MkdirAll(filepath.Join(tmp, filepath.FromSlash(d)), 0o755)
+			}
+			for rel, body := range c.Files {
+				data, _ := json.Marshal(body)
+				path := filepath.Join(tmp, filepath.FromSlash(rel))
+				os.MkdirAll(filepath.Dir(path), 0o755)
+				os.WriteFile(path, []byte(sub(string(data))), 0o644)
+			}
+			vars := map[string]string{}
+			for k, v := range c.Env {
+				vars[k] = sub(v)
+			}
+			home := filepath.Join(tmp, "home")
+			hook := func() (string, error) { return home, nil }
+			loc, err := LocateConfig(env(vars), hook)
+			var values map[string]string
+			if err == nil {
+				values, err = LoadConfig(loc.ReadFrom)
+			}
+			var root, source string
+			if err == nil {
+				globalDir, _ := Home(env(vars), hook)
+				root, source, err = ReleasesRoot(sub(c.Flag), env(vars), values, globalDir)
+			}
+			if c.Expect.Error {
+				if err == nil {
+					t.Fatalf("expected an error, got %s (%s)", root, source)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := filepath.Clean(filepath.FromSlash(sub(c.Expect.Root))); root != want || source != c.Expect.Source {
+				t.Fatalf("got %s (%s), want %s (%s)", root, source, want, c.Expect.Source)
+			}
+		})
+	}
 }

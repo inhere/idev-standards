@@ -1,0 +1,245 @@
+{
+  "_comment": "Shared by internal/route (Go) and test_runtime_locator.py (Python): releases root fallback chain. {tmp} is a per-case temp dir and HOME is {tmp}/home. Default cases create the default directory because the Python locator only counts a built-in default that exists.",
+  "cases": [
+    {
+      "name": "built-in default under ~/.idevstd",
+      "dirs": [
+        "home/.idevstd/releases"
+      ],
+      "env": {},
+      "expect": {
+        "root": "{tmp}/home/.idevstd/releases",
+        "source": "default"
+      }
+    },
+    {
+      "name": "IDEV_STD_HOME relocates the default",
+      "dirs": [
+        "h2/releases"
+      ],
+      "env": {
+        "IDEV_STD_HOME": "{tmp}/h2"
+      },
+      "expect": {
+        "root": "{tmp}/h2/releases",
+        "source": "default"
+      }
+    },
+    {
+      "name": "config in the global home",
+      "dirs": [],
+      "files": {
+        "home/.idevstd/config.json": {
+          "releases_root": "{tmp}/cfgroot"
+        }
+      },
+      "env": {},
+      "expect": {
+        "root": "{tmp}/cfgroot",
+        "source": "config"
+      }
+    },
+    {
+      "name": "legacy config is read while the new file is absent",
+      "dirs": [],
+      "files": {
+        "home/.config/idev-std/config.json": {
+          "releases_root": "{tmp}/legacy"
+        }
+      },
+      "env": {},
+      "expect": {
+        "root": "{tmp}/legacy",
+        "source": "config"
+      }
+    },
+    {
+      "name": "new config wins over legacy",
+      "dirs": [
+        "home/.idevstd/releases"
+      ],
+      "files": {
+        "home/.config/idev-std/config.json": {
+          "releases_root": "{tmp}/legacy"
+        },
+        "home/.idevstd/config.json": {
+          "python": "python3"
+        }
+      },
+      "env": {},
+      "expect": {
+        "root": "{tmp}/home/.idevstd/releases",
+        "source": "default"
+      }
+    },
+    {
+      "name": "IDEV_STD_CONFIG wins over the home config",
+      "dirs": [],
+      "files": {
+        "home/.idevstd/config.json": {
+          "releases_root": "{tmp}/cfgroot"
+        },
+        "alt.json": {
+          "releases_root": "{tmp}/altroot"
+        }
+      },
+      "env": {
+        "IDEV_STD_CONFIG": "{tmp}/alt.json"
+      },
+      "expect": {
+        "root": "{tmp}/altroot",
+        "source": "config"
+      }
+    },
+    {
+      "name": "IDEV_STD_CONFIG disables the legacy read",
+      "dirs": [
+        "home/.idevstd/releases"
+      ],
+      "files": {
+        "home/.config/idev-std/config.json": {
+          "releases_root": "{tmp}/legacy"
+        }
+      },
+      "env": {
+        "IDEV_STD_CONFIG": "{tmp}/missing.json"
+      },
+      "expect": {
+        "root": "{tmp}/home/.idevstd/releases",
+        "source": "default"
+      }
+    },
+    {
+      "name": "environment wins over config",
+      "dirs": [],
+      "files": {
+        "home/.idevstd/config.json": {
+          "releases_root": "{tmp}/cfgroot"
+        }
+      },
+      "env": {
+        "IDEV_STD_RELEASES_ROOT": "{tmp}/envroot"
+      },
+      "expect": {
+        "root": "{tmp}/envroot",
+        "source": "env"
+      }
+    },
+    {
+      "name": "explicit flag wins over environment",
+      "dirs": [],
+      "env": {
+        "IDEV_STD_RELEASES_ROOT": "{tmp}/envroot"
+      },
+      "flag": "{tmp}/flagroot",
+      "expect": {
+        "root": "{tmp}/flagroot",
+        "source": "flag"
+      }
+    },
+    {
+      "name": "empty config releases_root falls through",
+      "dirs": [
+        "home/.idevstd/releases"
+      ],
+      "files": {
+        "home/.idevstd/config.json": {
+          "releases_root": ""
+        }
+      },
+      "env": {},
+      "expect": {
+        "root": "{tmp}/home/.idevstd/releases",
+        "source": "default"
+      }
+    },
+    {
+      "name": "nested keys are accepted",
+      "dirs": [],
+      "files": {
+        "home/.idevstd/config.json": {
+          "releases_root": "{tmp}/cfgroot",
+          "core": {
+            "source": "x"
+          },
+          "packs": {
+            "company": {
+              "source": "y"
+            }
+          }
+        }
+      },
+      "env": {},
+      "expect": {
+        "root": "{tmp}/cfgroot",
+        "source": "config"
+      }
+    },
+    {
+      "name": "unknown config key is an error",
+      "dirs": [],
+      "files": {
+        "home/.idevstd/config.json": {
+          "bogus": "x"
+        }
+      },
+      "env": {},
+      "expect": {
+        "error": true
+      }
+    },
+    {
+      "name": "unknown pack key is an error",
+      "dirs": [],
+      "files": {
+        "home/.idevstd/config.json": {
+          "packs": {
+            "company": {
+              "url": "x"
+            }
+          }
+        }
+      },
+      "env": {},
+      "expect": {
+        "error": true
+      }
+    },
+    {
+      "name": "non-string value is an error",
+      "dirs": [],
+      "files": {
+        "home/.idevstd/config.json": {
+          "python": 3
+        }
+      },
+      "env": {},
+      "expect": {
+        "error": true
+      }
+    },
+    {
+      "name": "relative config releases_root is an error",
+      "dirs": [],
+      "files": {
+        "home/.idevstd/config.json": {
+          "releases_root": "relative/dir"
+        }
+      },
+      "env": {},
+      "expect": {
+        "error": true
+      }
+    },
+    {
+      "name": "relative IDEV_STD_HOME is an error",
+      "dirs": [],
+      "env": {
+        "IDEV_STD_HOME": "relative"
+      },
+      "expect": {
+        "error": true
+      }
+    }
+  ]
+}

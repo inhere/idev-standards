@@ -38,7 +38,11 @@ class RulePackTestCase(unittest.TestCase):
         self.tmp = Path(self._tmp.name)
         self.releases_root = self.tmp / "releases"
         self.releases_root.mkdir()
-        env = mock.patch.dict(os.environ, {"IDEV_STD_RELEASES_ROOT": str(self.releases_root)})
+        env = mock.patch.dict(os.environ, {
+            "IDEV_STD_RELEASES_ROOT": str(self.releases_root),
+            "IDEV_STD_HOME": str(self.tmp / "no-home"),
+            "IDEV_STD_CONFIG": str(self.tmp / "no-config.json"),
+        })
         env.start()
         self.addCleanup(env.stop)
 
@@ -90,6 +94,17 @@ class RulePackReadAndIdentityTests(RulePackTestCase):
         with mock.patch.dict(os.environ, {}, clear=False):
             os.environ.pop("IDEV_STD_RELEASES_ROOT")
             self.assertCode("RULE_PACK_MISSING", lambda: self.load(self.manifest("a" * 40)))
+
+    def test_global_home_releases_root_applies_without_environment_or_exact_root(self) -> None:
+        home = self.tmp / "global-home"
+        _, revision = create_rule_pack_repo(home / "releases")
+        with mock.patch.dict(os.environ, {"IDEV_STD_HOME": str(home)}):
+            os.environ.pop("IDEV_STD_RELEASES_ROOT")
+            pack, _ = self.load(self.manifest(revision))
+            self.assertEqual("demo", pack.name)
+            exact = self.assertCode("RULE_PACK_MISSING", lambda: resolver._load_rule_pack(
+                self.manifest(revision), core=self.core, consumer_mode=True, mutating=False, exact_root=True))
+            self.assertIn("IDEV_STD_RELEASES_ROOT", str(exact))
 
     def test_invalid_pack_content(self) -> None:
         cases = {
