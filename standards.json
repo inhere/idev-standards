@@ -1,7 +1,7 @@
 {
   "$schema": "inhere-dev-standards://workspace-manifest/v1",
-  "standards_release": "1.0.0",
-  "standards_revision": "fcb776c9c3b24f77fb4de5d807d6264494863bc0",
+  "standards_release": "1.1.0",
+  "standards_revision": "f1e6bd955bcb474f64169bd0a299c708bd2c46f8",
   "exceptions": [],
   "local_context": [
     "workspace.md"
