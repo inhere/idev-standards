@@ -327,3 +327,6 @@ E2 满足完成定义 1–4 后，波次 A–E 完成并写完成总结（≤8 �
 | B4 | `b119113`、`4a7a297` | `init --rule-pack`；包身份校验同 `_load_rule_pack` |
 | B5 | `f5e6488`、`d53a790`、`ea723f2` | `pin`：无条件要求执行它的 release 为 clean/detached/self-contained；带 `--release` 须等于执行中的 release，apply 须带 expected revision；与 adopt 写入字节等价测试；只替换已有托管块 |
 | B6 | `d22c792`、`7ce2ccb` | `pack-diff`（规范化内容哈希；包名不同报 `RULE_PACK_INVALID`）；catalog capabilities 四项齐全；全量 658 全绿（监督复跑） |
+| C1 | `a48f0d6` | `internal/fetch`（非交互 git、镜像、锁、`--no-hardlinks` staging）；`pack add/install/list`；新增 `IDEV_STD_PACK_SOURCE_CONFLICT`；validator 只按 `core_min` 选 |
+| C2 | `191756e`、`6fe6c98` | init 由 Go 编排；`init --migration-target` 强制 consumer 校验（加固，含反向用例）；preview 也带 `--pin-current-revision` 使摘要与写入一致；stdout 恒为一个 JSON，摘要在 stderr |
+| C3 | `24fe78b` | `pack use`/`pack update`/`upgrade`；新增 `IDEV_STD_CORE_CAPABILITY_MISSING`、`IDEV_STD_PACK_NOT_PINNED`；全量 659 全绿（监督复跑）；监督决定：`pack use`/`pack update` 改为优先使用工作区当前 pin 的 release（已具备 `pin` 能力时不顺带升级核心），在 C4 批次修正 |
