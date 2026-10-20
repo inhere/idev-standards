@@ -96,6 +96,7 @@ func TestInstallArgumentRules(t *testing.T) {
 	}
 	ih = newInstallHarness(t)
 	ih.app.Getenv = func(string) string { return "" }
+	ih.app.UserHome = func() (string, error) { return "", errors.New("no home") }
 	if code := ih.app.Main([]string{"install"}); code != route.ExitError || ih.errorCode(t) != string(route.CodeReleasesRootMissing) {
 		t.Fatalf("missing root: %d %s", code, ih.stdout.String())
 	}

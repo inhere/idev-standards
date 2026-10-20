@@ -21,6 +21,7 @@ const (
 	CodeLocatorDispatchFailed    Code = "LOCATOR_DISPATCH_FAILED"
 	CodeReleaseOverrideRejected  Code = "RELEASE_OVERRIDE_REJECTED"
 	CodeDefaultReleaseUnresolved Code = "DEFAULT_RELEASE_UNRESOLVED"
+	CodeConfigInvalid            Code = "IDEV_STD_CONFIG_INVALID"
 
 	// install failures that happen before the embedded release's own
 	// promotion runs; promotion errors are passed through untouched.

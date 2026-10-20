@@ -263,8 +263,16 @@ func TestLocatorRefusalPassesThrough(t *testing.T) {
 func TestRoutingErrorsAreJsonExit3(t *testing.T) {
 	h := newHarness(t)
 	h.app.Getenv = func(string) string { return "" }
+	h.app.UserHome = func() (string, error) { return "", errors.New("no home") }
 	if code := h.app.Main([]string{"probe"}); code != route.ExitError || h.errorCode(t) != string(route.CodeReleasesRootMissing) {
 		t.Fatalf("missing root: %d %s", code, h.stdout.String())
+	}
+	h = newHarness(t)
+	h.app.Getenv = func(string) string { return "" }
+	// With no flag, env or config the root defaults to ~/.idevstd/releases.
+	if code := h.app.Main([]string{"probe"}); code != route.ExitError || h.errorCode(t) != string(route.CodeReleaseDirMissing) ||
+		!strings.Contains(h.stdout.String(), filepath.Join(h.home, route.HomeDirName, route.DefaultReleasesDir)) {
+		t.Fatalf("default root: %d %s", code, h.stdout.String())
 	}
 	h = newHarness(t)
 	h.app.Getwd = func() (string, error) { return t.TempDir(), nil }
@@ -329,8 +337,8 @@ func TestConfigReleasesRootWithoutEnv(t *testing.T) {
 	if code := h.app.Main([]string{"config", "set", "releases_root=" + root}); code != 0 {
 		t.Fatalf("config set: %d %s", code, h.stdout.String())
 	}
-	if _, err := os.Stat(filepath.Join(h.home, ".config", "idev-std", "config.json")); err != nil {
-		t.Fatal("config file must be written under ~/.config/idev-std/")
+	if _, err := os.Stat(filepath.Join(h.home, route.HomeDirName, route.ConfigFileName)); err != nil {
+		t.Fatal("config file must be written under ~/.idevstd/")
 	}
 	h.stdout.Reset()
 	if code := h.app.Main([]string{"config", "get", "releases_root"}); code != 0 || strings.TrimSpace(h.stdout.String()) != root {
@@ -388,7 +396,7 @@ func TestConfigValidationAndUnset(t *testing.T) {
 		t.Fatal("unset key must not be readable")
 	}
 	h.stdout.Reset()
-	if code := h.app.Main([]string{"config", "path"}); code != 0 || !strings.HasSuffix(strings.TrimSpace(h.stdout.String()), filepath.Join(".config", "idev-std", "config.json")) {
+	if code := h.app.Main([]string{"config", "path"}); code != 0 || !strings.HasSuffix(strings.TrimSpace(h.stdout.String()), filepath.Join(route.HomeDirName, route.ConfigFileName)) {
 		t.Fatalf("config path: %d %q", code, h.stdout.String())
 	}
 	h.stdout.Reset()
@@ -443,5 +451,26 @@ func TestUnboundUsesDefaultRelease(t *testing.T) {
 	json.Unmarshal(h.stdout.Bytes(), &report)
 	if report["workspace_pin"] != "0.19.0" || report["release_source"] != "" {
 		t.Fatalf("bound workspace report: %v", report)
+	}
+}
+
+func TestConfigWriteMigratesTheLegacyFile(t *testing.T) {
+	h := newHarness(t)
+	legacy := filepath.Join(h.home, ".config", "idev-std", "config.json")
+	route.SaveConfig(legacy, map[string]string{"python": "/opt/py"})
+	if code := h.app.Main([]string{"config", "set", route.PackSourceKey("company") + "=git@example.invalid:g/rules.git"}); code != 0 {
+		t.Fatalf("config set: %d %s", code, h.stdout.String())
+	}
+	var out map[string]any
+	json.Unmarshal(h.stdout.Bytes(), &out)
+	if out["migrated_from"] != legacy {
+		t.Fatalf("first write must report the migration: %v", out)
+	}
+	values, err := route.LoadConfig(filepath.Join(h.home, route.HomeDirName, route.ConfigFileName))
+	if err != nil || values["python"] != "/opt/py" || values[route.PackSourceKey("company")] == "" {
+		t.Fatalf("new file must carry the legacy values and the new key: %v %v", err, values)
+	}
+	if _, err := os.Stat(legacy); err != nil {
+		t.Fatal("the legacy file must be left in place")
 	}
 }

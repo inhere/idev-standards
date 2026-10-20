@@ -9,16 +9,23 @@ import (
 // collection root; its strict-SemVer children are immutable releases.
 const ReleasesRootEnv = "IDEV_STD_RELEASES_ROOT"
 
-// ReleasesRoot returns the configured releases root and where it came from:
-// an explicit flag wins over the environment, which wins over the global
-// config file. An empty result is a routing error.
-func ReleasesRoot(explicit string, getenv func(string) string, config map[string]string) (string, string, error) {
+// DefaultReleasesDir is the releases root inside the global directory.
+const DefaultReleasesDir = "releases"
+
+// ReleasesRoot returns the releases root and where it came from: an explicit
+// flag wins over the environment, which wins over the global config file,
+// which wins over <globalDir>/releases. An empty globalDir disables the
+// default (the caller could not determine a home directory).
+func ReleasesRoot(explicit string, getenv func(string) string, config map[string]string, globalDir string) (string, string, error) {
 	root, source := explicit, "flag"
 	if root == "" {
 		root, source = getenv(ReleasesRootEnv), "env"
 	}
 	if root == "" {
 		root, source = config["releases_root"], "config"
+	}
+	if root == "" && globalDir != "" {
+		root, source = filepath.Join(globalDir, DefaultReleasesDir), "default"
 	}
 	if root == "" {
 		return "", "", newError(CodeReleasesRootMissing,

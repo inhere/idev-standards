@@ -214,7 +214,7 @@ func (a *App) plan(cmd string, o options) (*plan, error) {
 		p.pluginRoot = filepath.Clean(o.standardsRoot)
 		return p, nil
 	}
-	root, source, err := route.ReleasesRoot(o.releasesRoot, a.Getenv, config)
+	root, source, err := a.releasesRoot(o.releasesRoot, config)
 	if err != nil {
 		return nil, err
 	}
@@ -454,7 +454,7 @@ func (a *App) releases(o options) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	root, _, err := route.ReleasesRoot(o.releasesRoot, a.Getenv, config)
+	root, _, err := a.releasesRoot(o.releasesRoot, config)
 	if err != nil {
 		return 0, err
 	}
@@ -482,27 +482,52 @@ func (a *App) releases(o options) (int, error) {
 	})
 }
 
-// loadConfig resolves and reads ~/.config/idev-std/config.json (or IDEV_STD_CONFIG).
-func (a *App) loadConfig() (string, map[string]string, error) {
-	home := a.UserHome
-	if home == nil {
-		home = os.UserHomeDir
+// userHome returns the hook for the user's home directory.
+func (a *App) userHome() func() (string, error) {
+	if a.UserHome == nil {
+		return os.UserHomeDir
 	}
-	path, err := route.ConfigPath(a.Getenv, home)
+	return a.UserHome
+}
+
+// globalDir returns the global idevstd directory, or "" when it cannot be
+// determined (the releases root then has no built-in default).
+func (a *App) globalDir() string {
+	dir, err := route.Home(a.Getenv, a.userHome())
+	if err != nil {
+		return ""
+	}
+	return dir
+}
+
+// releasesRoot resolves the releases root with the global-directory default.
+func (a *App) releasesRoot(flag string, config map[string]string) (string, string, error) {
+	return route.ReleasesRoot(flag, a.Getenv, config, a.globalDir())
+}
+
+// loadConfig resolves and reads the global config (see route.LocateConfig).
+// The returned path is the file writes go to.
+func (a *App) loadConfig() (string, map[string]string, error) {
+	loc, err := route.LocateConfig(a.Getenv, a.userHome())
 	if err != nil {
 		return "", nil, err
 	}
-	values, err := route.LoadConfig(path)
+	values, err := route.LoadConfig(loc.ReadFrom)
 	if err != nil {
-		return path, nil, err
+		return loc.Path, nil, err
 	}
-	return path, values, nil
+	return loc.Path, values, nil
 }
 
 // config implements `config set KEY=VALUE | get KEY | unset KEY | list | path`.
 // Values mirror environment variables and always lose to them.
 func (a *App) config(o options) (int, error) {
-	path, values, err := a.loadConfig()
+	loc, err := route.LocateConfig(a.Getenv, a.userHome())
+	if err != nil {
+		return 0, err
+	}
+	path := loc.Path
+	values, err := route.LoadConfig(loc.ReadFrom)
 	if err != nil {
 		return 0, err
 	}
@@ -516,8 +541,9 @@ func (a *App) config(o options) (int, error) {
 		fmt.Fprintln(a.Stdout, path)
 		return 0, nil
 	case "list":
-		return 0, writeJSON(a.Stdout, map[string]any{"config_path": path, "values": values,
-			"precedence": "flag > environment (" + route.ReleasesRootEnv + ", " + route.PythonEnv + ") > config"})
+		return 0, writeJSON(a.Stdout, map[string]any{"config_path": path, "read_from": loc.ReadFrom, "values": values,
+			"precedence": "flag > environment (" + route.ReleasesRootEnv + ", " + route.PythonEnv + ") > config > " +
+				filepath.Join("$"+route.HomeEnv, route.DefaultReleasesDir)})
 	case "get":
 		if len(args) != 2 {
 			a.usage()
@@ -527,7 +553,7 @@ func (a *App) config(o options) (int, error) {
 			fmt.Fprintln(a.Stdout, v)
 			return 0, nil
 		}
-		return 0, &route.Error{Code: route.CodeReleasesRootMissing, Message: fmt.Sprintf("config key %q is not set in %s", args[1], path)}
+		return 0, &route.Error{Code: route.CodeConfigInvalid, Message: fmt.Sprintf("config key %q is not set in %s", args[1], path)}
 	case "unset":
 		if len(args) != 2 {
 			a.usage()
@@ -537,7 +563,11 @@ func (a *App) config(o options) (int, error) {
 		if err := route.SaveConfig(path, values); err != nil {
 			return 0, err
 		}
-		return 0, writeJSON(a.Stdout, map[string]any{"config_path": path, "unset": args[1]})
+		out := map[string]any{"config_path": path, "unset": args[1]}
+		if loc.ReadFrom != "" && loc.ReadFrom != path {
+			out["migrated_from"] = loc.ReadFrom
+		}
+		return 0, writeJSON(a.Stdout, out)
 	case "set":
 		if len(args) != 2 || !strings.Contains(args[1], "=") {
 			a.usage()
@@ -555,10 +585,16 @@ func (a *App) config(o options) (int, error) {
 			return 0, err
 		}
 		note := ""
-		if env := a.Getenv(route.ConfigKeys[key]); env != "" && env != value {
-			note = fmt.Sprintf("environment %s=%s currently overrides this value", route.ConfigKeys[key], env)
+		if envName := route.ConfigKeys[key]; envName != "" {
+			if env := a.Getenv(envName); env != "" && env != value {
+				note = fmt.Sprintf("environment %s=%s currently overrides this value", envName, env)
+			}
 		}
-		return 0, writeJSON(a.Stdout, map[string]any{"config_path": path, "set": map[string]string{key: value}, "note": note})
+		out := map[string]any{"config_path": path, "set": map[string]string{key: value}, "note": note}
+		if loc.ReadFrom != "" && loc.ReadFrom != path {
+			out["migrated_from"] = loc.ReadFrom
+		}
+		return 0, writeJSON(a.Stdout, out)
 	default:
 		a.usage()
 		return 2, nil
@@ -618,11 +654,13 @@ Other subcommands:
   version                        print the idevstd version and the embedded runtime (or embedded=none)
   install [--releases-root <dir>] install the embedded runtime through its own promotion
   config set KEY=VALUE | get KEY | unset KEY | list | path
-                                 global config at ~/.config/idev-std/config.json (keys: releases_root, python);
-                                 an explicit flag or environment variable always wins over the config
+                                 global config at ~/.idevstd/config.json (keys: releases_root, python,
+                                 default_release, core.source, packs.<name>.source); an explicit flag or
+                                 environment variable always wins over the config
 
 Routing flags may appear anywhere: --workspace <dir>  --release <semver> (diagnostics only)
   --standards-root <plugin-root>  --releases-root <dir>
-Environment: IDEV_STD_RELEASES_ROOT (or config releases_root), IDEV_STD_PYTHON, IDEV_STD_TRACE=1, IDEV_STD_CONFIG
+Releases root: --releases-root > IDEV_STD_RELEASES_ROOT > config releases_root > ~/.idevstd/releases
+Environment: IDEV_STD_HOME (default ~/.idevstd), IDEV_STD_RELEASES_ROOT, IDEV_STD_PYTHON, IDEV_STD_CONFIG, IDEV_STD_TRACE=1
 `)
 }

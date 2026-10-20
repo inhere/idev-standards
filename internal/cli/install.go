@@ -44,7 +44,7 @@ func (a *App) install(o options) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	root, _, err := route.ReleasesRoot(flagRoot, a.Getenv, config)
+	root, _, err := a.releasesRoot(flagRoot, config)
 	if err != nil {
 		return 0, err
 	}

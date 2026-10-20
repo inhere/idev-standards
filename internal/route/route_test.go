@@ -22,27 +22,49 @@ func codeOf(t *testing.T, err error) Code {
 }
 
 func TestReleasesRoot(t *testing.T) {
-	if _, _, err := ReleasesRoot("", env(nil), nil); codeOf(t, err) != CodeReleasesRootMissing {
-		t.Fatal("missing env must be IDEV_STD_RELEASES_ROOT_MISSING")
+	if _, _, err := ReleasesRoot("", env(nil), nil, ""); codeOf(t, err) != CodeReleasesRootMissing {
+		t.Fatal("no source and no global dir must be IDEV_STD_RELEASES_ROOT_MISSING")
 	}
-	if _, _, err := ReleasesRoot("relative/dir", env(nil), nil); codeOf(t, err) != CodeReleasesRootMissing {
+	if _, _, err := ReleasesRoot("relative/dir", env(nil), nil, ""); codeOf(t, err) != CodeReleasesRootMissing {
 		t.Fatal("relative root must be rejected")
 	}
 	root := t.TempDir()
-	got, source, err := ReleasesRoot("", env(map[string]string{ReleasesRootEnv: root}), nil)
+	got, source, err := ReleasesRoot("", env(map[string]string{ReleasesRootEnv: root}), nil, "")
 	if err != nil || got != filepath.Clean(root) || source != "env" {
 		t.Fatalf("env root: %v %q %s", err, got, source)
 	}
 	other := t.TempDir()
-	if got, source, _ := ReleasesRoot(other, env(map[string]string{ReleasesRootEnv: root}), nil); got != filepath.Clean(other) || source != "flag" {
+	if got, source, _ := ReleasesRoot(other, env(map[string]string{ReleasesRootEnv: root}), nil, ""); got != filepath.Clean(other) || source != "flag" {
 		t.Fatal("explicit root must win over the environment")
 	}
 	fromConfig := t.TempDir()
-	if got, source, _ := ReleasesRoot("", env(nil), map[string]string{"releases_root": fromConfig}); got != filepath.Clean(fromConfig) || source != "config" {
+	if got, source, _ := ReleasesRoot("", env(nil), map[string]string{"releases_root": fromConfig}, ""); got != filepath.Clean(fromConfig) || source != "config" {
 		t.Fatal("config must supply the root when flag and env are absent")
 	}
-	if got, source, _ := ReleasesRoot("", env(map[string]string{ReleasesRootEnv: root}), map[string]string{"releases_root": fromConfig}); got != filepath.Clean(root) || source != "env" {
+	if got, source, _ := ReleasesRoot("", env(map[string]string{ReleasesRootEnv: root}), map[string]string{"releases_root": fromConfig}, ""); got != filepath.Clean(root) || source != "env" {
 		t.Fatal("environment must win over the config file")
+	}
+	global := t.TempDir()
+	if got, source, _ := ReleasesRoot("", env(nil), map[string]string{"releases_root": fromConfig}, global); got != filepath.Clean(fromConfig) || source != "config" {
+		t.Fatal("config must win over the global-directory default")
+	}
+	if got, source, err := ReleasesRoot("", env(nil), nil, global); err != nil || got != filepath.Join(global, DefaultReleasesDir) || source != "default" {
+		t.Fatalf("global-directory default: %v %q %s", err, got, source)
+	}
+}
+
+func TestHome(t *testing.T) {
+	home := t.TempDir()
+	hook := func() (string, error) { return home, nil }
+	if got, err := Home(env(nil), hook); err != nil || got != filepath.Join(home, HomeDirName) {
+		t.Fatalf("default home: %v %q", err, got)
+	}
+	explicit := t.TempDir()
+	if got, err := Home(env(map[string]string{HomeEnv: explicit}), hook); err != nil || got != filepath.Clean(explicit) {
+		t.Fatalf("IDEV_STD_HOME: %v %q", err, got)
+	}
+	if _, err := Home(env(map[string]string{HomeEnv: "relative"}), hook); codeOf(t, err) != CodeConfigInvalid {
+		t.Fatal("relative IDEV_STD_HOME must be rejected")
 	}
 }
 
@@ -144,37 +166,84 @@ func TestFindPythonOrder(t *testing.T) {
 
 func TestConfigFile(t *testing.T) {
 	home := t.TempDir()
-	path, err := ConfigPath(env(nil), func() (string, error) { return home, nil })
-	if err != nil || path != filepath.Join(home, ".config", "idev-std", "config.json") {
-		t.Fatalf("config path: %v %q", err, path)
+	hook := func() (string, error) { return home, nil }
+	loc, err := LocateConfig(env(nil), hook)
+	if err != nil || loc.Path != filepath.Join(home, HomeDirName, ConfigFileName) || loc.ReadFrom != "" {
+		t.Fatalf("config location: %v %+v", err, loc)
 	}
-	if p, _ := ConfigPath(env(map[string]string{ConfigEnv: "/x/cfg.json"}), func() (string, error) { return home, nil }); p != filepath.Clean("/x/cfg.json") {
-		t.Fatal("IDEV_STD_CONFIG must override the config path")
+	if loc.Legacy != filepath.Join(home, ".config", "idev-std", "config.json") {
+		t.Fatalf("legacy location: %q", loc.Legacy)
 	}
-	values, err := LoadConfig(path)
+	if l, _ := LocateConfig(env(map[string]string{ConfigEnv: "/x/cfg.json"}), hook); l.Path != filepath.Clean("/x/cfg.json") || l.Legacy != "" {
+		t.Fatal("IDEV_STD_CONFIG must override the config path and disable the legacy read")
+	}
+	path := loc.Path
+	values, err := LoadConfig(loc.ReadFrom)
 	if err != nil || len(values) != 0 {
 		t.Fatalf("missing config must be empty: %v %v", err, values)
 	}
-	if err := SaveConfig(path, map[string]string{"releases_root": "/r"}); err != nil {
+	want := map[string]string{
+		"releases_root": "/r", CoreSourceKey: "https://example.invalid/core.git",
+		PackSourceKey("company"): "git@example.invalid:g/rules.git",
+	}
+	if err := SaveConfig(path, want); err != nil {
 		t.Fatal(err)
 	}
+	raw, _ := os.ReadFile(path)
+	var doc map[string]any
+	if err := json.Unmarshal(raw, &doc); err != nil || doc["packs"] == nil || doc["core"] == nil {
+		t.Fatalf("config must be nested JSON: %v %s", err, raw)
+	}
 	values, err = LoadConfig(path)
-	if err != nil || values["releases_root"] != "/r" {
+	if err != nil || len(values) != len(want) {
 		t.Fatalf("round trip: %v %v", err, values)
 	}
-	os.WriteFile(path, []byte(`{"bogus": "x"}`), 0o644)
-	if _, err := LoadConfig(path); codeOf(t, err) != CodeReleasesRootMissing {
-		t.Fatal("unknown keys must be rejected")
+	for k, v := range want {
+		if values[k] != v {
+			t.Fatalf("round trip %s: %q", k, values[k])
+		}
 	}
-	os.WriteFile(path, []byte(`not json`), 0o644)
-	if _, err := LoadConfig(path); codeOf(t, err) != CodeReleasesRootMissing {
-		t.Fatal("malformed config must be rejected, not ignored")
+	if names := PackNames(values); len(names) != 1 || names[0] != "company" {
+		t.Fatalf("pack names: %v", names)
 	}
-	if err := ValidateConfigValue("releases_root", "relative"); codeOf(t, err) != CodeReleasesRootMissing {
+	for name, body := range map[string]string{
+		"unknown key":      `{"bogus": "x"}`,
+		"not json":         `not json`,
+		"non-string value": `{"python": 3}`,
+		"unknown core key": `{"core": {"url": "x"}}`,
+		"unknown pack key": `{"packs": {"company": {"url": "x"}}}`,
+		"bad pack name":    `{"packs": {"Company": {"source": "x"}}}`,
+	} {
+		os.WriteFile(path, []byte(body), 0o644)
+		if _, err := LoadConfig(path); codeOf(t, err) != CodeConfigInvalid {
+			t.Fatalf("%s must be IDEV_STD_CONFIG_INVALID", name)
+		}
+	}
+	if err := ValidateConfigValue("releases_root", "relative"); codeOf(t, err) != CodeConfigInvalid {
 		t.Fatal("relative releases_root must be rejected")
 	}
-	if err := ValidateConfigValue("nope", "/x"); codeOf(t, err) != CodeReleasesRootMissing {
+	if err := ValidateConfigValue("nope", "/x"); codeOf(t, err) != CodeConfigInvalid {
 		t.Fatal("unknown key must be rejected")
+	}
+	if err := ValidateConfigValue(PackSourceKey("company"), "git@x:y.git"); err != nil {
+		t.Fatalf("pack source key must be accepted: %v", err)
+	}
+}
+
+func TestLegacyConfigIsReadUntilTheNewFileExists(t *testing.T) {
+	home := t.TempDir()
+	hook := func() (string, error) { return home, nil }
+	legacy := filepath.Join(home, ".config", "idev-std", "config.json")
+	os.MkdirAll(filepath.Dir(legacy), 0o755)
+	os.WriteFile(legacy, []byte(`{"releases_root": "/legacy"}`), 0o644)
+	loc, _ := LocateConfig(env(nil), hook)
+	if loc.ReadFrom != legacy {
+		t.Fatalf("legacy file must be read while the new one is absent: %+v", loc)
+	}
+	os.MkdirAll(filepath.Dir(loc.Path), 0o755)
+	os.WriteFile(loc.Path, []byte(`{"python": "/p"}`), 0o644)
+	if loc, _ = LocateConfig(env(nil), hook); loc.ReadFrom != loc.Path {
+		t.Fatalf("new file must win once it exists: %+v", loc)
 	}
 }
 
