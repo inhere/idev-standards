@@ -22,7 +22,7 @@ type packManifest struct {
 	CoreMin string `json:"core_min"`
 }
 
-// pack dispatches `idevstd pack add|install|list`.
+// pack dispatches `idevstd pack add|install|list|use|update`.
 func (a *App) pack(o options) (int, error) {
 	if len(o.rest) == 0 {
 		a.usage()
@@ -36,6 +36,10 @@ func (a *App) pack(o options) (int, error) {
 		return a.packInstall(args)
 	case "list":
 		return a.packList(args)
+	case "use":
+		return a.packUse(args)
+	case "update":
+		return a.packUpdate(args)
 	default:
 		a.usage()
 		return 2, nil
