@@ -54,71 +54,80 @@ func (a *App) packAdd(args []string) (int, error) {
 		a.usage()
 		return 2, nil
 	}
-	source := f.pos[0]
-	configPath, config, err := a.loadConfig()
+	result, err := a.registerPack(f.pos[0], f.bools["--replace"])
 	if err != nil {
 		return 0, err
+	}
+	return 0, writeJSON(a.Stdout, result)
+}
+
+// registerPack validates a pack source and records it in the config; the pack
+// name comes from rule-pack.json at the highest SemVer tag.
+func (a *App) registerPack(source string, replace bool) (map[string]string, error) {
+	configPath, config, err := a.loadConfig()
+	if err != nil {
+		return nil, err
 	}
 	client, err := a.newClient()
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
 	if _, err := a.LookPath("git"); err != nil {
-		return 0, stagingError("git not found on PATH: %v", err)
+		return nil, stagingError("git not found on PATH: %v", err)
 	}
 	remote, fetchErr := client.RemoteTags(source)
 	if fetchErr != nil {
-		return 0, fetchErr
+		return nil, fetchErr
 	}
 	latest, found := fetch.Highest(remote)
 	if !found {
-		return 0, &route.Error{Code: route.CodePackTagMissing,
+		return nil, &route.Error{Code: route.CodePackTagMissing,
 			Message: fmt.Sprintf("%s has no SemVer tag (v<major>.<minor>.<patch>)", source),
 			Next:    "ask the pack maintainer to tag a release, then run: idevstd pack add " + source}
 	}
 	token, err := randomToken()
 	if err != nil {
-		return 0, stagingError("cannot create a staging token: %v", err)
+		return nil, stagingError("cannot create a staging token: %v", err)
 	}
 	probe := client.MirrorDir(fetch.KindPack, ".add-"+token)
 	defer installRemoveAll(probe)
 	if fetchErr := client.Sync(probe, source); fetchErr != nil {
-		return 0, fetchErr
+		return nil, fetchErr
 	}
 	tag, _, err := client.LocalTag(probe, latest.Version)
 	if err != nil {
-		return 0, fetch.FetchFailed(source, err.Error())
+		return nil, fetch.FetchFailed(source, err.Error())
 	}
 	raw, err := client.Show(probe, tag.Commit, "rule-pack.json")
 	if err != nil {
-		return 0, &route.Error{Code: route.CodePackTagMissing,
+		return nil, &route.Error{Code: route.CodePackTagMissing,
 			Message: fmt.Sprintf("tag %s of %s has no rule-pack.json: %v", tag.Name, source, err),
 			Next:    "ask the pack maintainer for a tag that contains rule-pack.json"}
 	}
 	var manifest packManifest
 	if json.Unmarshal(raw, &manifest) != nil || !packNameRe.MatchString(manifest.Name) {
-		return 0, &route.Error{Code: route.CodePackTagMissing,
+		return nil, &route.Error{Code: route.CodePackTagMissing,
 			Message: fmt.Sprintf("rule-pack.json at tag %s of %s has no valid name", tag.Name, source),
 			Next:    "ask the pack maintainer to fix rule-pack.json"}
 	}
 	name := manifest.Name
 	existing := config[route.PackSourceKey(name)]
-	if existing != "" && existing != source && !f.bools["--replace"] {
-		return 0, &route.Error{Code: route.CodePackSourceConflict,
+	if existing != "" && existing != source && !replace {
+		return nil, &route.Error{Code: route.CodePackSourceConflict,
 			Message: fmt.Sprintf("pack %s is already registered with source %s", name, existing),
 			Next:    "idevstd pack add " + shellQuote(source) + " --replace"}
 	}
 	unlock, lockErr := client.Lock(fetch.KindPack, name)
 	if lockErr != nil {
-		return 0, lockErr
+		return nil, lockErr
 	}
 	defer unlock()
 	mirror := client.MirrorDir(fetch.KindPack, name)
 	if err := installRemoveAll(mirror); err != nil {
-		return 0, fetch.FetchFailed(mirror, "cannot replace the old mirror: "+err.Error())
+		return nil, fetch.FetchFailed(mirror, "cannot replace the old mirror: "+err.Error())
 	}
 	if err := os.Rename(probe, mirror); err != nil {
-		return 0, fetch.FetchFailed(mirror, "cannot move the new mirror into place: "+err.Error())
+		return nil, fetch.FetchFailed(mirror, "cannot move the new mirror into place: "+err.Error())
 	}
 	status := "ADDED"
 	if existing == source {
@@ -126,12 +135,12 @@ func (a *App) packAdd(args []string) (int, error) {
 	}
 	config[route.PackSourceKey(name)] = source
 	if err := route.SaveConfig(configPath, config); err != nil {
-		return 0, err
+		return nil, err
 	}
-	return 0, writeJSON(a.Stdout, map[string]string{
+	return map[string]string{
 		"status": status, "pack": name, "source": source,
 		"latest_version": latest.Version, "config_path": configPath,
-	})
+	}, nil
 }
 
 // parsePackSpec splits `name[@version]`.

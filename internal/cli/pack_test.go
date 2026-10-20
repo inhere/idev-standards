@@ -36,6 +36,9 @@ type orch struct {
 	// promotionPreview overrides the promotion preview answer.
 	promotionPreview func(args []string) (string, int)
 	sourceProblems   []string // what the fake promotion found wrong with a staged source
+	pythonVersion    string   // answer to the interpreter version probe; default 3.12.1
+	codexList        string   // stdout of `codex plugin list`
+	codexCalls       int
 }
 
 const (
@@ -157,6 +160,10 @@ func (o *orch) run(name string, args []string, extraEnv []string) (route.Command
 		}
 		return res, err
 	}
+	if name == "codex" {
+		o.codexCalls++
+		return route.CommandResult{Stdout: []byte(o.codexList)}, nil
+	}
 	script, rest := "", []string(nil)
 	for i, a := range args {
 		if strings.HasSuffix(a, ".py") {
@@ -165,6 +172,14 @@ func (o *orch) run(name string, args []string, extraEnv []string) (route.Command
 		}
 	}
 	switch script {
+	case "":
+		if contains(args, "-c") {
+			version := o.pythonVersion
+			if version == "" {
+				version = "3.12.1"
+			}
+			return route.CommandResult{Stdout: []byte(version + "\n")}, nil
+		}
 	case "runtime_locator.py":
 		release := argAfter(rest, "--release")
 		caps, ok := o.locators[release]

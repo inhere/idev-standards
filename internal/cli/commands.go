@@ -1,7 +1,7 @@
 // Package cli maps idevstd subcommands onto the selected release's scripts.
 // The subcommand names mirror the canonical Loader one-to-one (GW-D03); the
 // Go-local commands are locate, releases, which, version, config, install,
-// init, pack, upgrade and sync (these orchestrate fetching and the release's own
+// init, pack, upgrade, sync, setup and check (these orchestrate fetching and the release's own
 // scripts; they never decide identity).
 package cli
 
@@ -61,6 +61,8 @@ type App struct {
 	// ProbeAtomic overrides the atomic-create probe of the releases root that
 	// write commands run first; nil means the real probe.
 	ProbeAtomic func(root string) error
+	// CheckTimeout bounds each pack access check of `check`; zero means the default.
+	CheckTimeout time.Duration
 
 	invocation []string // the command line being run, for host-execution hints
 }
@@ -168,6 +170,10 @@ func (a *App) dispatch(cmd string, o options) (int, error) {
 		return a.upgrade(o)
 	case cmd == "sync":
 		return a.sync(o)
+	case cmd == "check":
+		return a.check(o)
+	case cmd == "setup":
+		return a.setup(o)
 	case cmd == "releases":
 		return a.releases(o)
 	case cmd == "which":
@@ -687,6 +693,10 @@ Other subcommands:
   pack update [--to <ver>]       install the newest pack tag, show the rule differences, pin it [--yes]
   upgrade [--to <ver>]           move the workspace core pin to the newest installed core [--yes]
   sync                           install the core and rule pack the current workspace pin needs
+  setup [--pack <git url>] [--no-shims]
+                                 once per machine: create ~/.idevstd, install the embedded core, register a rule
+                                 pack source, install the user-scope skill shims, then run check
+  check [--workspace <dir>]      report OK/WARN/FAIL per item with the fixing command (exit 3 on FAIL)
   config set KEY=VALUE | get KEY | unset KEY | list | path
                                  global config at ~/.idevstd/config.json (keys: releases_root, python,
                                  default_release, core.source, packs.<name>.source); an explicit flag or

@@ -73,6 +73,14 @@ var defaultNext = map[Code]string{
 
 func (e *Error) Error() string { return fmt.Sprintf("%s: %s", e.Code, e.Message) }
 
+// NextCommand is the recovery command: the explicit Next, else the code's default.
+func (e *Error) NextCommand() string {
+	if e.Next != "" {
+		return e.Next
+	}
+	return defaultNext[e.Code]
+}
+
 // JSON renders the error as the single-line payload the contract promises.
 func (e *Error) JSON() string {
 	out := *e
