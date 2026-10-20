@@ -339,6 +339,10 @@ E2 满足完成定义 1–4 后，波次 A–E 完成并写完成总结（≤8 �
 | E1 修正 | `9b7b383`、`c1ef68d` | 首次主机 E1 发现：setup 在已绑定（pin 其他版本）目录下安装 user-scope shim 时被工作区 pin 拦下（`SESSION_FINGERPRINT_CHANGED`）；user-scope `skill-shims` 不做按 pin 的派发，Locator 新增仅限 `skill-shims` 的 `--user-scope`（不读工作区 pin，目标完整校验）；全量 662 全绿 |
 | E1 | 主机 job `20261020-215135-ad9391f2` | 一次性 clone 构建 `idevstd 0.4.0 (50f2a14) embedded=1.1.0`，临时 HOME、无 `IDEV_STD_*`：setup（shim APPLIED）→ init 预览/`--yes` → load（hash、包规则下发）→ 包 v1.0.1 → `pack update`（核心不变、fingerprint 变化）→ 删 releases 后 load 提示 `idevstd sync` → sync → 1.0.0 工作区经 `core.source` sync、load、`pack use`（核心升 1.1.0、包已 pin）→ 不可达来源报 `IDEV_STD_PACK_FETCH_FAILED` 带 next → check；38/38 通过（前两次失败为脚本问题与上行 bug） |
 | E2 | 主机 job `20261020-212536-8b29d7b7` | 6 个业务工作区 idevstd 0.3.0 与 0.4.0 的 `which`、`resolve --response full`（explain/implement）完全相同（release 1.0.0、revision、effective_rules） |
+| F1 | `fc0a716`、`f1e6bd9`，tag `v1.1.0`（本地） | `prepare 1.1.0` APPLIED；纠正提交（用户批准）：版本面计数排除恰好等于 1.1.0 的模板版本面，仅改测试；构建 `idevstd 0.4.0 (f1e6bd9) embedded=1.1.0` 三平台 |
+| F2 | 主机 job `20261020-231526-f277ff0f`、`7e5986d`、主机 job `20261021-001131-f33b7fad` | publish 1.1.0 APPLIED（doctor PASS）；中央仓库 adopt 1.1.0（probe BOUND、hash VERIFIED、doctor PASS）；refresh-cache APPLIED（Codex 经 release_flow 重新注册，shims claude/universal VERIFIED）；全量 662 全绿 |
+| F3 | 主机 job `20261021-002211-30bdad1f` | 主机 `D:\env\bin\idevstd.exe` 与容器 `idevstd` 均为 0.4.0；旧 `idev-std` 未动 |
+| F4 | 主机 job `20261021-002332-12069b4a` | 6 个业务工作区 `idevstd upgrade --yes` 1.0.0 → 1.1.0，各自提交仅含 `standards.json`、`CLAUDE.md`（托管块默认 releases root 一句）；explain/implement 规则 ID 前后相同 |
 
 完成总结（波次 A–E）：
 
@@ -347,4 +351,4 @@ E2 满足完成定义 1–4 后，波次 A–E 完成并写完成总结（≤8 �
 3. idevstd 新增 fetch、pack、init 编排、upgrade、sync、check、setup、主机执行检测与错误 `next` 字段。
 4. 一次性 clone 中 `prepare 1.1.0` 演练通过；发版前置修正已合入主仓库。
 5. 完成定义 1–4 均满足：全量 662 全绿、validate PASS、go test 通过；E1 38/38；E2 6/6 相同。
-6. 未做（波次 F，逐项授权）：真实 1.1.0 prepare/tag/publish、中央与业务工作区迁移、0.4.0 安装、push 与 GitHub Release。
+6. 波次 F1–F4 已完成（见进度表）；未做（F5，逐项授权）：push、tag 推送与 GitHub Release、包仓库远端。
