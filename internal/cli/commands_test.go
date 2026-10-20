@@ -489,3 +489,24 @@ func TestRoutingErrorsCarryOneRecoveryCommand(t *testing.T) {
 		t.Fatalf("error must be a single line: %q", h.stdout.String())
 	}
 }
+
+func TestScriptPathMapping(t *testing.T) {
+	root := filepath.Join("p", "root")
+	cases := map[string]string{
+		"validate_document":  filepath.Join(root, "skills", "inhere-doc-workflow", "scripts", "validate_document.py"),
+		"continuation_check": filepath.Join(root, "scripts", "continuation_check.py"),
+	}
+	for name, want := range cases {
+		if got := route.PluginScriptPath(root, name); got != want {
+			t.Fatalf("%s: %q want %q", name, got, want)
+		}
+	}
+	h := newHarness(t)
+	if code := h.app.Main([]string{"script", "validate_document", "--kind", "design", "d.md"}); code != 0 {
+		t.Fatalf("validate_document must be whitelisted: %d %s", code, h.stdout.String())
+	}
+	want := "python3 " + route.PluginScriptPath(h.pluginRoot(), "validate_document") + " --kind design d.md"
+	if joined(h.execs[0]) != want || !strings.Contains(want, "inhere-doc-workflow") {
+		t.Fatalf("exec %q want %q", joined(h.execs[0]), want)
+	}
+}

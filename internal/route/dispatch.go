@@ -36,8 +36,25 @@ func TrustedLauncherPath(pluginRoot string) string {
 	return filepath.Join(pluginRoot, LoaderScriptsRel, TrustedLauncherFile)
 }
 
-// PluginScriptPath returns <plugin-root>/scripts/<name>.py.
+// ScriptPaths maps each whitelisted `script <name>` to its tracked location
+// relative to the Plugin root (GW-D05). Most live under scripts/; a Skill's
+// own script keeps its Skill-relative path.
+var ScriptPaths = map[string]string{
+	"continuation_check":         "scripts/continuation_check.py",
+	"codex_continuation_wrapper": "scripts/codex_continuation_wrapper.py",
+	"runtime_release_promotion":  "scripts/runtime_release_promotion.py",
+	"git_candidate_revision":     "scripts/git_candidate_revision.py",
+	"validate_project":           "scripts/validate_project.py",
+	"release_flow":               "scripts/release_flow.py",
+	"validate_document":          "skills/inhere-doc-workflow/scripts/validate_document.py",
+}
+
+// PluginScriptPath returns <plugin-root>/<ScriptPaths[name]>, falling back to
+// <plugin-root>/scripts/<name>.py for names outside the map.
 func PluginScriptPath(pluginRoot, name string) string {
+	if rel, ok := ScriptPaths[name]; ok {
+		return filepath.Join(pluginRoot, filepath.FromSlash(rel))
+	}
 	return filepath.Join(pluginRoot, PluginScriptsRel, name+".py")
 }
 

@@ -68,8 +68,10 @@ design 或 plan 超过 1200 行，或作为单文件无法安全执行时，创�
 有本地提交授权时，先验证并精确提交文档，再从选定 runtime 生成 candidate：
 
 ```text
-python <plugin-root>/scripts/git_candidate_revision.py --git-root <absolute-repo> --subject-path <relative-document> --kind plan
+idevstd script git_candidate_revision --git-root <absolute-repo> --subject-path <relative-document> --kind plan
 ```
+
+没有 `idevstd` 时回退为直接运行 `python <plugin-root>/scripts/git_candidate_revision.py`（参数相同）。
 
 使用输出的 candidate 四字段，不手填 hash，不为无语义变化的身份修正升级版本或重复索取批准（SR1412）。
 approval evidence 仍来自用户，命令成功不产生批准。历史无版本文档继续走原有只读兼容证明。
@@ -77,7 +79,9 @@ approval evidence 仍来自用户，命令成功不产生批准。历史无版�
 对生成文件运行随附 validator：
 
 ```text
-python scripts/validate_document.py --kind <design|plan|review|runbook> <document-path>
+idevstd script validate_document --kind <design|plan|review|runbook> <document-path>
 ```
+
+没有 `idevstd` 时回退为直接运行 `python <plugin-root>/skills/inhere-doc-workflow/scripts/validate_document.py`（参数相同）。
 
 拆分文档使用 `--kind split-index` 验证索引，并按类型验证每个子文档。解决所有报告错误后才能称文档完成。报告路由路径、所选合同/模板版本、验证结果，以及仍待处理的人工计划 Gate。

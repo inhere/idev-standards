@@ -27,11 +27,9 @@ var releaseOverrideAllowed = map[string]bool{
 	"locate": true, "which": true, "doctor": true, "pickup-status": true, "validate": true,
 }
 
-// Tracked Plugin scripts reachable through `script <name>` (GW-D05).
-var scriptWhitelist = map[string]bool{
-	"continuation_check": true, "codex_continuation_wrapper": true, "runtime_release_promotion": true,
-	"git_candidate_revision": true, "validate_project": true, "release_flow": true,
-}
+// Tracked Plugin scripts reachable through `script <name>` (GW-D05); the
+// name -> Plugin-root-relative path mapping lives in route.ScriptPaths.
+var scriptWhitelist = route.ScriptPaths
 
 // TraceEnv makes the binary print the final command line to stderr.
 const TraceEnv = "IDEV_STD_TRACE"
@@ -332,7 +330,7 @@ func (a *App) script(o options) (int, error) {
 		_, err := a.plan("script", o)
 		return 0, err
 	}
-	if !scriptWhitelist[name] {
+	if _, ok := scriptWhitelist[name]; !ok {
 		return 0, &route.Error{Code: route.CodeLocatorDispatchFailed,
 			Message: fmt.Sprintf("script %q is not in the tracked whitelist: %s", name, strings.Join(sortedKeys(scriptWhitelist), ", "))}
 	}
@@ -610,7 +608,7 @@ func writeJSON(w io.Writer, v any) error {
 	return err
 }
 
-func sortedKeys(m map[string]bool) []string {
+func sortedKeys[V any](m map[string]V) []string {
 	keys := make([]string, 0, len(m))
 	for k := range m {
 		keys = append(keys, k)
