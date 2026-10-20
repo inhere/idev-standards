@@ -3521,6 +3521,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     raw_argv = list(argv) if argv is not None else sys.argv[1:]
     args = build_parser().parse_args(raw_argv)
     try:
+        if args.command == "init" and getattr(args, "migration_target", False):
+            # A migration target is never an arbitrary checkout: it always gets
+            # the clean, detached, self-contained check of consumer mode, even
+            # when the caller forgot the flag.
+            args.consumer_mode = True
         _preflight_task_argument_shape(getattr(args, "task", None))
         dispatched = _dispatch_collection_target(raw_argv, args)
         if dispatched is not None:

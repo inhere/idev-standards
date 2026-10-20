@@ -158,6 +158,21 @@ class MigrationTargetTests(unittest.TestCase):
         self.assertEqual(2, code, payload)
         self.assertEqual("STANDARDS_RELEASE_REQUIRED", payload["code"])
 
+    def test_migration_target_implies_the_consumer_check_without_the_flag(self) -> None:
+        arguments = [
+            "init", "--workspace", str(self.workspace), "--profile", "ai-workspace",
+            "--release", "1.1.0", "--migration-target",
+        ]
+        (self.modern_plugin / "extra.txt").write_text("dirty\n", encoding="utf-8")
+        code, payload = run_json(self.modern_plugin / RESOLVER_RELATIVE, arguments, self.environment)
+        self.assertEqual((2, "STANDARDS_DIRTY"), (code, payload["code"]), payload)
+        (self.modern_plugin / "extra.txt").unlink()
+        subprocess.run(
+            ["git", "checkout", "--quiet", "-b", "attached"], cwd=self.modern_plugin.parents[1], check=True,
+        )
+        code, payload = run_json(self.modern_plugin / RESOLVER_RELATIVE, arguments, self.environment)
+        self.assertEqual((2, "STANDARDS_RELEASE_REQUIRED"), (code, payload["code"]), payload)
+
     def test_revision_mismatch_on_apply_is_refused(self) -> None:
         code, payload = self.init_preview(
             "--release", "1.1.0", "--migration-target", "--apply", "--pin-current-revision",
