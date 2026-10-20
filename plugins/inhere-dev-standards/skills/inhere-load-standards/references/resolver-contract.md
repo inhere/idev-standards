@@ -210,7 +210,10 @@ source scope 时仍有歧义，不得自动改写。
 - manifest：`rule_pack: {name, release, revision}`；`profiles` 中 `<pack>:<id>` 引用包 Profile，
   前缀必须等于 `rule_pack.name`。包 Profile 的 `extends` 只能是核心 Profile，`modules` 只能是本包模块。
   `rule_pack` 与包 Profile 由 adopt 写入，`init` 不接受 `<pack>:`。
-- 位置：只从 `IDEV_STD_RELEASES_ROOT` 读取，包在 `<releases-root>/packs/<name>/<release>`；
+- 位置：包在 `<releases-root>/packs/<name>/<release>`。releases root 取 `IDEV_STD_RELEASES_ROOT`；
+  未设置且没有 exact root（`--standards-root`/`INHERE_DEV_STANDARDS_ROOT`）时，按与 `idevstd` 相同的顺序回落：
+  配置 `releases_root`（`IDEV_STD_CONFIG` > `$IDEV_STD_HOME/config.json` > 旧 `~/.config/idev-std/config.json`）>
+  `$IDEV_STD_HOME/releases` > `~/.idevstd/releases`（内置默认目录存在才生效）。
   `standards.py` 消费 `--releases-root` 时把绝对路径导出到该变量。
 - 包仓库：根目录 `rule-pack.json`（`schemas/rule-pack.schema.json`），`rule_namespace` 限
   `SR/GR/JR/FR/PR`，`load_for` 不含 `baseline`/`all`；每个模块至少一条规则，包内与核心的当前规则 ID
