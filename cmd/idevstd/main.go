@@ -35,6 +35,9 @@ func main() {
 		Version:  version,
 		Commit:   commit,
 		Embedded: embedded.Get,
+
+		Stdin:      os.Stdin,
+		IsTerminal: stdinIsTerminal,
 	}
 	os.Exit(app.Main(os.Args[1:]))
 }
@@ -73,4 +76,14 @@ func passthroughExec(name string, args []string, extraEnv []string) int {
 		os.Stdout.WriteString((&route.Error{Code: route.CodeLocatorDispatchFailed, Message: "cannot start " + name + ": " + err.Error()}).JSON() + "\n")
 		return route.ExitError
 	}
+}
+
+// stdinIsTerminal reports whether a person can answer a confirmation prompt.
+func stdinIsTerminal() bool {
+	info, err := os.Stdin.Stat()
+	if err != nil || info.Mode()&os.ModeCharDevice == 0 {
+		return false
+	}
+	null, err := os.Stat(os.DevNull) // /dev/null and NUL are character devices too
+	return err != nil || !os.SameFile(info, null)
 }

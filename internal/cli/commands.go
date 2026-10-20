@@ -1,8 +1,8 @@
 // Package cli maps idevstd subcommands onto the selected release's scripts.
 // The subcommand names mirror the canonical Loader one-to-one (GW-D03); the
-// Go-local commands are locate, releases, which, version, config, install and
-// pack (pack orchestrates fetching and the release's own promotion; it never
-// decides identity).
+// Go-local commands are locate, releases, which, version, config, install,
+// init and pack (init and pack orchestrate fetching and the release's own
+// scripts; they never decide identity).
 package cli
 
 import (
@@ -21,7 +21,7 @@ import (
 
 // Loader subcommands passed verbatim to the release's standards.py.
 var loaderCommands = map[string]bool{
-	"init": true, "skill-shims": true, "probe": true, "resolve": true, "load": true,
+	"skill-shims": true, "probe": true, "resolve": true, "load": true,
 	"validate": true, "render": true, "audit": true, "doctor": true, "pickup-status": true,
 }
 
@@ -53,7 +53,11 @@ type App struct {
 	// Embedded returns the runtime bundle compiled into the binary; nil
 	// means no embedded runtime.
 	Embedded func() ([]byte, embedded.Meta, bool)
-	LockWait time.Duration // fetch lock wait; zero means the default
+	// Stdin and IsTerminal let init/pack/upgrade ask for confirmation; without
+	// a terminal they stop after the preview unless --yes is given.
+	Stdin      io.Reader
+	IsTerminal func() bool
+	LockWait   time.Duration // fetch lock wait; zero means the default
 }
 
 // embeddedRuntime reports the embedded bundle, treating a nil hook as none.
@@ -150,6 +154,8 @@ func (a *App) dispatch(cmd string, o options) (int, error) {
 		return a.config(o)
 	case cmd == "install":
 		return a.install(o)
+	case cmd == "init":
+		return a.initCommand(o)
 	case cmd == "pack":
 		return a.pack(o)
 	case cmd == "releases":
@@ -651,7 +657,7 @@ func (a *App) usage() {
 	fmt.Fprint(a.Stderr, `usage: idevstd <subcommand> [args...]
 
 Loader subcommands (passed verbatim to the pinned release's standards.py):
-  init  skill-shims  probe  resolve  load  validate  render  audit  doctor  pickup-status
+  skill-shims  probe  resolve  load  validate  render  audit  doctor  pickup-status
 Other subcommands:
   trusted [-- <launcher args>]   dispatch via the release Locator exec-trusted
   script <name> [args...]        run a tracked Plugin script (whitelisted)
@@ -660,6 +666,10 @@ Other subcommands:
   which                          print the routing plan without executing
   version                        print the idevstd version and the embedded runtime (or embedded=none)
   install [--releases-root <dir>] install the embedded runtime through its own promotion
+  init --profile <p>... [--workspace <dir>] [--agent <a>] [--yes]
+                                 bind a workspace: installs the embedded runtime and rule pack when missing,
+                                 previews, then applies after confirmation (--yes, or an interactive y);
+                                 without a terminal and without --yes it only prints the preview and a next command
   pack add <git url> [--replace] register a rule pack source (the pack name comes from its rule-pack.json)
   pack install <name>[@<ver>]    fetch the tag from the registered source and install it
   pack list                      registered pack sources and installed versions
