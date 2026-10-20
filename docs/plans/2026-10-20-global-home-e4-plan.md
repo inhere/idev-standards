@@ -315,3 +315,10 @@ E2 满足完成定义 1–4 后，波次 A–E 完成并写完成总结（≤8 �
 
 | 任务 | 提交 | 结果 |
 |---|---|---|
+| A0 | 基线 `db7ddf2` | 603 全绿，validate PASS，go vet/test 通过 |
+| A1 | `213da1e`、`af493ad` | `~/.idevstd` 与结构化配置、旧位置只读并在首次写入时迁移、`IDEV_STD_CONFIG_INVALID`；全量 603 全绿 |
+| A2 | `6723424` | 错误 JSON 增加 `next`（DV-P2）；install 只在 stable 缺失时写入；install.md 契约改动并入 D1 |
+| A3 | `694702c`、golden `8de1c0d` | `idevstd script validate_document`；SKILL.md 改用 `idevstd script`，golden 仅 SKILL.md 哈希变化 |
+| B0 | `66fc9f5`、`b69b37c` | 双 release（真实 v1.0.0 导出 + 1.1.0 声明 capabilities）与带 tag 的 file:// 包仓库；均通过 consumer doctor |
+| B1 | `3e27400`、`c2fc7fb`、`cfb9a94` | Go/Python 共用 16 条优先级用例；偏差：Python 的内置默认目录仅在存在时生效，配置错误仍报 `STANDARDS_RELEASES_ROOT_MISSING` |
+| B2 | `ea0d5a4` | schema capabilities、`core_min` 与 `RULE_PACK_CORE_TOO_OLD`；真实 catalog 在对应能力实现后再声明；全量 614 全绿（监督复跑） |
