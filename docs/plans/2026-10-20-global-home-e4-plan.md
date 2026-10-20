@@ -322,3 +322,8 @@ E2 满足完成定义 1–4 后，波次 A–E 完成并写完成总结（≤8 �
 | B0 | `66fc9f5`、`b69b37c` | 双 release（真实 v1.0.0 导出 + 1.1.0 声明 capabilities）与带 tag 的 file:// 包仓库；均通过 consumer doctor |
 | B1 | `3e27400`、`c2fc7fb`、`cfb9a94` | Go/Python 共用 16 条优先级用例；偏差：Python 的内置默认目录仅在存在时生效，配置错误仍报 `STANDARDS_RELEASES_ROOT_MISSING` |
 | B2 | `ea0d5a4` | schema capabilities、`core_min` 与 `RULE_PACK_CORE_TOO_OLD`；真实 catalog 在对应能力实现后再声明；全量 614 全绿（监督复跑） |
+| B3 | `bf37cf1`、`91c6955` | Locator `--migration-target`（仅 pin/init，拒绝 trusted 与 exact root）；Locator 只校验版本与 revision，clean/detached/self-contained 由目标 Resolver 检查；普通 load/resolve 仍要求等于 pin（回归用例） |
+| 测试隔离 | `5fbfd68` | `run_tests.py` 为每次运行隔离 `IDEV_STD_HOME`/`IDEV_STD_CONFIG` |
+| B4 | `b119113`、`4a7a297` | `init --rule-pack`；包身份校验同 `_load_rule_pack` |
+| B5 | `f5e6488`、`d53a790`、`ea723f2` | `pin`：无条件要求执行它的 release 为 clean/detached/self-contained；带 `--release` 须等于执行中的 release，apply 须带 expected revision；与 adopt 写入字节等价测试；只替换已有托管块 |
+| B6 | `d22c792`、`7ce2ccb` | `pack-diff`（规范化内容哈希；包名不同报 `RULE_PACK_INVALID`）；catalog capabilities 四项齐全；全量 658 全绿（监督复跑） |
