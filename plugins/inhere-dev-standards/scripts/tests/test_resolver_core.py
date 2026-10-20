@@ -123,7 +123,7 @@ class ResolverCoreTests(unittest.TestCase):
         parser = resolver.build_parser()
         subparsers = next(action for action in parser._actions if action.dest == "command")
         self.assertEqual(
-            {"probe", "init", "skill-shims", "resolve", "load", "validate", "render", "audit", "doctor", "pickup-status"},
+            {"probe", "init", "pin", "skill-shims", "resolve", "load", "validate", "render", "audit", "doctor", "pickup-status"},
             set(subparsers.choices),
         )
 
