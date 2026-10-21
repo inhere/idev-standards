@@ -56,7 +56,11 @@ func (a *App) sync(o options) (int, error) {
 	if changed {
 		report["status"] = "SYNCED"
 	}
-	return 0, writeJSON(a.Stdout, report)
+	if err := writeJSON(a.Stdout, report); err != nil {
+		return 0, err
+	}
+	a.registerWorkspace(ws.Dir)
+	return 0, nil
 }
 
 // syncPack makes the pinned pack release exist. An installed copy is compared

@@ -73,6 +73,7 @@ func (a *App) initCommand(o options) (int, error) {
 		},
 		sameCommand: withYes("init", o.rest),
 		yes:         f.bools["--yes"],
+		workspace:   workspace,
 	})
 }
 

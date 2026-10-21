@@ -70,6 +70,7 @@ func pinStep(t *tools, tg *target, ws boundPin, cmd string, rest []string, yes b
 		summary:     func(r map[string]any) string { return prefix + pinSummary(r) },
 		sameCommand: withYes(cmd, rest),
 		yes:         yes,
+		workspace:   ws.Dir,
 	}
 }
 

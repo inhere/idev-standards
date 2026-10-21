@@ -180,6 +180,7 @@ type step struct {
 	conflictNext map[string]string           // resolver error code -> next command
 	sameCommand  string                      // this command plus --yes
 	yes          bool
+	workspace    string // registered in the workspace registry after a successful apply
 }
 
 // previewAndApply runs the preview, prints a human summary on stderr, then
@@ -223,7 +224,11 @@ func (a *App) previewAndApply(t *tools, tg *target, st step) (int, error) {
 	if fail != nil {
 		return 0, fail
 	}
-	return 0, writeJSON(a.Stdout, applied)
+	if err := writeJSON(a.Stdout, applied); err != nil {
+		return 0, err
+	}
+	a.registerWorkspace(st.workspace)
+	return 0, nil
 }
 
 // resolverResult parses a Resolver's stdout JSON. A failing Resolver is
