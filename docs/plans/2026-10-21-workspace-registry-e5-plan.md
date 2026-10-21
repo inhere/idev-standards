@@ -209,3 +209,7 @@ C2 满足完成定义 1–3 后，波次 A–C 完成并写完成总结（≤8 �
 3. `upgrade --all`/`pack update --all` 逐个预览、执行，跳过 pin 文件有改动的工作区，`--commit` 只提交 pin 文件。
 4. 完成定义 1–3 均满足；未改 runtime 与 manifest 格式。
 5. 未做（波次 F，逐项授权）：安装 idevstd 0.5.0、主机补登 6 个工作区、push 与 GitHub Release。
+
+| 波次 F | 证据 | 结果 |
+|---|---|---|
+| F1+F2 | 主机 hold job `20261021-143455-86d2ce63`（用户：“批准 F1、F2”） | 主机与容器 idevstd 0.5.0 (f896682)；`workspaces scan` 预览恰为 6 个业务工作区后 `--yes` 登记，`idevstd workspaces` 6 项均 OK（核心 1.1.0） |
