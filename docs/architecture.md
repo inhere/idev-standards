@@ -70,6 +70,7 @@ idevstd（PATH 固定入口，Go）
   releases/                  # 默认 releases root：<version>/ 核心、packs/<name>/<version>/ 规则包、stable 指针
   cache/packs/<name>.git     # bare 镜像，只用于取 tag 与对象
   locks/                     # 同一包的拉取与安装串行化
+  workspaces.json            # 本机工作区登记表：只记路径与时间，版本实时读各工作区 standards.json
 ```
 
 releases root 优先级（Go 与 Python 相同）：`--releases-root` > `IDEV_STD_RELEASES_ROOT` > 配置 `releases_root` >
@@ -96,6 +97,8 @@ runtime Python**：目标 release 的 Locator 以“迁移目标模式”校验�
 - 每个 Go 错误是单行 JSON（`error`、`message`、可选 `next`），`next` 是唯一的恢复命令；缺规则包或核心的恢复
   统一为 `idevstd sync`。
 - `check` 逐项报告 `OK|WARN|FAIL` 与修复命令，不修复任何东西。
+- 写入类命令成功后登记工作区；`idevstd workspaces` 列出登记项及状态，`upgrade --all`、`pack update --all`
+  批量处理（pin 文件有未提交改动则跳过，`--commit` 只提交 pin 文件）。主机与容器各有一份登记表。
 
 ## 发版流程
 

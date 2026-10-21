@@ -150,6 +150,10 @@ Go 层的错误以单行 JSON 写 stdout：`{"error":"<code>","message":"...","n
 
 升级给 IDEV-STD 仓库维护者时，附 `idevstd check` 与 `idevstd which` 的完整输出及 `IDEV_STD_TRACE=1` 下的 stderr 命令行（写入执行方自己的 `tmp/idev-std/`，不要把含本机路径的内容贴到本仓库之外）。
 
+8. 动作: 管理多个工作区：`idevstd workspaces`（列表）、`idevstd upgrade --all`、`idevstd pack update --all`。
+   预期: `init`、`pack use`、`pack update`、`upgrade`、`sync` 成功写入（或带 `--yes` 确认已是最新）后自动登记当前工作区，登记表是 `~/.idevstd/workspaces.json`（只记路径与时间，版本实时读各工作区 `standards.json`）。`workspaces` 的表格含状态与修复命令，`--json` 输出一个 JSON。`upgrade --all` 先逐个预览并汇总，`--yes`（或交互确认）后才执行；详见附录“工作区登记表与批量命令”。
+   停止条件: 汇总里有 `FAILED` 或 `SKIPPED_DIRTY` 时退出码为 1，按该行的 `message` 处理（先提交或还原 pin 文件的未提交改动再重跑）；登记表损坏报 `IDEV_STD_WORKSPACES_INVALID`，`next` 为 `idevstd workspaces prune --rebuild`。
+
 ## 附：idevstd 二进制参考
 
 `idevstd` 是 PATH 级别的固定入口：它定位 releases 目录与工作区 pin 的核心，发现 Python，再把参数原样转交给该 release 自己的脚本。其中的编排命令（`init`、`pack`、`upgrade`、`sync`、`setup`、`install`）只负责取包、选目标 release、串联 preview/确认/apply，身份判断仍由 release 的 Locator、Resolver 与 promotion 完成。二进制版本（`cmd/idevstd/VERSION`）与 release 版本解耦。结构概览见 `docs/architecture.md`。
@@ -170,13 +174,36 @@ Go 层的错误以单行 JSON 写 stdout：`{"error":"<code>","message":"...","n
 | `pack use <name>:<profile>... [--yes]` / `pack update [--to <ver>] [--yes]` | 编排（目标 release 的 `pin`、`pack-diff`） | 见使用者步骤 3、4 |
 | `upgrade [--to <ver>] [--yes]` | 编排（目标 release 的 `pin`） | 改写工作区核心 pin |
 | `sync` | 编排 | 按工作区 pin 安装缺失的核心与规则包并核对提交 |
+| `workspaces [--json]` / `add [dir]` / `remove <dir>` / `prune [--yes] [--rebuild]` / `scan <dir>... [--depth N] [--yes]` | 无（Go 本地） | 本机工作区登记表，见下节 |
+| `upgrade --all` / `pack update --all` | 编排 | 对全部已登记工作区批量执行，见下节 |
 | `config set KEY=VALUE` / `get KEY` / `unset KEY` / `list` / `path` | 无（Go 本地） | 全局配置，键见下 |
 
 写入类命令（`install`、`setup`、`init`、`pack install`、`pack use`、`pack update`、`upgrade`、`sync`）在写 releases 目录前先探测原子创建（建临时目录 `.probe-<token>-src` 并用原生 create-new rename 改名，结束即删）；`load`、`resolve`、`which` 等只读命令从不探测。
 
+### 工作区登记表与批量命令
+
+- 登记表 `<IDEV_STD_HOME>/workspaces.json`：`{"version":1,"workspaces":[{"path","added_at","last_used_at"}]}`，路径为绝对、清理后的形式（Windows 统一正斜杠，比较不区分大小写）。写入在 `locks/workspaces-registry.lock` 内读—改—写，先写临时文件再 rename。主机与容器的 HOME 不同，各有一份登记表，互不同步；容器内的 `upgrade --all` 仍需在主机执行。
+- 自动登记：`init`、`pack use`、`pack update`、`upgrade`、`sync` 只在成功后登记（实际 apply 成功；带 `--yes` 且无需改动时也登记，因为绑定已确认）。只预览的运行、失败的运行、`load`/`resolve`/`check`/`which` 都不会登记，也不会创建文件。登记失败只在 stderr 打一行 `warning: could not register the workspace ...`，不改变退出码与 stdout JSON。
+- `workspaces [--json]`：状态只依据本机 releases 目录里已安装的内容，不联网；只读，不加锁、不创建文件。
+
+| 状态 | 含义 | 修复命令 |
+|---|---|---|
+| `OK` | pin 的核心与规则包均已安装，且是已安装中最新 | — |
+| `OUTDATED` | 有更高的已安装核心或规则包版本 | `idevstd upgrade --all` |
+| `NOT_INSTALLED` | pin 的核心或规则包未安装 | `idevstd sync --workspace <dir>` |
+| `UNBOUND` | 目录存在但已没有（可用的）`standards.json` | `idevstd workspaces prune` |
+| `MISSING` | 目录不存在（或在本环境不可见） | `idevstd workspaces prune` |
+
+- `workspaces add [dir]`：登记 `dir`（默认当前目录）向上找到的已绑定工作区；未绑定报 `WORKSPACE_MANIFEST_NOT_FOUND`，`next` 为 `idevstd init --profile <profile>`。`workspaces remove <dir>`：取消登记，不碰工作区文件；未登记时输出 `NOT_REGISTERED` 并退出 1。
+- `workspaces prune [--yes]`：列出 `MISSING`/`UNBOUND` 项，`--yes` 才删除。`prune --rebuild` 只在登记表损坏时可用（有效或不存在时是用法错误，退出 2）：原文件备份为 `workspaces.json.bad-<UTC 时间>` 后写入空表。
+- `workspaces scan <dir>... [--depth N] [--yes]`：在目录下找 pin 了严格 SemVer `standards_release` 的 `standards.json`（模板与 fixture 里未 pin 的不算），默认深度 3，跳过 `.git`、`node_modules`、`tmp`、`.worktrees`、`vendor`，不跟随符号链接；先预览新增项，`--yes` 才写入。
+- `upgrade --all [--to <ver>] [--yes] [--commit]` 与 `pack update --all [--yes] [--commit]`：与 `--workspace`、位置参数互斥（用法错误，退出 2）。读登记表，`MISSING`/`UNBOUND` 项标 `SKIPPED_MISSING`/`SKIPPED_UNBOUND`；`pack update --all` 只处理 pin 了规则包的工作区（其余 `SKIPPED_NO_PACK`）。先逐个预览并汇总；没有 `--yes` 且无终端确认时只输出预览与 `next`。执行时，git 工作区里 `standards.json`、`AGENTS.md`、`CLAUDE.md` 有未提交改动的标 `SKIPPED_DIRTY` 并跳过；单个失败标 `FAILED` 后继续其余；有 `FAILED` 或 `SKIPPED_DIRTY` 时退出 1。内嵌核心只安装一次，写入前只做一次主机执行探测。
+- `--commit`：仅在 git 工作区里只提交本次改动的 pin 文件（`git commit -- <pin 文件>`，其他已暂存或脏文件不进提交）；非 git 目录忽略。提交信息：`upgrade --all` 为 `release: pin standards workspace to <ver>`，`pack update --all` 为 `release: pin rule pack <name>@<ver>`。汇总 JSON 每项含 `status`、`from`、`to`、`commit`、`message`。
+- 维护者 `release_flow adopt --apply` 检查通过后经 `--idevstd-bin`（或 PATH 上的 idevstd）执行 `workspaces add <workspace>`；结果里 `registered` 为 true/false，失败原因在 `registered_reason`，不改变 adopt 的状态。
+
 ### 路由旗标、环境变量与全局目录
 
-- 全局目录 `~/.idevstd`（`IDEV_STD_HOME` 覆盖；Windows 为 `%USERPROFILE%\.idevstd`）：`config.json`、`releases/`、`cache/packs/<name>.git`（只用于取 tag 与对象的镜像）、`locks/`（同一包的拉取与安装串行化）。
+- 全局目录 `~/.idevstd`（`IDEV_STD_HOME` 覆盖；Windows 为 `%USERPROFILE%\.idevstd`）：`config.json`、`workspaces.json`（工作区登记表）、`releases/`、`cache/packs/<name>.git`（只用于取 tag 与对象的镜像）、`locks/`（同一包的拉取与安装串行化）。
 - releases 目录优先级固定为 `--releases-root` > `IDEV_STD_RELEASES_ROOT` > 配置 `releases_root` > `$IDEV_STD_HOME/releases` > `~/.idevstd/releases`；Python 侧 Locator 与规则包加载使用同一规则。二进制把解析结果以 `IDEV_STD_RELEASES_ROOT` 注入它启动的子进程；`which` 的 `releases_root_source` 显示来源。已设置环境变量的机器行为不变。
 - 配置文件位置：`IDEV_STD_CONFIG` > `$IDEV_STD_HOME/config.json` > 旧位置 `~/.config/idev-std/config.json`（只读，第一次写配置时把旧内容并入新文件，不删旧文件）。键：`releases_root`、`python`、`default_release`、`core.source`、`packs.<name>.source`；未知键或类型错误报 `IDEV_STD_CONFIG_INVALID`。
 - `--workspace <path>`：默认当前目录；向上查找 `standards.json`。

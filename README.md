@@ -16,7 +16,7 @@ pin 一个已发布的 runtime release，避免每个工作区复制规则文件
 
 ## 快速开始
 
-使用者只需要下面五条命令（机器上有 `git` 与 Python 3.11 或更高版本，`idevstd` 已在 PATH 中）：
+使用者只需要下面几条命令（机器上有 `git` 与 Python 3.11 或更高版本，`idevstd` 已在 PATH 中）：
 
 ```bash
 idevstd setup --pack <规则包 git 地址>      # 每台机器一次：建 ~/.idevstd、装内嵌核心与 skill shim、登记规则包
@@ -24,6 +24,8 @@ idevstd init --profile <包名>:<profile>      # 新工作区：绑定 Profile
 idevstd pack use <包名>:<profile>            # 已绑定的工作区：加上规则包或换 Profile
 idevstd pack update                          # 升级规则包：先看规则差异，确认后更新
 idevstd sync                                 # 换机器后：按工作区的 pin 装齐所需版本
+idevstd workspaces                           # 列出本机已登记的工作区及状态（OK/OUTDATED/...）与修复命令
+idevstd upgrade --all                        # 预览全部已登记工作区的核心升级；加 --yes 执行
 ```
 
 - 写入类命令先显示摘要；交互终端会询问确认，非交互环境不带 `--yes` 只预览，并在输出的 `next`
