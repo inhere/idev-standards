@@ -1,7 +1,7 @@
 <!-- template_id: plan; template_version: 1.2.0 -->
 # 工作区登记表（E5） 实施计划
 
-> 状态：Draft 0.1 / 待用户批准
+> 状态：Draft 0.1 / 已批准执行（2026-10-21 用户：“批准”；授权波次 A–C，确认 DV-E1、DV-E2）
 
 ## 修订记录
 
