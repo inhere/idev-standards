@@ -693,7 +693,12 @@ Other subcommands:
   pack list                      registered pack sources and installed versions
   pack use <name>:<profile>...   change the pack profiles of a bound workspace [--yes]
   pack update [--to <ver>]       install the newest pack tag, show the rule differences, pin it [--yes]
+  pack update --all [--yes] [--commit]
+                                 the same for every registered workspace that pins a rule pack
   upgrade [--to <ver>]           move the workspace core pin to the newest installed core [--yes]
+  upgrade --all [--to <ver>] [--yes] [--commit]
+                                 the same for every registered workspace; a workspace whose pin files have
+                                 uncommitted changes is skipped; --commit commits only the pin files
   sync                           install the core and rule pack the current workspace pin needs
   setup [--pack <git url>] [--no-shims]
                                  once per machine: create ~/.idevstd, install the embedded core, register a rule

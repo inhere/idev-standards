@@ -141,10 +141,13 @@ func (a *App) packUse(args []string) (int, error) {
 // version, summarize the rule differences with the target release's
 // `pack-diff`, and pin it after confirmation. No differences: already current.
 func (a *App) packUpdate(args []string) (int, error) {
-	f, ok := parseFlagArgs(args, []string{"--workspace", "--releases-root", "--to"}, []string{"--yes"})
+	f, ok := parseFlagArgs(args, []string{"--workspace", "--releases-root", "--to"}, []string{"--yes", "--all", "--commit"})
 	to := ""
 	if ok {
 		to = f.value("--to")
+	}
+	if ok && (f.bools["--all"] || f.bools["--commit"]) {
+		return a.packUpdateAll(args, f)
 	}
 	if !ok || len(f.pos) != 0 || (to != "" && !route.IsStrictSemver(to)) {
 		a.usage()
@@ -240,10 +243,13 @@ func clip(s string, limit int) string {
 // the embedded runtime (installed offline), to the highest installed core
 // that can pin, or to --to (installed first when missing).
 func (a *App) upgrade(o options) (int, error) {
-	f, ok := parseFlagArgs(o.rest, []string{"--workspace", "--releases-root", "--to"}, []string{"--yes"})
+	f, ok := parseFlagArgs(o.rest, []string{"--workspace", "--releases-root", "--to"}, []string{"--yes", "--all", "--commit"})
 	to := ""
 	if ok {
 		to = f.value("--to")
+	}
+	if ok && (f.bools["--all"] || f.bools["--commit"]) {
+		return a.upgradeAll(o.rest, f)
 	}
 	if !ok || len(f.pos) != 0 || (to != "" && !route.IsStrictSemver(to)) {
 		a.usage()
