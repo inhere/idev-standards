@@ -1,7 +1,7 @@
 <!-- template_id: design; template_version: 1.1.1 -->
 # 工作区登记表（E5） 设计
 
-> 状态：Draft 0.1 / 待用户批准
+> 状态：Draft 0.1 / 已批准进入计划（2026-10-21 用户：“按建议，批准设计”）
 
 ## 修订记录
 
@@ -156,9 +156,11 @@ idevstd 0.5.0；runtime 不变（无需新 release）。新增错误码 `IDEV_ST
 
 ## 待确认事项
 
-1. `scan` 默认深度 3 是否合适（常见布局为 `<父目录>/<工作区>`，深度 1 即可）。
-2. `release_flow adopt`（维护者路径）是否也顺带登记：建议是，经 `--idevstd-bin` 调用 `workspaces add`，失败只警告。
-3. `upgrade --all --commit` 的提交信息是否沿用现有 `release: pin standards workspace to <ver>`。
+已按建议决定（2026-10-21 用户：“按建议，批准设计”）：
+
+1. `scan` 默认深度 3。
+2. `release_flow adopt` 成功后经 `--idevstd-bin`（或 PATH 上的 idevstd）调用 `workspaces add` 顺带登记，失败只警告。
+3. `upgrade --all --commit` 沿用提交信息 `release: pin standards workspace to <ver>`。
 
 ## 结论与人工计划 Gate
 
