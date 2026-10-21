@@ -270,4 +270,7 @@ func TestPackUpdateAll(t *testing.T) {
 	if files := strings.Fields(gitIn(t, withPack, "show", "--name-only", "--format=", "HEAD")); len(files) != 1 || files[0] != "standards.json" {
 		t.Fatalf("%v", files)
 	}
+	if msg := strings.TrimSpace(gitIn(t, withPack, "log", "-1", "--format=%B")); msg != "release: pin rule pack demo@1.1.0" {
+		t.Fatalf("commit message %q", msg)
+	}
 }

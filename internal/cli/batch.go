@@ -56,6 +56,7 @@ type batchSpec struct {
 	commit  bool
 	plan    batchPlanner
 	label   func(preview map[string]any) (from, to string)
+	message func(preview map[string]any) string // commit message for --commit
 }
 
 // quiet runs fn with stdout captured, so planning helpers that print on
@@ -242,19 +243,13 @@ func (a *App) applyOne(t *tools, spec batchSpec, r *batchResult) {
 	if len(files) == 0 {
 		return
 	}
-	version := r.To
-	if after, ok := r.preview["after"].(map[string]any); ok {
-		if v, _ := after["standards_release"].(string); v != "" {
-			version = v
-		}
-	}
 	// add makes new (untracked) pin files known; commit with pathspecs takes
 	// only these paths, never other staged or modified files.
 	if _, err := a.gitOutput(t, r.Path, append([]string{"add", "--"}, files...)...); err != nil {
 		r.Status, r.Message = batchFailed, "applied, but git add failed: "+err.Error()
 		return
 	}
-	commitArgs := append([]string{"commit", "-q", "-m", "release: pin standards workspace to " + version, "--"}, files...)
+	commitArgs := append([]string{"commit", "-q", "-m", spec.message(r.preview), "--"}, files...)
 	if _, err := a.gitOutput(t, r.Path, commitArgs...); err != nil {
 		r.Status, r.Message = batchFailed, "applied, but git commit failed: "+err.Error()
 		return
@@ -342,6 +337,10 @@ func (a *App) upgradeAll(rest []string, f *flagSet) (int, error) {
 			after, _ := p["after"].(map[string]any)
 			return fmt.Sprint(before["standards_release"]), fmt.Sprint(after["standards_release"])
 		},
+		message: func(p map[string]any) string {
+			after, _ := p["after"].(map[string]any)
+			return fmt.Sprintf("release: pin standards workspace to %v", after["standards_release"])
+		},
 	})
 }
 
@@ -398,6 +397,10 @@ func (a *App) packUpdateAll(rest []string, f *flagSet) (int, error) {
 			before, _ := p["before"].(map[string]any)
 			after, _ := p["after"].(map[string]any)
 			return packLabel(before["rule_pack"]), packLabel(after["rule_pack"])
+		},
+		message: func(p map[string]any) string {
+			after, _ := p["after"].(map[string]any)
+			return "release: pin rule pack " + packLabel(after["rule_pack"])
 		},
 	})
 }
