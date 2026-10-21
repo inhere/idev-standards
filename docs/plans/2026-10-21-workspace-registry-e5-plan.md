@@ -192,3 +192,20 @@ C2 满足完成定义 1–3 后，波次 A–C 完成并写完成总结（≤8 �
 
 | 任务 | 提交 | 结果 |
 |---|---|---|
+| A0 | 基线 `0d6ad9e` | go vet/test、validate PASS；Python 662 全绿（`7e5986d` 实测，其后仅文档提交） |
+| A1 | `53ba56d` | `internal/registry`（锁内读—改—写、临时文件 + rename、Windows 路径大小写与斜杠等价、损坏与重建）；`IDEV_STD_WORKSPACES_INVALID`；锁文件为 `locks/workspaces-registry.lock`（沿用 `<kind>-<name>` 格式）；install.md 错误码表随 A1 改为 22 个 |
+| A2 | `5939181` | init、pack use、pack update、upgrade、sync 成功后登记；失败只警告；只读命令不创建登记表 |
+| A3 | `bcdf028` | `workspaces` 列表/add/remove/prune/`--rebuild`/scan，五种状态与修复命令 |
+| 审查修正 | `aa142a9` | scan 只认 strict SemVer pin（模板与 fixture 中未 pin 的 `standards.json` 不登记）；带 `--yes` 且无改动时也登记 |
+| B1 | `5b44871`、`9b926d2` | `upgrade --all`、`pack update --all`；批量预览/执行在 `batch.go` 独立实现以保持单工作区输出逐字节不变（偏离 CAP-02 的“抽出共用函数”，两者都经目标 release 的 `pin`，身份校验不分叉）；`pack update --all --commit` 提交信息为 `release: pin rule pack <name>@<ver>`（监督修正） |
+| B2 | `c631281` | adopt apply 后 `idevstd workspaces add`，结果带 `registered`/`registered_reason`，失败不改变状态 |
+| C1 | `f896682` | README、install.md、architecture；`VERSION` 0.5.0（无版本面登记项） |
+| C2 | 主机 job `20261021-121638-3f7aa10d` | idevstd 0.5.0 (f896682) embedded 1.1.0，临时 HOME、无 `IDEV_STD_*`：只读命令不建表 → init/sync 自动登记 → scan 预览/补登 → 列表 OUTDATED/OK → `upgrade --all` 预览不写 → `--yes --commit`：UPGRADED（提交仅 `standards.json`）、SKIPPED_DIRTY、UP_TO_DATE，退出 1，无关脏文件保留 → 删目录后 MISSING、prune → 登记表损坏时 sync 仅警告、`--rebuild` 备份重建；45/45 通过；全量 665 全绿、validate PASS、go test 通过 |
+
+完成总结（波次 A–C）：
+
+1. 本机工作区登记表 `~/.idevstd/workspaces.json` 只记路径与时间，版本实时读工作区 `standards.json`。
+2. 写入类命令与维护者 adopt 成功后自动登记；`workspaces scan/add` 补登历史工作区，`prune` 清理失效项。
+3. `upgrade --all`/`pack update --all` 逐个预览、执行，跳过 pin 文件有改动的工作区，`--commit` 只提交 pin 文件。
+4. 完成定义 1–3 均满足；未改 runtime 与 manifest 格式。
+5. 未做（波次 F，逐项授权）：安装 idevstd 0.5.0、主机补登 6 个工作区、push 与 GitHub Release。
