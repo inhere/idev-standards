@@ -24,6 +24,8 @@ type Kind string
 const (
 	KindPack Kind = "packs"
 	KindCore Kind = "core"
+	// KindWorkspaces names the lock of the workspace registry (no mirror).
+	KindWorkspaces Kind = "workspaces"
 )
 
 // CoreName is the mirror/lock name of the single core runtime source.

@@ -22,6 +22,7 @@ const (
 	CodeReleaseOverrideRejected  Code = "RELEASE_OVERRIDE_REJECTED"
 	CodeDefaultReleaseUnresolved Code = "DEFAULT_RELEASE_UNRESOLVED"
 	CodeConfigInvalid            Code = "IDEV_STD_CONFIG_INVALID"
+	CodeWorkspacesInvalid        Code = "IDEV_STD_WORKSPACES_INVALID"
 
 	// rule pack and non-embedded core sources (fetch)
 	CodePackSourceMissing  Code = "IDEV_STD_PACK_SOURCE_MISSING"
@@ -64,6 +65,7 @@ var defaultNext = map[Code]string{
 	CodeDefaultReleaseUnresolved: "idevstd setup",
 	CodePythonNotFound:           "idevstd config set python=<python 3.11+ executable>",
 	CodeConfigInvalid:            "idevstd config list",
+	CodeWorkspacesInvalid:        "idevstd workspaces prune --rebuild",
 	CodeInstallBundleUnavailable: "download an idevstd build with an embedded runtime",
 	CodePackSourceMissing:        "idevstd pack add <git url>",
 	CodeCoreSourceMissing:        "idevstd config set core.source=<git url>",

@@ -131,6 +131,7 @@ Go 层的错误以单行 JSON 写 stdout：`{"error":"<code>","message":"...","n
 | `RELEASE_OVERRIDE_REJECTED` | 在 `load`/`resolve`/`trusted`/`script`/`install` 等上传了 `--release` | 去掉 `--release`；诊断用 `locate`、`which`、`doctor`、`pickup-status`、`validate` |
 | `DEFAULT_RELEASE_UNRESOLVED` | 工作区无 pin 且 `default_release`/`stable` 无法解析 | `idevstd setup` |
 | `IDEV_STD_CONFIG_INVALID` | 配置文件不是 JSON、含未知键或类型错误；`IDEV_STD_HOME` 不是绝对路径 | `idevstd config list` |
+| `IDEV_STD_WORKSPACES_INVALID` | 工作区登记表 `workspaces.json` 不是有效 JSON、版本不是 1 或有空路径 | `idevstd workspaces prune --rebuild`（备份后重建为空表） |
 | `IDEV_STD_PACK_SOURCE_MISSING` | 规则包没有登记来源 | `idevstd pack add <git 地址>` |
 | `IDEV_STD_PACK_SOURCE_CONFLICT` | 同名规则包已登记了另一个地址 | 同一命令加 `--replace` |
 | `IDEV_STD_PACK_FETCH_FAILED` | git 访问失败 | 访问检查命令（SSH 为 `ssh -T <user>@<host>`，HTTPS 为 `git ls-remote <url>` 并配置凭据助手） |
@@ -186,7 +187,7 @@ Go 层的错误以单行 JSON 写 stdout：`{"error":"<code>","message":"...","n
 
 ### 错误码
 
-Go 层拥有 21 个稳定错误码（上表前 21 行），全部写成单行 JSON，字段 `error`、`message` 与可选的 `next`。`next` 取调用点给出的具体命令，没有则取该码的固定恢复命令。
+Go 层拥有 22 个稳定错误码（上表前 22 行），全部写成单行 JSON，字段 `error`、`message` 与可选的 `next`。`next` 取调用点给出的具体命令，没有则取该码的固定恢复命令。
 
 ### 发版
 

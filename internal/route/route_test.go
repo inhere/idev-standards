@@ -409,8 +409,8 @@ func TestEveryErrorCodeIsDocumentedInTheRunbook(t *testing.T) {
 		t.Fatal(err)
 	}
 	codes := regexp.MustCompile(`Code = "([A-Z_]+)"`).FindAllStringSubmatch(string(source), -1)
-	if len(codes) != 21 {
-		t.Fatalf("the runbook says 21 codes, errors.go defines %d: update docs/runbook/install.md", len(codes))
+	if len(codes) != 22 {
+		t.Fatalf("the runbook says 22 codes, errors.go defines %d: update docs/runbook/install.md", len(codes))
 	}
 	for _, m := range codes {
 		if !strings.Contains(string(doc), "| `"+m[1]+"` |") {
