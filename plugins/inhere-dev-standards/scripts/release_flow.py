@@ -824,7 +824,30 @@ def stage_adopt(ctx: Context, args: argparse.Namespace) -> dict[str, Any]:
         _git_out(git_root, "commit", "-q", "--only", *message, "--", *rels)
         result["commit"] = _git_out(git_root, "rev-parse", "HEAD")
     result["status"] = "APPLIED" if changed or block_updates or owned else "ALREADY_PINNED"
+    result["registered"], reason = _register_workspace(args, workspace)
+    if reason:
+        result["registered_reason"] = reason
     return result
+
+
+def _register_workspace(args: argparse.Namespace, workspace: Path) -> tuple[bool, str]:
+    """Record the adopted workspace in the idevstd workspace registry.
+
+    A convenience only: a missing idevstd or a failed registration is reported
+    in the result and never changes the adopt status.
+    """
+
+    idev = args.idev_std_bin or shutil.which("idevstd")
+    if not idev:
+        return False, "idevstd was not found (--idevstd-bin or PATH)"
+    try:
+        res = _run([idev, "workspaces", "add", str(workspace)])
+    except OSError as exc:
+        return False, f"cannot run {idev}: {exc}"
+    if res.returncode != 0:
+        detail = (res.stdout.strip() or res.stderr.strip())[:300]
+        return False, f"idevstd workspaces add exited {res.returncode}: {detail}"
+    return True, ""
 
 
 def _adopt_rule_pack(ctx: Context, spec: str | None) -> dict[str, str] | None:

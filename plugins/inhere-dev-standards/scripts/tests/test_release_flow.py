@@ -114,6 +114,14 @@ elif cmd == "load":
         digest = "0" * 64
     status = os.environ.get("RELEASE_FLOW_TEST_IDEV_LOAD_STATUS", "FULL")
     print(json.dumps({"status": status, "payload_path": rel, "payload_sha256": "sha256:" + digest}))
+elif cmd == "workspaces":
+    log = os.environ.get("RELEASE_FLOW_TEST_IDEV_WS_LOG")
+    if log:
+        with open(log, "a", encoding="utf-8") as fh:
+            fh.write(" ".join(rest) + "\\n")
+    if os.environ.get("RELEASE_FLOW_TEST_IDEV_WS_FAIL"):
+        print(json.dumps({"error": "IDEV_STD_WORKSPACES_INVALID", "message": "stub"})); sys.exit(3)
+    print(json.dumps({"status": "ADDED"}))
 elif cmd == "doctor":
     status = os.environ.get("RELEASE_FLOW_TEST_IDEV_DOCTOR", "PASS")
     print(json.dumps({"status": status}))
@@ -696,6 +704,43 @@ class ReleaseFlowTests(unittest.TestCase):
                                       env={"RELEASE_FLOW_TEST_IDEV_LOAD_BAD_HASH": "1"})
         self.assertEqual(3, proc.returncode)
         self.assertEqual("RELEASE_ADOPTION_VERIFY_FAILED", payload["status"])
+
+    def test_adopt_registers_the_workspace(self) -> None:
+        repo, plugin_root, releases_root, _commit = self._publish_pipeline()
+        log = self.root / "ws.log"
+        proc, payload = self._run_cli("adopt", "--version", NEW_VERSION, "--workspace", str(repo),
+                                      "--repo-root", str(repo), "--plugin-root", str(plugin_root),
+                                      "--releases-root", str(releases_root), "--apply",
+                                      "--idevstd-bin", str(self.idev_stub),
+                                      env={"RELEASE_FLOW_TEST_IDEV_WS_LOG": str(log)})
+        self.assertEqual(0, proc.returncode, proc.stderr)
+        self.assertEqual("APPLIED", payload["status"])
+        self.assertTrue(payload["registered"])
+        self.assertEqual("add %s" % repo.resolve(), log.read_text(encoding="utf-8").strip())
+
+    def test_adopt_registration_failure_only_reports(self) -> None:
+        repo, plugin_root, releases_root, _commit = self._publish_pipeline()
+        proc, payload = self._run_cli("adopt", "--version", NEW_VERSION, "--workspace", str(repo),
+                                      "--repo-root", str(repo), "--plugin-root", str(plugin_root),
+                                      "--releases-root", str(releases_root), "--apply",
+                                      "--idevstd-bin", str(self.idev_stub),
+                                      env={"RELEASE_FLOW_TEST_IDEV_WS_FAIL": "1"})
+        self.assertEqual(0, proc.returncode, proc.stderr)
+        self.assertEqual("APPLIED", payload["status"])
+        self.assertFalse(payload["registered"])
+        self.assertIn("exited 3", payload["registered_reason"])
+
+    def test_adopt_without_idevstd_reports_not_registered(self) -> None:
+        import importlib.util
+        from types import SimpleNamespace
+        from unittest import mock
+        spec = importlib.util.spec_from_file_location("release_flow_under_test", RELEASE_FLOW)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        with mock.patch.object(module.shutil, "which", return_value=None):
+            registered, reason = module._register_workspace(SimpleNamespace(idev_std_bin=None), self.root)
+        self.assertFalse(registered)
+        self.assertIn("not found", reason)
 
     def test_adopt_commit_creates_pin_commit(self) -> None:
         repo, plugin_root, releases_root, _commit = self._publish_pipeline()
