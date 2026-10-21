@@ -85,6 +85,9 @@ func Key(goos, p string) string {
 	return n
 }
 
+// Key is the comparison form of p for this store's platform.
+func (s *Store) Key(p string) string { return Key(s.goos(), p) }
+
 func (s *Store) goos() string {
 	if s.GOOS != "" {
 		return s.GOOS
@@ -234,13 +237,24 @@ func (s *Store) Add(dirs ...string) ([]string, error) {
 
 // Remove unregisters the directories and returns the stored paths removed.
 func (s *Store) Remove(dirs ...string) ([]string, error) {
-	keys := map[string]bool{}
+	norm := make([]string, 0, len(dirs))
 	for _, d := range dirs {
 		n, err := s.Normalize(d)
 		if err != nil {
 			return nil, err
 		}
-		keys[Key(s.goos(), n)] = true
+		norm = append(norm, n)
+	}
+	return s.RemoveStored(norm...)
+}
+
+// RemoveStored unregisters entries by their stored path, as listed by Load;
+// unlike Remove it does not resolve the paths against this machine, so entries
+// of another platform (or deleted directories) can still be pruned.
+func (s *Store) RemoveStored(paths ...string) ([]string, error) {
+	keys := map[string]bool{}
+	for _, p := range paths {
+		keys[Key(s.goos(), p)] = true
 	}
 	var removed []string
 	err := s.Update(func(t *Table) bool {
@@ -257,6 +271,9 @@ func (s *Store) Remove(dirs ...string) ([]string, error) {
 	})
 	return removed, err
 }
+
+// Has reports whether the normalized path is registered in t.
+func (s *Store) Has(t *Table, normalized string) bool { return s.index(t, normalized) >= 0 }
 
 func (s *Store) index(t *Table, normalized string) int {
 	want := Key(s.goos(), normalized)

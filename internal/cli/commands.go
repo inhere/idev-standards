@@ -1,7 +1,7 @@
 // Package cli maps idevstd subcommands onto the selected release's scripts.
 // The subcommand names mirror the canonical Loader one-to-one (GW-D03); the
 // Go-local commands are locate, releases, which, version, config, install,
-// init, pack, upgrade, sync, setup and check (these orchestrate fetching and the release's own
+// init, pack, upgrade, sync, setup, check and workspaces (these orchestrate fetching and the release's own
 // scripts; they never decide identity).
 package cli
 
@@ -174,6 +174,8 @@ func (a *App) dispatch(cmd string, o options) (int, error) {
 		return a.check(o)
 	case cmd == "setup":
 		return a.setup(o)
+	case cmd == "workspaces":
+		return a.workspaces(o)
 	case cmd == "releases":
 		return a.releases(o)
 	case cmd == "which":
@@ -697,6 +699,13 @@ Other subcommands:
                                  once per machine: create ~/.idevstd, install the embedded core, register a rule
                                  pack source, install the user-scope skill shims, then run check
   check [--workspace <dir>]      report OK/WARN/FAIL per item with the fixing command (exit 3 on FAIL)
+  workspaces [--json]           list the registered workspaces with OK/OUTDATED/NOT_INSTALLED/UNBOUND/MISSING and the fixing command
+  workspaces add [dir]           register the bound workspace at or above dir (default: the working directory)
+  workspaces remove <dir>        unregister a workspace; its files are not touched
+  workspaces prune [--yes]       list (or with --yes remove) MISSING and UNBOUND entries;
+                                 --rebuild backs up a corrupt registry and starts an empty one
+  workspaces scan <dir>... [--depth N] [--yes]
+                                 find bound workspaces below dir (default depth 3) and register them with --yes
   config set KEY=VALUE | get KEY | unset KEY | list | path
                                  global config at ~/.idevstd/config.json (keys: releases_root, python,
                                  default_release, core.source, packs.<name>.source); an explicit flag or
