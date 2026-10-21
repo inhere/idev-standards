@@ -167,7 +167,7 @@ func (a *App) packUpdate(args []string) (int, error) {
 		return 0, err
 	}
 	if to == "" && route.CompareSemver(installed.Release, pinned) <= 0 {
-		return 0, writeJSON(a.Stdout, upToDate(name, pinned, installed.Release, "the newest tag is already pinned"))
+		return a.upToDateResult(ws.Dir, f.bools["--yes"], upToDate(name, pinned, installed.Release, "the newest tag is already pinned"))
 	}
 	tg, note, err := a.selectPinTarget(t, ws, append(append([]string{}, pinCapabilities...), "pack-diff"))
 	if err != nil {
@@ -178,10 +178,22 @@ func (a *App) packUpdate(args []string) (int, error) {
 		return 0, err
 	}
 	if !changed {
-		return 0, writeJSON(a.Stdout, upToDate(name, pinned, installed.Release, "no rule differences"))
+		return a.upToDateResult(ws.Dir, f.bools["--yes"], upToDate(name, pinned, installed.Release, "no rule differences"))
 	}
 	extra := []string{"--rule-pack", name + "@" + installed.Release}
 	return a.previewAndApply(t, tg, pinStep(t, tg, ws, "pack", append([]string{"update"}, args...), f.bools["--yes"], extra, note+diffText+"\n"))
+}
+
+// upToDateResult reports an UP_TO_DATE pack update; with --yes the confirmed
+// binding is registered like an applied change.
+func (a *App) upToDateResult(dir string, yes bool, doc map[string]string) (int, error) {
+	if err := writeJSON(a.Stdout, doc); err != nil {
+		return 0, err
+	}
+	if yes {
+		a.registerWorkspace(dir)
+	}
+	return 0, nil
 }
 
 func upToDate(name, pinned, installed, note string) map[string]string {

@@ -164,3 +164,52 @@ func TestReadOnlyCommandsNeverCreateTheRegistry(t *testing.T) {
 		}
 	}
 }
+
+func TestYesWithNothingToChangeStillRegisters(t *testing.T) {
+	nothing := func(args []string) (string, int) {
+		return mustJSON(map[string]any{"command": "pin", "status": "PREVIEW", "workspace_root": argAfter(args, "--workspace"),
+			"expected_revision": pinRevision, "changed_paths": []string{},
+			"before": map[string]any{"standards_release": "1.1.0"}, "after": map[string]any{"standards_release": "1.1.0"}}), 0
+	}
+	t.Run("upgrade", func(t *testing.T) {
+		o := newOrch(t)
+		o.install("1.1.0", "pin")
+		o.answer["pin"] = nothing
+		ws := o.bind("1.1.0", "")
+		if code := o.main("upgrade", "--workspace", ws); code != 0 || o.registered() != nil {
+			t.Fatalf("a preview-only run must not register: %d %v", code, o.registered())
+		}
+		if code := o.main("upgrade", "--workspace", ws, "--yes"); code != 0 {
+			t.Fatalf("%d %s", code, o.stdout.String())
+		}
+		o.wantRegistered(ws)
+	})
+	t.Run("pack update", func(t *testing.T) {
+		o := newOrch(t)
+		_, url, commits := gitSource(t, "demo", "1.0.0")
+		o.addPackSource("demo", url)
+		o.install("1.1.0", "pin", "pack-diff")
+		o.installPackDir("demo", "1.0.0")
+		ws := o.bind("1.1.0", `,"rule_pack":{"name":"demo","release":"1.0.0","revision":"`+commits["1.0.0"]+`"}`)
+		if code := o.main("pack", "update", "--workspace", ws); code != 0 || o.registered() != nil {
+			t.Fatalf("%d %v", code, o.registered())
+		}
+		if code := o.main("pack", "update", "--workspace", ws, "--yes"); code != 0 || o.json(t)["status"] != "UP_TO_DATE" {
+			t.Fatalf("%d %s", code, o.stdout.String())
+		}
+		o.wantRegistered(ws)
+	})
+	t.Run("init", func(t *testing.T) {
+		o := newOrch(t)
+		o.install("1.1.0", "pin", "init-rule-pack")
+		o.answer["init"] = func(args []string) (string, int) {
+			return mustJSON(map[string]any{"command": "init", "status": "PREVIEW", "workspace_root": argAfter(args, "--workspace"),
+				"standards_revision": previewRevision, "profiles": []string{"ai-workspace"}, "changed_paths": []string{}}), 0
+		}
+		ws := t.TempDir()
+		if code := o.main("init", "--profile", "ai-workspace", "--workspace", ws, "--yes"); code != 0 {
+			t.Fatalf("%d %s", code, o.stdout.String())
+		}
+		o.wantRegistered(ws)
+	})
+}

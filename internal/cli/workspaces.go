@@ -370,11 +370,12 @@ func (a *App) workspacesScan(args []string) (int, error) {
 	return 0, writeJSON(a.Stdout, map[string]any{"status": "ADDED", "found": len(seen), "added": added})
 }
 
-// scanForWorkspaces appends every directory holding a standards.json file at
+// scanForWorkspaces appends every directory holding a pinned standards.json at
 // or below dir (down to depth more levels), skipping scanSkipDirs. Symbolic
 // links are not followed.
 func scanForWorkspaces(dir string, depth int, found *[]string) {
-	if st, err := os.Stat(filepath.Join(dir, route.ManifestName)); err == nil && !st.IsDir() {
+	if _, err := route.ReadPin(filepath.Join(dir, route.ManifestName)); err == nil {
+		// only a manifest with a strict SemVer standards_release is a real pin
 		*found = append(*found, dir)
 	}
 	if depth == 0 {

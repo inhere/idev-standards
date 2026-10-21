@@ -203,7 +203,13 @@ func (a *App) previewAndApply(t *tools, tg *target, st step) (int, error) {
 			Message: fmt.Sprintf("%s preview did not report %s", st.title, st.revisionKey)}
 	}
 	if changed, _ := preview["changed_paths"].([]any); len(changed) == 0 {
-		return 0, writeJSON(a.Stdout, preview) // nothing to write: no confirmation needed
+		if err := writeJSON(a.Stdout, preview); err != nil { // nothing to write: no confirmation needed
+			return 0, err
+		}
+		if st.yes {
+			a.registerWorkspace(st.workspace) // the confirmed binding is already current
+		}
+		return 0, nil
 	}
 	if !st.yes {
 		if !a.interactive() {

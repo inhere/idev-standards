@@ -233,7 +233,11 @@ func TestWorkspacesScanDepthAndSkippedDirectories(t *testing.T) {
 	top := mk(".")
 	d1 := mk("a")
 	d3 := mk("a/b/c")
-	mk("a/b/c/d")        // depth 4: beyond the default
+	mk("a/b/c/d") // depth 4: beyond the default
+	// an unpinned manifest (a template or fixture) is not a workspace
+	unpinned := filepath.Join(base, "templates", "x")
+	os.MkdirAll(unpinned, 0o755)
+	os.WriteFile(filepath.Join(unpinned, "standards.json"), []byte(`{"standards_release":"<version>"}`), 0o644)
 	mk("node_modules/x") // skipped
 	mk("tmp/x")          // skipped
 	mk(".git/x")         // skipped
@@ -257,6 +261,9 @@ func TestWorkspacesScanDepthAndSkippedDirectories(t *testing.T) {
 		t.Fatalf("%d %s", code, o.stdout.String())
 	}
 	got := o.registered()
+	if hasString(got, unpinned) {
+		t.Fatalf("an unpinned manifest was registered: %v", got)
+	}
 	if len(got) != 3 || !hasString(got, top) || !hasString(got, d1) || !hasString(got, d3) {
 		t.Fatalf("%v", got)
 	}
