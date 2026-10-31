@@ -1,7 +1,7 @@
 <!-- template_id: plan; template_version: 1.2.0 -->
 # Go 代码结构规则与个人规则包（E6） 实施计划
 
-> 状态：Draft 0.1 / 已批准执行（2026-10-31 用户：“批准 E6 计划 0.1”；授权 A–C 与按 Release 一次性授权执行 F1–F5，确认 DV-6a）
+> 状态：已完成（2026-10-31）/ Draft 0.1 已批准执行（2026-10-31 用户：“批准 E6 计划 0.1”；授权 A–C 与按 Release 一次性授权执行 F1–F5，确认 DV-6a）
 
 ## 修订记录
 
@@ -169,3 +169,14 @@ C1 通过后进入 F；F5 完成后写完成总结（≤8 行），并把编号�
 
 | 任务 | 提交 | 结果 |
 |---|---|---|
+| A1 | `610974d` | GR107–GR110 加入中央 Go 模块；GR105/GR106 移出 |
+| A2 | `e9bd7da`、`ba34f2b` | SR1403.1 补句；design 模板 1.2.0、plan 模板 1.3.0 写入“代码组织”；结构违规按 `CORE_CORRECTIVE` 评审；SR105/SR106 不保留别名 |
+| B1 | 规则包 `d093441`、`eb38155` | inhere 0.1.0：SR2001–SR2004，模块 `inhere-go`，Profile `inhere:go-tools` |
+| C1 | job `job-20261031-131429-7546e451` | 主机临时 HOME 端到端 24/24 通过 |
+| F1 | `7cc2dae`、`935f756`、`401faab`、`152c0d6` | prepare 后 exact-cover 测试误计模板版本面，经用户授权（“修复，再发版”）以只改测试的修正提交 `401faab` 修复；tag `v1.2.0` → `401faab`；idevstd 0.5.1 内嵌 1.2.0 |
+| F2 | `87081a1`；job `job-20261031-142503-2c09ed18`、`job-20261031-142539-7adb5c4a` | publish doctor=PASS；中央仓库 adopt；refresh-cache codex 与 shims VERIFIED；stable 1.1.0 → 1.2.0 |
+| F3 | — | 主机 Windows 与 Linux 环境的 idevstd 均为 0.5.1 |
+| F4 | 规则包 tag `v0.1.0`；两个工作区各提交一个只含 `standards.json` 的提交 | `pack add file://<inhere-rules 本地路径>`；两个 go-tools 工作区 pin `inhere@0.1.0` |
+| F5 | — | `upgrade --all --yes --commit` 退出码 0；`idevstd workspaces` 6/6 OK，core 1.2.0；全量测试 668 项 0 失败 |
+
+完成总结：GR107–GR110 进入中央规范 1.2.0；miglite、goutil 与 gcli 约定以 SR2001–SR2004 放入个人规则包 inhere 0.1.0，并引导到对应的 gookit skill。design/plan 模板要求写代码组织，评审把结构违规列为必修项。1.2.0 已发布并设为 stable，6 个工作区全部升级，两个 go-tools 工作区接入 inhere 包。未完成：公开仓库与规则包 push、GitHub Release、规则包远端地址（当前为本地 `file://` 源）。
