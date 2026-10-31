@@ -72,7 +72,7 @@ class MigrationTargetTests(unittest.TestCase):
         self.assertEqual("SESSION_FINGERPRINT_CHANGED", payload["error"]["code"])
 
     def test_the_target_release_must_match_the_requested_version(self) -> None:
-        code, payload = self.select("--migration-target", "--release", "1.2.0", "--command-mode", "pin")
+        code, payload = self.select("--migration-target", "--release", "9.2.0", "--command-mode", "pin")
         self.assertEqual(2, code)
         self.assertEqual("ERROR", payload["status"])
         self.assertEqual("STANDARDS_RUNTIME_NOT_FOUND", payload["error"]["code"])
@@ -106,7 +106,7 @@ class MigrationTargetTests(unittest.TestCase):
         self.assertEqual("explicit-release", payload["selection_source"])
         self.assertEqual("9.1.0", payload["standards_release"])
         self.assertEqual(str(self.modern_plugin.resolve()), payload["plugin_root"])
-        code, payload = self.select("--user-scope", "--command-mode", "skill-shims", "--release", "1.2.0")
+        code, payload = self.select("--user-scope", "--command-mode", "skill-shims", "--release", "9.2.0")
         self.assertEqual(2, code, payload)
         self.assertEqual("STANDARDS_RUNTIME_NOT_FOUND", payload["error"]["code"])
         code, payload = self.select(

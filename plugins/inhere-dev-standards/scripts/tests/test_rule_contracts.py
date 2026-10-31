@@ -281,8 +281,11 @@ class FieldFeedbackTuningContractTests(unittest.TestCase):
         design = (workflow / "assets" / "templates" / "design.md").read_text(encoding="utf-8")
         plan = (workflow / "assets" / "templates" / "plan.md").read_text(encoding="utf-8")
         review = (workflow / "references" / "review-contract.md").read_text(encoding="utf-8")
-        self.assertTrue(design.startswith("<!-- template_id: design; template_version: 1.2.0 -->"))
-        self.assertTrue(plan.startswith("<!-- template_id: plan; template_version: 1.3.0 -->"))
+        # Read the versions from templates.json: a design template version equal to
+        # the plugin release would otherwise be an unregistered version literal.
+        versions = json.loads((workflow / "templates.json").read_text(encoding="utf-8"))["templates"]
+        self.assertTrue(design.startswith(f"<!-- template_id: design; template_version: {versions['design']['version']} -->"))
+        self.assertTrue(plan.startswith(f"<!-- template_id: plan; template_version: {versions['plan']['version']} -->"))
         for fragment in ("代码组织", "同工作区同类项目作为参照", "偏离须写理由"):
             self.assertIn(fragment, design)
         for fragment in ("设计“代码组织”一致", "cmd/*/main.go", "只允许装配类改动"):
