@@ -274,7 +274,23 @@ class FieldFeedbackTuningContractTests(unittest.TestCase):
         self.assertIn("bugfix", catalog["modules"]["ai-interaction-detail"]["load_for"])
         template = (PLUGIN_ROOT / "skills" / "inhere-doc-workflow" / "assets" / "templates" / "plan.md").read_text(encoding="utf-8")
         self.assertIn("SR1402.1", template)
-        self.assertTrue(template.startswith("<!-- template_id: plan; template_version: 1.2.0 -->"))
+        self.assertTrue(template.startswith("<!-- template_id: plan; template_version: 1.3.0 -->"))
+
+    def test_code_organization_contract_reaches_templates_review_and_sr1403_1(self) -> None:
+        workflow = PLUGIN_ROOT / "skills" / "inhere-doc-workflow"
+        design = (workflow / "assets" / "templates" / "design.md").read_text(encoding="utf-8")
+        plan = (workflow / "assets" / "templates" / "plan.md").read_text(encoding="utf-8")
+        review = (workflow / "references" / "review-contract.md").read_text(encoding="utf-8")
+        self.assertTrue(design.startswith("<!-- template_id: design; template_version: 1.2.0 -->"))
+        self.assertTrue(plan.startswith("<!-- template_id: plan; template_version: 1.3.0 -->"))
+        for fragment in ("代码组织", "同工作区同类项目作为参照", "偏离须写理由"):
+            self.assertIn(fragment, design)
+        for fragment in ("设计“代码组织”一致", "cmd/*/main.go", "只允许装配类改动"):
+            self.assertIn(fragment, plan)
+        for fragment in ("Standards/Governance 轴须核对设计“代码组织”", "GR107–GR110", "`CORE_CORRECTIVE`", "计划批准前必须修正", "不得标 `DEFERRED_ENHANCEMENT`"):
+            self.assertIn(fragment, review)
+        collaboration = AI_COLLABORATION_RULES.read_text(encoding="utf-8")
+        self.assertIn("已加载的语言结构条目（如 GR107–GR110 及规则包同类条目）属于实施与评审的必查项，不属于相邻架构。", collaboration)
 
     def test_plan_wording_matches_validator_scope(self) -> None:
         workflow = PLUGIN_ROOT / "skills" / "inhere-doc-workflow" / "references"

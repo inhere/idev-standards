@@ -1,4 +1,4 @@
-<!-- template_id: design; template_version: 1.1.1 -->
+<!-- template_id: design; template_version: 1.2.0 -->
 # {{title}} 设计
 
 > 状态：Draft {{version}} / 待人工计划批准
@@ -34,6 +34,8 @@
 ## 架构
 
 {{architecture}}
+
+<!-- 涉及代码时写“代码组织”：入口、命令、领域、装配各放在哪个目录或包；列出同工作区同类项目作为参照（仓库与路径），偏离须写理由。 -->
 
 ## 关键流程
 

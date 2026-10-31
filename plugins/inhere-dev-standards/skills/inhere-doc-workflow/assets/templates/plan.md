@@ -1,4 +1,4 @@
-<!-- template_id: plan; template_version: 1.2.0 -->
+<!-- template_id: plan; template_version: 1.3.0 -->
 # {{title}} 实施计划
 
 > 状态：Draft {{version}} / 待人工计划批准
@@ -60,6 +60,7 @@
 ### {{task_id}} {{task_title}}
 
 - 文件: {{owned_files}}
+<!-- 文件范围须与设计“代码组织”一致；入口文件（如 cmd/*/main.go）只允许装配类改动。 -->
 - 动作: {{concrete_actions}}
 - 验证: {{commands_and_evidence}}
 <!-- 触及真实边界（外部进程/网络/终端且以 mock 替代对端）时，另列 real-env 验证或 UNVERIFIED_REAL_ENV 披露（SR1402.1）。 -->
