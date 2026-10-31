@@ -1740,14 +1740,47 @@ class ResolverCoreTests(unittest.TestCase):
         validated = resolver.validate_catalog(PLUGIN_ROOT)
         aliases = validated["catalog"]["rule_aliases"]
         self.assertEqual(
-            "GR105",
+            "GR104",
             resolver.resolve_rule_reference(
-                "SR105", "legacy:std-go-rules.md", validated["rules"], aliases
+                "SR104", "legacy:std-go-rules.md", validated["rules"], aliases
             ),
         )
         with self.assertRaises(resolver.StandardsError) as caught:
-            resolver.resolve_rule_reference("SR105", None, validated["rules"], aliases)
+            resolver.resolve_rule_reference("SR104", None, validated["rules"], aliases)
         self.assertEqual("AMBIGUOUS_LEGACY_RULE_ID", caught.exception.code)
+
+    def test_removed_legacy_ids_are_marked_removed_and_no_longer_current(self) -> None:
+        validated = resolver.validate_catalog(PLUGIN_ROOT)
+        by_legacy = {item["legacy_id"]: item for item in validated["catalog"]["rule_aliases"]}
+        for legacy, current in (("SR105", "GR105"), ("SR106", "GR106")):
+            with self.subTest(legacy=legacy):
+                self.assertEqual("removed", by_legacy[legacy]["status"])
+                self.assertNotIn(current, validated["rules"])
+                self.assertNotEqual(current, by_legacy[legacy]["target_id"])
+                with self.assertRaises(resolver.StandardsError) as caught:
+                    resolver.resolve_rule_reference(current, None, validated["rules"], [])
+                self.assertEqual("CATALOG_INVALID", caught.exception.code)
+        for legacy in ("SR101", "SR102", "SR103", "SR104"):
+            self.assertEqual("migrated", by_legacy[legacy]["status"])
+
+    def test_go_structure_rules_are_delivered_for_implement_in_go_tools_workspace(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            plugin, workspace = self.isolated_plugin_and_workspace(directory)
+            result = resolver.resolve_workspace(workspace, ["implement"], str(plugin))
+            self.assertIn("go", result["modules"])
+            text = json.dumps(result, ensure_ascii=False)
+            go_rules = (plugin / "references" / "rules-go.md").read_text(encoding="utf-8")
+            for rule_id in ("GR107", "GR108", "GR109", "GR110"):
+                with self.subTest(rule_id=rule_id):
+                    self.assertIn(f"## {rule_id} ", go_rules)
+            for rule_id in ("GR105", "GR106"):
+                with self.subTest(rule_id=rule_id):
+                    self.assertNotIn(f"## {rule_id} ", go_rules)
+            self.assertIn("references/rules-go.md", text)
+            self.assertEqual(
+                {"GR101", "GR102", "GR103", "GR104", "GR107", "GR108", "GR109", "GR110"},
+                {rid for rid in resolver.validate_catalog(plugin)["rules"] if rid.startswith("GR")},
+            )
 
     def test_historical_migration_is_not_a_runtime_warning(self) -> None:
         self.assertEqual([], resolver.validate_catalog(PLUGIN_ROOT)["warnings"])

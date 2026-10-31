@@ -64,7 +64,7 @@
       "warnings",
       "workspace_root"
     ],
-    "payload_sha256": "75459b856963c47aea27c2e5cc42bca87b8c922980215cc46e7e9407803b684f",
+    "payload_sha256": "f42d3417a38e441206c90013c62dd431fff997a51c8d69759b4515ac9491f1c7",
     "probe_keys": [
       "action",
       "binding_status",
@@ -104,7 +104,7 @@
       {
         "kind": "rule",
         "path": "references/rules-go.md",
-        "sha256": "sha256:870219db2d785c5455e0428dc1ed7a1972af58806d805c6e31c24fb4591136b5"
+        "sha256": "sha256:eb58a4675316a3df58d3c5d55e237f7f0ffc4315dd811393a227b73a9950c7a4"
       },
       {
         "kind": "local_context",
@@ -332,7 +332,7 @@
       "warnings",
       "workspace_root"
     ],
-    "payload_sha256": "35d8d4ecda091eec62b5ce62dcc5aa59ee25c6799ae4f87c44ac258d8f9fbc21",
+    "payload_sha256": "c0d43c601333d3f1073a23046a47f317a4c574a367788e2eb37d8b524ac41c31",
     "probe_keys": [
       "action",
       "binding_status",
@@ -387,7 +387,7 @@
       {
         "kind": "rule",
         "path": "references/rules-go.md",
-        "sha256": "sha256:870219db2d785c5455e0428dc1ed7a1972af58806d805c6e31c24fb4591136b5"
+        "sha256": "sha256:eb58a4675316a3df58d3c5d55e237f7f0ffc4315dd811393a227b73a9950c7a4"
       },
       {
         "kind": "local_context",

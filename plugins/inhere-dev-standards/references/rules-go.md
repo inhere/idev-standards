@@ -1,6 +1,6 @@
 # Go 工程规范
 
-<!-- source-trace: legacy:go-common-dev/std-go-rules.md; legacy SR101-SR106 migrated per approved Q06 -->
+<!-- source-trace: legacy:go-common-dev/std-go-rules.md; legacy SR101-SR106 migrated per approved Q06; GR105/GR106 moved out to the personal rule pack and GR107-GR110 added per E6 design 0.1 -->
 
 ## GR101 Go Workspace
 
@@ -18,10 +18,18 @@ Go 文件不要求每个文件只定义一个 struct；相关类型可放在同�
 
 单个 Go 文件不超过 1000 行；超过时按职责分析并合理拆分重构。
 
-## GR105 SQL 迁移
+## GR107 入口薄
 
-Go 项目默认使用已安装的 `miglite` 执行迁移；通常从项目 `.env` 读取 DB DSN。迁移文件命名为 `migrations/yyyymmdd-HHIISS-{name}.sql`，并使用 `-- Migrate:UP` 与可选 `-- Migrate:DOWN` 分段。
+`cmd/<app>/main.go` 只做构建信息注入、创建应用并 `os.Exit(app.Run(...))`；命令实现放 `internal/commands`（按命令组分文件），业务逻辑放领域包。
 
-## GR106 单元测试
+## GR108 装配只装配
 
-单元测试使用 `github.com/gookit/goutil/x/assert`，里面有各种常用断言方法；同一方法的多个用例可用 `t.Run()` 分组，需终止当前测试的断言用 `assert.Require(t, assert.Eq(...))` 包装。
+装配层（wiring/bootstrap）只构造依赖与连线，不内联业务逻辑；多层项目用分层依赖守卫测试固定依赖方向。
+
+## GR109 不吞写入错误
+
+改变用户可见状态的调用（写文件、写库、发消息、改配置）不得用 `_ =` 或空分支丢弃错误；确属 best-effort 的路径至少记录 Warn 日志并注明可忽略的理由。
+
+## GR110 CLI 经真实分发测试
+
+每个 CLI 至少有一个测试经由真实命令分发（如 `app.Run([]string{...})`）覆盖参数与子命令解析；只直接调用处理函数的测试不算覆盖 CLI。

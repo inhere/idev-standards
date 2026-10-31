@@ -397,15 +397,15 @@
     },
     {
       "legacy_id": "SR105",
-      "target_id": "GR105",
+      "target_id": "GR101",
       "source_scope": "legacy:std-go-rules.md",
-      "status": "migrated"
+      "status": "removed"
     },
     {
       "legacy_id": "SR106",
-      "target_id": "GR106",
+      "target_id": "GR101",
       "source_scope": "legacy:std-go-rules.md",
-      "status": "migrated"
+      "status": "removed"
     }
   ]
 }
