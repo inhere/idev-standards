@@ -1,7 +1,7 @@
 <!-- template_id: design; template_version: 1.1.1 -->
 # Go 代码结构规则与个人规则包（E6） 设计
 
-> 状态：Draft 0.1 / 待用户批准
+> 状态：Draft 0.1 / 已批准进入计划（2026-10-31 用户：“E6 批准”）
 
 ## 修订记录
 
@@ -160,8 +160,16 @@ skill 引导写法（每条末尾一句）：“用法见 `<skill>` skill；未�
 
 ## 待确认事项
 
-1. D4：结构违规按“必须修正的 `CORE_CORRECTIVE`”处理，还是新增第六类 `CORE_BLOCKING`（`STANDARDS`，需改 schema 与测试）。建议前者。
-2. `inhere-rules` 的远端地址（推送另行授权）。
+已决定（2026-10-31 用户：“E6 批准”）：
+
+1. D4 按建议：结构违规记 `CORE_CORRECTIVE`，计划批准前必须修正，不新增第六类。
+2. `inhere-rules` 远端在规则包发版前另定；v0.1.0 先本地打 tag。
+
+R6 核实结果（gookit-skills `9cc33ff`、`0a10630`、`4650b88`，已推送）用于定稿：
+
+- SR2001：miglite 生成与识别的文件名为 `YYYYMMDD-HHMMSS-{name}.sql`（默认目录 `./migrations`）；`-- Migrate:UP` 必需、`-- Migrate:DOWN` 可选，均区分大小写。
+- SR2002：导入 `github.com/gookit/goutil/x/assert`（`testutil/assert` 已弃用）；终止当前测试用 `assert.Require(t, assert.Eq(t, want, got))`，`assert.Must` 为别名。
+- SR2003：gcli 未声明的位置参数直接报 `subcommand '<x>' is not found` 并以退出码 2 结束，命令函数不执行；`ExitOnEnd` 默认关闭，入口须 `os.Exit(app.Run(nil))`。
 
 ## 结论与人工计划 Gate
 
