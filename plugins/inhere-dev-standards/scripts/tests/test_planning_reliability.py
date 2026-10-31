@@ -897,7 +897,7 @@ class GitNativeDocumentWorkflowTests(unittest.TestCase):
             {current},
             {
                 surface["current_value"]
-                for surface in registry["surfaces"]
+                for surface in plugin_surfaces
                 if surface["target_value"] == current
             },
         )
