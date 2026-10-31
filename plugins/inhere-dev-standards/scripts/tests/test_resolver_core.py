@@ -1749,17 +1749,19 @@ class ResolverCoreTests(unittest.TestCase):
             resolver.resolve_rule_reference("SR104", None, validated["rules"], aliases)
         self.assertEqual("AMBIGUOUS_LEGACY_RULE_ID", caught.exception.code)
 
-    def test_removed_legacy_ids_are_marked_removed_and_no_longer_current(self) -> None:
+    def test_retired_go_rules_have_no_alias_and_are_no_longer_current(self) -> None:
+        # GR105/GR106 moved to a rule pack: their legacy IDs must not resolve to
+        # any other core rule, so the aliases are gone rather than retargeted.
         validated = resolver.validate_catalog(PLUGIN_ROOT)
-        by_legacy = {item["legacy_id"]: item for item in validated["catalog"]["rule_aliases"]}
+        aliases = validated["catalog"]["rule_aliases"]
+        by_legacy = {item["legacy_id"]: item for item in aliases}
         for legacy, current in (("SR105", "GR105"), ("SR106", "GR106")):
             with self.subTest(legacy=legacy):
-                self.assertEqual("removed", by_legacy[legacy]["status"])
+                self.assertNotIn(legacy, by_legacy)
                 self.assertNotIn(current, validated["rules"])
-                self.assertNotEqual(current, by_legacy[legacy]["target_id"])
-                with self.assertRaises(resolver.StandardsError) as caught:
-                    resolver.resolve_rule_reference(current, None, validated["rules"], [])
-                self.assertEqual("CATALOG_INVALID", caught.exception.code)
+                for ref in (current, legacy):
+                    with self.assertRaises(resolver.StandardsError):
+                        resolver.resolve_rule_reference(ref, "legacy:std-go-rules.md", validated["rules"], aliases)
         for legacy in ("SR101", "SR102", "SR103", "SR104"):
             self.assertEqual("migrated", by_legacy[legacy]["status"])
 
