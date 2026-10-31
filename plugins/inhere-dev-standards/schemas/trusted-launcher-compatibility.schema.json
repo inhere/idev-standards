@@ -6,7 +6,7 @@
   "properties": {
     "$schema": {"const": "inhere-dev-standards://trusted-launcher-compatibility/v1"},
     "policy_version": {"const": "1.0.0"},
-    "plugin_version": {"const": "1.1.0"},
+    "plugin_version": {"const": "1.2.0"},
     "standards_version": {"const": "2.0.0"},
     "launcher_version": {"const": "1.1.0"},
     "resolver_response": {"const": "full"},
