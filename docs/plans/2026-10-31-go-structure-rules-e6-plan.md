@@ -1,7 +1,7 @@
 <!-- template_id: plan; template_version: 1.2.0 -->
 # Go 代码结构规则与个人规则包（E6） 实施计划
 
-> 状态：Draft 0.1 / 待用户批准
+> 状态：Draft 0.1 / 已批准执行（2026-10-31 用户：“批准 E6 计划 0.1”；授权 A–C 与按 Release 一次性授权执行 F1–F5，确认 DV-6a）
 
 ## 修订记录
 
