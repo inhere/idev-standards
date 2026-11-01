@@ -38,7 +38,7 @@ Standards/Governance 轴须核对设计“代码组织”一节与已加载的�
 结构违规按 `CORE_CORRECTIVE` 记录，计划批准前必须修正，不得标 `DEFERRED_ENHANCEMENT`。
 
 区分已验证事实和解释。可用时引用精确文件、行、命令或产物；没有证据位置的发现不得标 CORE_BLOCKING。除非合同如此定义，不得把测试通过、HTTP 200 或调度成功称为端到端证明。
-Reviewer 不得通过提高 severity 绕过 scope freeze；非 `CORE_BLOCKING` 不触发第 3～8 轮。
+Reviewer 不得通过提高 severity 绕过 scope freeze；非 `CORE_BLOCKING` 不触发第 3～8 轮（唯一例外：全 PASS 且含 `CORE_CORRECTIVE` 后的单个纠正确认轮）。
 
 ## 授权边界
 

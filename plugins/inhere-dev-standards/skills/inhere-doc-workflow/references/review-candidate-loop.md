@@ -30,7 +30,9 @@ advisory findings，不得产生可复用 `REVIEW_PASS`。
 `tmp/review/<subject>/`。ledger 记录 candidate、实际读取范围、required axes、reviewer、
 finding、verdict、剩余风险和 round progress；普通 design/plan/review 不记录 candidate、criteria、
 package、section 或 artifact 的通用文件摘要。增量复核时 receipt `sections` 仍列全量（已评审或沿用），
-`actual_read_scope` 记录实际所读 diff 与章节，依赖变更按 `dependency_edges` 判定。
+`actual_read_scope` 记录实际所读 diff 与章节，依赖变更按 `dependency_edges` 判定。进行中的 ledger（`IN_REVIEW`/`BLOCKED`，可只有 1 轮）每轮随提交，`PASS` 才要求至少 2 轮。
+全 PASS 但含 `CORE_CORRECTIVE` 的一轮之后，可有且仅有一轮纠正确认轮：candidate 必须变化，不得连续出现；
+该轮若出现 `CORE_BLOCKING` 则回到 blocking closure 规则，总数仍受 8 轮上限约束。
 
 finding 必须同时记录 severity 和 disposition：
 

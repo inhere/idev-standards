@@ -473,7 +473,7 @@ def _validate_review_ledger_v2(artifact: dict[str, object]) -> list[str]:
         errors.append("REVIEW_REQUIRED_AXES_INVALID")
     if (
         not isinstance(required_rounds, list)
-        or len(required_rounds) < 2
+        or (len(required_rounds) < 2 and artifact.get("status") == "PASS")
         or sorted(required_rounds) != list(range(1, max(required_rounds, default=0) + 1))
     ):
         errors.append("REVIEW_ROUND_COVERAGE_GAP")
@@ -491,6 +491,7 @@ def _validate_review_ledger_v2(artifact: dict[str, object]) -> list[str]:
     coverage: list[tuple[object, object]] = []
     receipts_by_round: dict[object, list[dict[str, object]]] = {}
     blockers_by_round: dict[object, set[str]] = {}
+    corrective_rounds: set[object] = set()
     candidates_by_round: dict[object, list[object]] = {}
     verdicts_by_round: dict[object, list[object]] = {}
     if isinstance(receipts, list):
@@ -531,6 +532,8 @@ def _validate_review_ledger_v2(artifact: dict[str, object]) -> list[str]:
             receipt_blockers: set[str] = set()
             if isinstance(findings, list):
                 for finding in findings:
+                    if isinstance(finding, dict) and finding.get("disposition") == "CORE_CORRECTIVE":
+                        corrective_rounds.add(round_number)
                     if isinstance(finding, dict) and finding.get("disposition") == "CORE_BLOCKING":
                         if finding.get("severity") not in {"BLOCKER", "HIGH"}:
                             errors.append("CORE_BLOCKING_SEVERITY_INVALID")
@@ -576,6 +579,7 @@ def _validate_review_ledger_v2(artifact: dict[str, object]) -> list[str]:
             errors.append("REVIEW_SUBJECT_IDENTITY_DRIFT")
     seen_candidate_ids: set[tuple[object, object]] = set()
     previous: tuple[int, dict[str, object]] | None = None
+    confirmation_rounds: set[int] = set()
     for round_number, round_candidate in ordered_round_candidates:
         candidate_id = (round_candidate.get("commit"), round_candidate.get("document_revision"))
         if previous is not None:
@@ -585,7 +589,20 @@ def _validate_review_ledger_v2(artifact: dict[str, object]) -> list[str]:
             )
             previous_blockers = blockers_by_round.get(previous_round, set())
             if not implementation_source and round_number >= 3 and not previous_blockers:
-                errors.append("REVIEW_BLOCKING_CLOSURE_NOT_REQUIRED")
+                # At most one post-PASS corrective confirmation round, never chained.
+                previous_all_pass = bool(verdicts_by_round.get(previous_round)) and all(
+                    verdict == "PASS" for verdict in verdicts_by_round[previous_round]
+                )
+                if (
+                    previous_all_pass
+                    and previous_round in corrective_rounds
+                    and previous_round not in confirmation_rounds
+                ):
+                    confirmation_rounds.add(round_number)
+                    if candidate_id == previous_id:
+                        errors.append("REVIEW_CORRECTIVE_CONFIRMATION_CANDIDATE_UNCHANGED")
+                else:
+                    errors.append("REVIEW_BLOCKING_CLOSURE_NOT_REQUIRED")
             if candidate_id == previous_id:
                 if previous_blockers:
                     errors.append("BLOCKER_CLOSURE_CANDIDATE_UNCHANGED")

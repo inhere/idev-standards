@@ -11,9 +11,11 @@
 
 严谨型默认最多 8 轮：第 1 轮 discovery；第 2 轮 confirmation，没有 `CORE_BLOCKING` 即停止；
 第 3～8 轮仅在上一轮仍有开放 `CORE_BLOCKING` 时进行（最多 6 轮 blocking closure）。第 8 轮仍有
-blocker 返回 `REVIEW_LIMIT_REACHED`。
+blocker 返回 `REVIEW_LIMIT_REACHED`。例外：第 2 轮（或 blocking closure 末轮）全 PASS 但含 `CORE_CORRECTIVE`
+且已修订时，可增加唯一一轮纠正确认轮（candidate 须变化，不连续）。
 
-返回 `REVIEW_LIMIT_REACHED` 后停止评审，之后的修订为“未复核修订”。Gate 须披露最后一轮仍开放的
+返回 `REVIEW_LIMIT_REACHED` 后停止评审，之后的修订为“未复核修订”；PASS 后的纠正修订若未做纠正确认轮，
+或确认轮仍有 `CORE_CORRECTIVE`，同样按“未复核修订”披露。Gate 须披露最后一轮仍开放的
 `CORE_BLOCKING` ID 与未复核修订摘要；用户只能：①按最后已评审 revision 批准；②点名接受未复核
 修订并批准其 revision；③scope-reset（见 Review Candidate Loop）。
 
