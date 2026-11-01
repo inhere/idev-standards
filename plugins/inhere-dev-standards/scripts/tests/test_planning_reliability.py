@@ -504,6 +504,87 @@ class GitNativeDocumentWorkflowTests(unittest.TestCase):
             self.validator.validate_companion_artifact_v2(self.eight_round_blocked_ledger(7)),
         )
 
+    def round_dispositions_ledger(
+        self, rounds: list[str | None], status: str, candidate_numbers: list[int] | None = None
+    ) -> dict[str, object]:
+        # Each entry: "BLOCKING" (BLOCKED round), "CORRECTIVE" (PASS round with a corrective finding) or None (clean PASS).
+        base = self.eight_round_blocked_ledger(8)
+        by_number = {r["round"]: r["candidate"] for r in base["receipts"]}
+        numbers = candidate_numbers or list(range(1, len(rounds) + 1))
+        receipts = []
+        for number, kind in enumerate(rounds, start=1):
+            for template in [r for r in base["receipts"] if r["round"] == number]:
+                receipt = copy.deepcopy(template)
+                receipt["candidate"] = copy.deepcopy(by_number[numbers[number - 1]])
+                if kind == "BLOCKING":
+                    pass
+                else:
+                    receipt["verdict"] = "PASS"
+                    receipt["findings"] = [] if kind is None else [{
+                        "finding_id": f"C-{receipt['reviewer_id']}-{number}",
+                        "severity": "LOW",
+                        "disposition": "CORE_CORRECTIVE",
+                        "evidence": "plan task",
+                        "impact": "[BUG] a minor wording defect",
+                        "recommendation": "fix the wording",
+                    }]
+                receipts.append(receipt)
+        last = rounds[-1]
+        return {
+            **base,
+            "candidate": copy.deepcopy(by_number[numbers[-1]]),
+            "required_rounds": list(range(1, len(rounds) + 1)),
+            "receipts": receipts,
+            "open_core_blockers": [f"B-a-{len(rounds)}", f"B-b-{len(rounds)}"] if last == "BLOCKING" else [],
+            "status": status,
+        }
+
+    def test_single_round_blocked_ledger_is_accepted(self) -> None:
+        self.assertEqual(
+            [], self.validator.validate_companion_artifact_v2(self.round_dispositions_ledger(["BLOCKING"], "BLOCKED"))
+        )
+
+    def test_single_round_in_review_ledger_is_accepted(self) -> None:
+        self.assertEqual(
+            [], self.validator.validate_companion_artifact_v2(self.round_dispositions_ledger([None], "IN_REVIEW"))
+        )
+
+    def test_single_round_pass_ledger_is_rejected(self) -> None:
+        self.assertEqual(
+            ["REVIEW_ROUND_COVERAGE_GAP"],
+            self.validator.validate_companion_artifact_v2(self.round_dispositions_ledger([None], "PASS")),
+        )
+
+    def test_corrective_confirmation_round_is_accepted_once(self) -> None:
+        self.assertEqual(
+            [],
+            self.validator.validate_companion_artifact_v2(
+                self.round_dispositions_ledger(["BLOCKING", "CORRECTIVE", None], "PASS")
+            ),
+        )
+
+    def test_corrective_confirmation_round_cannot_chain(self) -> None:
+        self.assertEqual(
+            ["REVIEW_BLOCKING_CLOSURE_NOT_REQUIRED"],
+            self.validator.validate_companion_artifact_v2(
+                self.round_dispositions_ledger(["BLOCKING", "CORRECTIVE", "CORRECTIVE", None], "PASS")
+            ),
+        )
+
+    def test_round_three_without_corrective_finding_still_not_required(self) -> None:
+        self.assertEqual(
+            ["REVIEW_BLOCKING_CLOSURE_NOT_REQUIRED"],
+            self.validator.validate_companion_artifact_v2(
+                self.round_dispositions_ledger(["BLOCKING", None, None], "PASS")
+            ),
+        )
+
+    def test_corrective_confirmation_round_requires_changed_candidate(self) -> None:
+        errors = self.validator.validate_companion_artifact_v2(
+            self.round_dispositions_ledger(["BLOCKING", "CORRECTIVE", None], "PASS", [1, 2, 2])
+        )
+        self.assertIn("REVIEW_CORRECTIVE_CONFIRMATION_CANDIDATE_UNCHANGED", errors)
+
     def test_implementation_source_progression_accepts_blocker_driven_descendant(self) -> None:
         self.assertEqual(
             [],
