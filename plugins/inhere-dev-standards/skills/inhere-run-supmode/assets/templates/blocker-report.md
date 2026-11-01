@@ -1,4 +1,4 @@
-<!-- template_id: blocker-report; template_version: 1.2.1 -->
+<!-- template_id: blocker-report; template_version: 1.2.0 -->
 # SUPMODE 阻断报告
 
 - 阶段: {{stage}}

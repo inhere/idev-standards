@@ -1,4 +1,4 @@
-<!-- template_id: stage-result; template_version: 1.2.1 -->
+<!-- template_id: stage-result; template_version: 1.2.0 -->
 # 阶段 {{stage_id}} 结果
 
 - 状态: {{PASS_or_BLOCKED}}
