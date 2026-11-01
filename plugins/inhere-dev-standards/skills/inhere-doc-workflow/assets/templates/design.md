@@ -1,4 +1,4 @@
-<!-- template_id: design; template_version: 1.2.0 -->
+<!-- template_id: design; template_version: 1.2.1 -->
 # {{title}} 设计
 
 > 状态：Draft {{version}} / 待人工计划批准
