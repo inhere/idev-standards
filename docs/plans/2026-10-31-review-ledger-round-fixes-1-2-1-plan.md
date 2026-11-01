@@ -1,7 +1,7 @@
 <!-- template_id: plan; template_version: 1.3.0 -->
 # 评审 ledger 轮次缺口修复（1.2.1 补丁） 实施计划
 
-> 状态：Draft 0.1 / 待人工计划批准
+> 状态：Draft 0.1 / 已批准执行（2026-10-31 用户经 web：“批准 1.2.1 计划”；确认 D2 方案 a+b，授权 A1–A2 与 F1–F4 含公开仓库 push）
 
 ## 修订记录
 
