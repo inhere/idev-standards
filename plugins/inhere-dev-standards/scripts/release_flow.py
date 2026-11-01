@@ -249,6 +249,9 @@ def _apply_edits(text: str, edits: list[tuple[int, int, str]]) -> str:
     return "".join(out)
 
 
+TEMPLATE_SURFACE_KINDS = frozenset({"template-header", "template-index"})
+
+
 def plan_surface_bump(ctx: Context, new_plugin: str, new_standards: str | None) -> dict[str, Any]:
     registry = _read_json(ctx.registry_path())
     current = ctx.current_versions()
@@ -264,7 +267,9 @@ def plan_surface_bump(ctx: Context, new_plugin: str, new_standards: str | None) 
     # 1. locate every edit against the ORIGINAL text with the ORIGINAL locators
     for surface in registry["surfaces"]:
         old = surface["target_value"]
-        if old not in mapping:
+        # Template versions move only when the template changes; a value that
+        # merely equals the plugin release is not a release surface.
+        if old not in mapping or surface.get("kind") in TEMPLATE_SURFACE_KINDS:
             continue
         new, rel = mapping[old], surface["path"]
         if rel not in originals:
@@ -285,6 +290,8 @@ def plan_surface_bump(ctx: Context, new_plugin: str, new_standards: str | None) 
     #    regex also names the plugin version), so the mapping is applied to every
     #    regex locator/scanner, not only to the surfaces whose value changed.
     for surface in registry["surfaces"]:
+        if surface.get("kind") in TEMPLATE_SURFACE_KINDS:
+            continue
         for key in ("locator", "scanner"):
             if surface[key].startswith("regex:"):
                 for old, new in mapping.items():

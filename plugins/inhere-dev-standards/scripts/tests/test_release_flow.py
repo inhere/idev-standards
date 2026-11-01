@@ -490,6 +490,31 @@ class ReleaseFlowTests(unittest.TestCase):
         self.assertIn(re.escape(NEW_VERSION), by_id["docs-standards-context"]["locator"])
         self.assertEqual(OLD_STANDARDS, by_id["docs-standards-context"]["target_value"])
 
+    def test_prepare_leaves_template_versions_equal_to_the_release(self) -> None:
+        repo, plugin_root = self._build_repo()
+        template = plugin_root / "skills" / "inhere-doc-workflow" / "assets" / "templates" / "design.md"
+        header = "<!-- template_id: design; template_version: %s -->\n" % OLD_VERSION
+        _write(template, header)
+        registry_path = plugin_root / "skills" / "inhere-doc-workflow" / "references" / "version-surfaces-v2.json"
+        registry = json.loads(registry_path.read_text(encoding="utf-8"))
+        pattern = r"regex:^<!-- template_id: design; template_version: (?P<version>%s) -->$" % re.escape(OLD_VERSION)
+        registry["surfaces"].append({
+            "surface_id": "doc-design-header", "kind": "template-header",
+            "path": template.relative_to(repo).as_posix(), "locator": pattern, "scanner": pattern,
+            "current_value": OLD_VERSION, "target_value": OLD_VERSION})
+        registry_path.write_text(json.dumps(registry) + "\n", encoding="utf-8")
+        self._git(repo, "add", "-A")
+        self._git(repo, "commit", "-q", "-m", "template")
+
+        proc, payload = self._run_cli("prepare", "--version", NEW_VERSION, "--repo-root", str(repo),
+                                      "--plugin-root", str(plugin_root), "--apply", "--no-focused-tests")
+        self.assertEqual(0, proc.returncode, proc.stderr)
+        self.assertNotIn("doc-design-header", {change["surface_id"] for change in payload["changes"]})
+        self.assertEqual(header, template.read_text(encoding="utf-8"))
+        by_id = {s["surface_id"]: s for s in json.loads(registry_path.read_text(encoding="utf-8"))["surfaces"]}
+        self.assertEqual(OLD_VERSION, by_id["doc-design-header"]["target_value"])
+        self.assertEqual(pattern, by_id["doc-design-header"]["locator"])
+
     def test_prepare_apply_validator_fail(self) -> None:
         repo, plugin_root = self._build_repo()
         proc, payload = self._run_cli("prepare", "--version", NEW_VERSION, "--repo-root", str(repo),
