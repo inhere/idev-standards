@@ -64,7 +64,7 @@
       "warnings",
       "workspace_root"
     ],
-    "payload_sha256": "b3125a8f880d3e1322e6a9eb7766d669d7114bb26c5d70c36a9cec41ff31c753",
+    "payload_sha256": "ac8f1eab61ef453fd9904195811030b7c3c5fcf86868ccbae426ffb40cc8748d",
     "probe_keys": [
       "action",
       "binding_status",
@@ -139,7 +139,7 @@
       {
         "kind": "skill",
         "path": "skills/inhere-doc-workflow/references/planning-core-rigorous.md",
-        "sha256": "sha256:d1e872b7309de3e014af3ca298e1c97675a922505dee342b9d61c7478de92aa8"
+        "sha256": "sha256:dd2d3aef6bc75170a4777616f10088705c1d1129b7effdb8e955eb98340e19c7"
       }
     ],
     "verify_keys": [
@@ -476,7 +476,7 @@
       "warnings",
       "workspace_root"
     ],
-    "payload_sha256": "945ed5b0fc3de17523ffce957c480244ae60494351ab7fd8bd9cf5049c1e0068",
+    "payload_sha256": "a7e4a16c23dfe53726dbe27aa00daf095398817aeac7bcb368cdcce0c956638a",
     "probe_keys": [
       "action",
       "binding_status",
@@ -546,7 +546,7 @@
       {
         "kind": "skill",
         "path": "skills/inhere-doc-workflow/references/planning-core-rigorous.md",
-        "sha256": "sha256:d1e872b7309de3e014af3ca298e1c97675a922505dee342b9d61c7478de92aa8"
+        "sha256": "sha256:dd2d3aef6bc75170a4777616f10088705c1d1129b7effdb8e955eb98340e19c7"
       }
     ],
     "verify_keys": [
