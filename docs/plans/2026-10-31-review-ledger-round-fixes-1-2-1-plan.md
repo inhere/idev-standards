@@ -128,3 +128,6 @@ F4 完成后写完成总结（≤6 行）并通知提出反馈的会话两条路
 | A2 | `a9c20e7`、`e2837e2` | 7 个用例；合同正文变化带来的 rule-pack golden digest 更新 |
 | F1 | `a9ff190`→撤回 `2404f02`、`690f3da`、`cbc1ba5`、`cc00022` | 首次 prepare 把恰好等于 1.2.0 的模板版本一并改为 1.2.1；经用户授权（“按 B 做，继续发版”）撤回并修 release_flow：模板版本面不随插件版本改值、不改定位正则；重做 prepare 16 处版本面；tag `v1.2.1` → `cbc1ba5`；idevstd 0.5.2 |
 | F2 | `b6fcbc1`；job `job-20261101-114610-a1eb8d6e` | publish doctor=PASS；中央仓库 adopt；全量 676 项 0 失败 |
+| F2–F4 | job `job-20261101-115717-d360714c` | refresh-cache codex 与 shims VERIFIED；stable 1.2.0 → 1.2.1；主机与 Linux 环境 idevstd 0.5.2；`upgrade --all` 6 个工作区 UPGRADED、`idevstd workspaces` 全部 OK 在 1.2.1；公开仓库 main 与 tag `v1.2.1` 已推送（job 因脚本把 git 的 stderr 当错误而报 exit=1，`ls-remote` 核对远端与本地一致） |
+
+完成总结：单轮进行中 ledger 与 PASS 后的唯一纠正确认轮有了合法表达，未确认的纠正修订按“未复核修订”披露；release_flow 不再因数值巧合改模板版本。1.2.1 已发布为 stable，6 个工作区全部升级，公开仓库已推送。未完成：GitHub Release（未授权）。
