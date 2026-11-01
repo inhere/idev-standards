@@ -119,3 +119,12 @@
 ## 完成 Gate 与剩余工作
 
 F4 完成后写完成总结（≤6 行）并通知提出反馈的会话两条路径的最终写法。剩余：GitHub Release（未授权）。
+
+## 进度
+
+| 任务 | 提交 | 结果 |
+|---|---|---|
+| A1 | `d1ffa8d` | 单轮进行中 ledger 只在 PASS 时要求 ≥2 轮；PASS+`CORE_CORRECTIVE` 后允许唯一一轮纠正确认轮，新增 `REVIEW_CORRECTIVE_CONFIRMATION_CANDIDATE_UNCHANGED`；三份合同补句 |
+| A2 | `a9c20e7`、`e2837e2` | 7 个用例；合同正文变化带来的 rule-pack golden digest 更新 |
+| F1 | `a9ff190`→撤回 `2404f02`、`690f3da`、`cbc1ba5`、`cc00022` | 首次 prepare 把恰好等于 1.2.0 的模板版本一并改为 1.2.1；经用户授权（“按 B 做，继续发版”）撤回并修 release_flow：模板版本面不随插件版本改值、不改定位正则；重做 prepare 16 处版本面；tag `v1.2.1` → `cbc1ba5`；idevstd 0.5.2 |
+| F2 | `b6fcbc1`；job `job-20261101-114610-a1eb8d6e` | publish doctor=PASS；中央仓库 adopt；全量 676 项 0 失败 |
