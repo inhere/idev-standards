@@ -64,7 +64,7 @@
       "warnings",
       "workspace_root"
     ],
-    "payload_sha256": "ac8f1eab61ef453fd9904195811030b7c3c5fcf86868ccbae426ffb40cc8748d",
+    "payload_sha256": "4249cb09e690e2d37ce9d55f52ecdacaddca7e632bd0b554777856c12150fb59",
     "probe_keys": [
       "action",
       "binding_status",
@@ -114,7 +114,7 @@
       {
         "kind": "skill",
         "path": "skills/inhere-doc-workflow/SKILL.md",
-        "sha256": "sha256:a998ef6f0a722600134796ecc4e819a2bda5d7a632835422174c87c58054f272"
+        "sha256": "sha256:07b890dad958614261d1309bf0a2cce76a523a9d0ae0f4b9e4d23436931224ba"
       },
       {
         "kind": "skill",
@@ -476,7 +476,7 @@
       "warnings",
       "workspace_root"
     ],
-    "payload_sha256": "a7e4a16c23dfe53726dbe27aa00daf095398817aeac7bcb368cdcce0c956638a",
+    "payload_sha256": "622d9c3843f81d8ab463f95dfe8f0a25676a6edd6938c70cc062d493b7e96d63",
     "probe_keys": [
       "action",
       "binding_status",
@@ -521,7 +521,7 @@
       {
         "kind": "skill",
         "path": "skills/inhere-doc-workflow/SKILL.md",
-        "sha256": "sha256:a998ef6f0a722600134796ecc4e819a2bda5d7a632835422174c87c58054f272"
+        "sha256": "sha256:07b890dad958614261d1309bf0a2cce76a523a9d0ae0f4b9e4d23436931224ba"
       },
       {
         "kind": "skill",
