@@ -150,4 +150,4 @@ F4 完成后写完成总结（≤6 行），并通知提问的工作区会话。
 | A2 | `80d384b`、`e0ec280` | 子卷与前置检查模板注释（plan-part 1.0.1、plan-checking 1.3.2）。实测：从主计划校验只检查被 `任务包` 链接的任务块，逐块检查只在 `--kind plan-part` 时发生，文档按实际行为写；账本注释放在标题之前 |
 | A3 | `28b3bf0` | preview `next` 带 `hooks` 子命令；回归测试修复前失败、修复后通过；install.md 示例补回 `next` |
 | F1 | `a97fbf6`、`c1ffd57`、`7302805` | 克隆演练发现测试样例与提示文字含字面量 `1.3.1`（模板版本），改为 `9.9.9`/`X.Y.Z` 后演练通过；prepare 16 处版本面、tag `v1.3.1`（本地）；idevstd 0.6.1 三平台构建，内嵌 1.3.1 |
-| F2–F4 | — | 暂停：AGENTS.md 规定计划批准不构成发布授权，安装与 push 另需授权；等待用户点名 1.3.1 的外部动作授权 |
+| F2–F4 | — | 2026-11-12 用户：“授权发布 1.3.1，按你列的全部动作”（publish、adopt、refresh-cache、promote-stable；主机 Windows 与容器 Linux 安装 idevstd 0.6.1；upgrade 6 个工作区；push main 与 tag v1.3.1） |
