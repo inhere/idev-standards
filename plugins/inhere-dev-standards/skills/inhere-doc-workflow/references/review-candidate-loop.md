@@ -30,7 +30,7 @@ schema 2.1.0 起 receipt 的 `source_report` 指向该路径、`source_report_co
 旧轮原文由 Git 历史保留；schema 2.1.0 及更早的报告随该轮提交，ledger 另行提交。schema 2.2.0 下第 k 轮报告
 可与第 k+1 轮的修订合成一个提交，ledger 引用报告所在提交的 oid，所以必须单独提交（每轮 2 个提交；最后一轮
 报告、ledger 各一个提交）；第 k 轮 receipt 的 `source_report_commit_oid` 须是第 k 轮 candidate 的后代
-（含其本身），存在第 k+1 轮时还须是第 k+1 轮 candidate 的祖先或其本身，否则 `REVIEW_RECEIPT_COMMIT_ORDER`；不新建按轮报告或 round-log 等汇总文件。子 Agent 原始输出可另存未跟踪的
+（含其本身），存在第 k+1 轮时还须是第 k+1 轮 candidate 的祖先或其本身，否则 `REVIEW_RECEIPT_COMMIT_ORDER`（第 k+1 轮回放更早轮的 candidate 时，不检查与下一轮的先后）；不新建按轮报告或 round-log 等汇总文件。子 Agent 原始输出可另存未跟踪的
 `tmp/review/<subject>/`。ledger 记录 candidate、实际读取范围、required axes、reviewer、
 finding、verdict、剩余风险和 round progress；普通 design/plan/review 不记录 candidate、criteria、
 package、section 或 artifact 的通用文件摘要。增量复核时 receipt `sections` 仍列全量（已评审或沿用），

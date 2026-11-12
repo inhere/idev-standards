@@ -538,7 +538,11 @@ def _check_receipt_commit_order(
         if is_ancestor(root, candidate.get("commit"), report_commit) is False:
             errors.append("REVIEW_RECEIPT_COMMIT_ORDER")
         following = candidates.get(receipt["round"] + 1)
-        if following is not None and is_ancestor(root, report_commit, following.get("commit")) is False:
+        replayed = following is not None and any(
+            number <= receipt["round"] and earlier.get("commit") == following.get("commit")
+            for number, earlier in candidates.items()
+        )
+        if following is not None and not replayed and is_ancestor(root, report_commit, following.get("commit")) is False:
             errors.append("REVIEW_RECEIPT_COMMIT_ORDER")
     return errors
 

@@ -829,31 +829,38 @@ class GitNativeDocumentWorkflowTests(unittest.TestCase):
             ),
         )
 
-    def test_ledger_2_2_implementation_source_round_three_needs_user_approval(self) -> None:
-        def three_round_ledger() -> dict[str, object]:
-            ledger = self.implementation_ledger_2_2()
-            ledger["required_rounds"] = [1, 2, 3]
-            replay_candidate = copy.deepcopy(ledger["receipts"][0]["candidate"])
-            for receipt in ledger["receipts"][2:]:
-                receipt["findings"] = [{**copy.deepcopy(ledger["receipts"][0]["findings"][0]),
-                                        "finding_id": f"ILCP-R2-{receipt['reviewer_id']}"}]
-                receipt["verdict"] = "BLOCKED"
-            for index, source in enumerate(ledger["receipts"][:2], start=4):
-                receipt = copy.deepcopy(source)
-                receipt["round"] = 3
-                receipt["candidate"] = copy.deepcopy(replay_candidate)
-                receipt["session_id"] = f"session-{index}"
-                receipt["findings"] = []
-                receipt["verdict"] = "PASS"
-                ledger["receipts"].append(receipt)
-            ledger["candidate"] = replay_candidate
-            return ledger
+    def replayed_implementation_ledger_2_2(self) -> dict[str, object]:
+        # Round 2 is blocked and round 3 replays round 1's candidate.
+        ledger = self.implementation_ledger_2_2()
+        ledger["required_rounds"] = [1, 2, 3]
+        replay_candidate = copy.deepcopy(ledger["receipts"][0]["candidate"])
+        for receipt in ledger["receipts"][2:]:
+            receipt["findings"] = [{**copy.deepcopy(ledger["receipts"][0]["findings"][0]),
+                                    "finding_id": f"ILCP-R2-{receipt['reviewer_id']}"}]
+            receipt["verdict"] = "BLOCKED"
+        for index, source in enumerate(ledger["receipts"][:2], start=4):
+            receipt = copy.deepcopy(source)
+            receipt["round"] = 3
+            receipt["candidate"] = copy.deepcopy(replay_candidate)
+            receipt["session_id"] = f"session-{index}"
+            receipt["findings"] = []
+            receipt["verdict"] = "PASS"
+            ledger["receipts"].append(receipt)
+        ledger["candidate"] = replay_candidate
+        return ledger
 
-        errors = self.validator.validate_companion_artifact_v2(three_round_ledger())
+    def test_ledger_2_2_implementation_source_round_three_needs_user_approval(self) -> None:
+        errors = self.validator.validate_companion_artifact_v2(self.replayed_implementation_ledger_2_2())
         self.assertIn("REVIEW_CONTINUATION_APPROVAL_MISSING", errors)
-        approved = {**three_round_ledger(), **self.approvals_through(3)}
+        approved = {**self.replayed_implementation_ledger_2_2(), **self.approvals_through(3)}
         errors = self.validator.validate_companion_artifact_v2(approved)
         self.assertNotIn("REVIEW_CONTINUATION_APPROVAL_MISSING", errors)
+
+    def test_ledger_2_2_receipt_commit_order_skips_next_round_check_on_replay(self) -> None:
+        approved = {**self.replayed_implementation_ledger_2_2(), **self.approvals_through(3)}
+        self.assertEqual(
+            ["REVIEW_CANDIDATE_REPLAY"], self.validator.validate_companion_artifact_v2(approved)
+        )
 
     def test_ledger_2_2_risk_acceptance_matrix(self) -> None:
         invalid = ["REVIEW_RISK_ACCEPTANCE_INVALID"]
