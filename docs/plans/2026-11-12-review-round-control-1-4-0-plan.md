@@ -231,3 +231,12 @@ F4 完成后写完成总结（≤6 行），并通知提出建议的会话。剩
 
 | 任务 | 提交 | 结果 |
 |---|---|---|
+| B0 | `c2dbe74` | 5 个错误码的 characterization 用例，在 `v1.3.1` 基线上回放通过 |
+| B1 | `d89a73c` | 接受 2.2.0；抽出 `_check_round_progression`、`_round_justification`；schema 三个新 def、根 `oneOf`、2.0/2.1 def 哈希冻结；`ledger_2_2` 构造器；2.1.0 结果与基线逐一相同 |
+| B2 | `dab784e` | D1 |
+| B3 | `b52293a`、`32112f3` | D3 批准与 RISK_ACCEPTED；审查后补纯空白 evidence 判空 |
+| B4 | `8f17a98`、`4f6f687` | D6 提交顺序；审查后补回放轮跳过下一轮检查（修复前用例失败） |
+| B5 | `0c4f2c7` | D5 `ceremony`/`warnings`，`ok` 不受影响 |
+| B6 | `539c72a`、`6fdcd35` | 规则文字；规则里避免已登记的版本字面量，按先例重新生成 rule-pack 摘要 golden |
+
+B 波次结果：全量 754/0，`validate_project` PASS，私有词扫描无命中。偏差：`review-loop-cases.json` 未改（2.2.0 用例由构造器在临时仓库生成）；`review_ceremony` 在任何 `ARTIFACT_SCHEMA*` 错误时都不调用（比计划略宽）。克隆演练 prepare 1.4.0 通过。F 波次等待外部动作 Gate 授权。
