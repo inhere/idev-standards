@@ -467,7 +467,10 @@ def _round_justification(
     current = _at_least(version, "2.2.0")
     if blockers_by_round.get(previous_round):
         approved = any(
-            isinstance(item, dict) and item.get("round") == round_number
+            isinstance(item, dict)
+            and item.get("round") == round_number
+            and isinstance(item.get("evidence"), str)
+            and item["evidence"].strip()
             for item in continuation_approvals
         )
         if current and round_number >= 3 and not approved:
@@ -499,7 +502,7 @@ def _check_risk_acceptance(
         return ["REVIEW_RISK_ACCEPTANCE_INVALID"]
     accepted = acceptance.get("accepted_blocker_ids")
     if (
-        not acceptance.get("evidence")
+        not str(acceptance.get("evidence", "")).strip()
         or not accepted
         or set(accepted) != set(artifact.get("open_core_blockers", []))
     ):

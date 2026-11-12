@@ -805,6 +805,22 @@ class GitNativeDocumentWorkflowTests(unittest.TestCase):
         self.assertEqual([], self.validator.validate_companion_artifact_v2(self.ledger_2_2(["BLOCKING"] * 2)))
         self.assertEqual([], self.validate_as(self.ledger_2_2(three), "2.1.0"))
 
+    def test_ledger_2_2_blank_approval_evidence_does_not_count(self) -> None:
+        blank = {"continuation_approvals": [{"round": 3, "evidence": "   "}]}
+        self.assertEqual(
+            ["REVIEW_CONTINUATION_APPROVAL_MISSING"],
+            self.validator.validate_companion_artifact_v2(self.ledger_2_2(["BLOCKING"] * 3, extra=blank)),
+        )
+
+    def test_ledger_2_2_blank_risk_acceptance_evidence_is_invalid(self) -> None:
+        accepted = {"evidence": "  \t", "accepted_blocker_ids": ["B-a-2", "B-b-2"]}
+        self.assertEqual(
+            ["REVIEW_RISK_ACCEPTANCE_INVALID"],
+            self.validator.validate_companion_artifact_v2(
+                self.ledger_2_2(["BLOCKING", "BLOCKING"], "RISK_ACCEPTED", {"risk_acceptance": accepted})
+            ),
+        )
+
     def test_ledger_2_2_confirmation_round_three_needs_no_approval(self) -> None:
         self.assertEqual(
             [],
