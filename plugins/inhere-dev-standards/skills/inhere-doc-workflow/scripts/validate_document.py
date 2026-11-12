@@ -465,7 +465,15 @@ def _round_justification(
 ) -> list[str]:
     """Errors for opening `round_number` after `previous_round` (the only place that decides it)."""
     current = _at_least(version, "2.2.0")
-    if implementation_source or blockers_by_round.get(previous_round):
+    if blockers_by_round.get(previous_round):
+        approved = any(
+            isinstance(item, dict) and item.get("round") == round_number
+            for item in continuation_approvals
+        )
+        if current and round_number >= 3 and not approved:
+            return ["REVIEW_CONTINUATION_APPROVAL_MISSING"]
+        return []
+    if implementation_source:
         return []
     if round_number < 3 and not current:
         return []
@@ -479,6 +487,24 @@ def _round_justification(
         confirmation_rounds.add(round_number)
         return []
     return ["REVIEW_BLOCKING_CLOSURE_NOT_REQUIRED"]
+
+
+def _check_risk_acceptance(
+    artifact: dict[str, object], latest_round: int
+) -> list[str]:
+    acceptance = artifact.get("risk_acceptance")
+    if artifact.get("status") != "RISK_ACCEPTED":
+        return ["REVIEW_RISK_ACCEPTANCE_INVALID"] if acceptance is not None else []
+    if not isinstance(acceptance, dict) or latest_round < 2:
+        return ["REVIEW_RISK_ACCEPTANCE_INVALID"]
+    accepted = acceptance.get("accepted_blocker_ids")
+    if (
+        not acceptance.get("evidence")
+        or not accepted
+        or set(accepted) != set(artifact.get("open_core_blockers", []))
+    ):
+        return ["REVIEW_RISK_ACCEPTANCE_INVALID"]
+    return []
 
 
 def _check_round_progression(
@@ -731,7 +757,11 @@ def _validate_review_ledger_v2(artifact: dict[str, object]) -> list[str]:
         artifact.get("continuation_approvals", []), proof_for, authority,
     ))
     active_blocking_ids = blockers_by_round.get(latest_round, set())
-    if latest_round == MAX_RIGOROUS_REVIEW_ROUND and active_blocking_ids:
+    if (
+        latest_round == MAX_RIGOROUS_REVIEW_ROUND
+        and active_blocking_ids
+        and artifact.get("status") != "RISK_ACCEPTED"
+    ):
         errors.append("REVIEW_LIMIT_REACHED")
     active_all_pass = bool(verdicts_by_round.get(latest_round)) and all(
         verdict == "PASS" for verdict in verdicts_by_round[latest_round]
@@ -743,6 +773,8 @@ def _validate_review_ledger_v2(artifact: dict[str, object]) -> list[str]:
         errors.append("REVIEW_PASS_WITH_OPEN_BLOCKER")
     if status == "BLOCKED" and not active_blocking_ids:
         errors.append("REVIEW_BLOCKED_WITHOUT_CORE_BLOCKER")
+    if _at_least(artifact.get("schema_version"), "2.2.0"):
+        errors.extend(_check_risk_acceptance(artifact, latest_round))
     if authority is None or not authority.finish():
         errors.append("GIT_CANDIDATE_VALIDATION_INTERNAL_ERROR")
     return errors

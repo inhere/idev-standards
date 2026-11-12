@@ -499,13 +499,19 @@ class GitNativeDocumentWorkflowTests(unittest.TestCase):
             "status": "BLOCKED",
         }
 
-    def ledger_2_2(self, rounds: list[str | None], status: str | None = None) -> dict[str, object]:
+    def ledger_2_2(
+        self,
+        rounds: list[str | None],
+        status: str | None = None,
+        extra: dict[str, object] | None = None,
+    ) -> dict[str, object]:
         """Build a 2.2.0 ledger in a temporary Git repository with the D6 layout.
 
         Each entry of `rounds` is "BLOCKING", "CORRECTIVE", "USER_VISIBLE_CORRECTIVE" or
         None (clean PASS). Round k's reports share a commit with round k+1's revision;
         the last round's reports have their own commit, and the ledger is committed last.
-        Commit ids are kept in `self.ledger_2_2_commits` for tests that re-point receipts.
+        `extra` adds or overrides top-level ledger fields. Commit ids are kept in
+        `self.ledger_2_2_commits` for tests that re-point receipts.
         """
         root = Path(tempfile.mkdtemp(prefix="idev-std-ledger-2-2-")).resolve()
         self.addCleanup(shutil.rmtree, root, True)
@@ -620,6 +626,7 @@ class GitNativeDocumentWorkflowTests(unittest.TestCase):
             "global_invariants": ["approved scope stays frozen"],
             "open_core_blockers": [f"B-a-{count}", f"B-b-{count}"] if blocking else [],
             "status": status or ("BLOCKED" if blocking else "PASS"),
+            **(extra or {}),
         }
         commit({"docs/review/ledger.json": json.dumps(ledger, indent=2)}, "ledger")
         self.ledger_2_2_commits = {"candidates": candidate_commits, "reports": report_commits}
@@ -670,18 +677,27 @@ class GitNativeDocumentWorkflowTests(unittest.TestCase):
             "status": status,
         }
 
+    @staticmethod
+    def approvals_through(count: int) -> dict[str, object]:
+        return {"continuation_approvals": [
+            {"round": number, "evidence": f"user approved round {number}"}
+            for number in range(3, count + 1)
+        ]}
+
     def test_ledger_2_2_builder_produces_one_to_eight_round_ledgers(self) -> None:
         for count in range(1, 8):
             with self.subTest(rounds=count):
                 self.assertEqual(
                     [],
                     self.validator.validate_companion_artifact_v2(
-                        self.ledger_2_2(["BLOCKING"] * count)
+                        self.ledger_2_2(["BLOCKING"] * count, extra=self.approvals_through(count))
                     ),
                 )
         self.assertEqual(
             ["REVIEW_LIMIT_REACHED"],
-            self.validator.validate_companion_artifact_v2(self.ledger_2_2(["BLOCKING"] * 8)),
+            self.validator.validate_companion_artifact_v2(
+                self.ledger_2_2(["BLOCKING"] * 8, extra=self.approvals_through(8))
+            ),
         )
         self.assertEqual(
             [],
@@ -753,6 +769,131 @@ class GitNativeDocumentWorkflowTests(unittest.TestCase):
         self.assertEqual(
             ["REVIEW_IMPLEMENTATION_SOURCE_ADVANCE_NOT_REQUIRED"],
             self.validate_as(unnecessary, "2.2.0"),
+        )
+
+    def test_ledger_2_2_round_three_needs_user_approval_after_open_blocker(self) -> None:
+        missing = ["REVIEW_CONTINUATION_APPROVAL_MISSING"]
+        three = ["BLOCKING"] * 3
+        self.assertEqual(missing, self.validator.validate_companion_artifact_v2(self.ledger_2_2(three)))
+        self.assertEqual(
+            [],
+            self.validator.validate_companion_artifact_v2(
+                self.ledger_2_2(three, extra=self.approvals_through(3))
+            ),
+        )
+        # An approval covers one round only.
+        four = ["BLOCKING"] * 4
+        self.assertEqual(
+            missing,
+            self.validator.validate_companion_artifact_v2(
+                self.ledger_2_2(four, extra=self.approvals_through(3))
+            ),
+        )
+        self.assertEqual(
+            [],
+            self.validator.validate_companion_artifact_v2(
+                self.ledger_2_2(four, extra=self.approvals_through(4))
+            ),
+        )
+        # Rounds 1 and 2 never need one, and 2.1.0 ledgers are not asked for it.
+        self.assertEqual([], self.validator.validate_companion_artifact_v2(self.ledger_2_2(["BLOCKING"] * 2)))
+        self.assertEqual([], self.validate_as(self.ledger_2_2(three), "2.1.0"))
+
+    def test_ledger_2_2_confirmation_round_three_needs_no_approval(self) -> None:
+        self.assertEqual(
+            [],
+            self.validator.validate_companion_artifact_v2(
+                self.ledger_2_2(["BLOCKING", "USER_VISIBLE_CORRECTIVE", None])
+            ),
+        )
+
+    def test_ledger_2_2_implementation_source_round_three_needs_user_approval(self) -> None:
+        def three_round_ledger() -> dict[str, object]:
+            ledger = self.implementation_source_ledger()
+            ledger["schema_version"] = "2.2.0"
+            ledger["required_rounds"] = [1, 2, 3]
+            replay_candidate = copy.deepcopy(ledger["receipts"][0]["candidate"])
+            for receipt in ledger["receipts"][2:]:
+                receipt["findings"] = [{**copy.deepcopy(ledger["receipts"][0]["findings"][0]),
+                                        "finding_id": f"ILCP-R2-{receipt['reviewer_id']}"}]
+                receipt["verdict"] = "BLOCKED"
+            for index, source in enumerate(ledger["receipts"][:2], start=4):
+                receipt = copy.deepcopy(source)
+                receipt["round"] = 3
+                receipt["candidate"] = copy.deepcopy(replay_candidate)
+                receipt["session_id"] = f"session-{index}"
+                receipt["findings"] = []
+                receipt["verdict"] = "PASS"
+                ledger["receipts"].append(receipt)
+            ledger["candidate"] = replay_candidate
+            return ledger
+
+        errors = self.validator.validate_companion_artifact_v2(three_round_ledger())
+        self.assertIn("REVIEW_CONTINUATION_APPROVAL_MISSING", errors)
+        approved = {**three_round_ledger(), **self.approvals_through(3)}
+        errors = self.validator.validate_companion_artifact_v2(approved)
+        self.assertNotIn("REVIEW_CONTINUATION_APPROVAL_MISSING", errors)
+
+    def test_ledger_2_2_risk_acceptance_matrix(self) -> None:
+        invalid = ["REVIEW_RISK_ACCEPTANCE_INVALID"]
+        accepted = {"evidence": "user accepted the open blockers", "accepted_blocker_ids": ["B-a-2", "B-b-2"]}
+        two = ["BLOCKING", "BLOCKING"]
+        self.assertEqual(
+            [],
+            self.validator.validate_companion_artifact_v2(
+                self.ledger_2_2(two, "RISK_ACCEPTED", {"risk_acceptance": accepted})
+            ),
+        )
+        cases = {
+            "object missing": self.ledger_2_2(two, "RISK_ACCEPTED"),
+            "object on another status": self.ledger_2_2(two, "BLOCKED", {"risk_acceptance": accepted}),
+            "empty evidence": self.ledger_2_2(
+                two, "RISK_ACCEPTED", {"risk_acceptance": {**accepted, "evidence": ""}}
+            ),
+            "empty set": self.ledger_2_2(
+                two, "RISK_ACCEPTED", {"risk_acceptance": {**accepted, "accepted_blocker_ids": []}}
+            ),
+            "partial set": self.ledger_2_2(
+                two, "RISK_ACCEPTED",
+                {"risk_acceptance": {**accepted, "accepted_blocker_ids": ["B-a-2"]}},
+            ),
+            "extra id": self.ledger_2_2(
+                two, "RISK_ACCEPTED",
+                {"risk_acceptance": {**accepted, "accepted_blocker_ids": ["B-a-2", "B-b-2", "B-a-1"]}},
+            ),
+            "first round": self.ledger_2_2(
+                ["BLOCKING"], "RISK_ACCEPTED",
+                {"risk_acceptance": {**accepted, "accepted_blocker_ids": ["B-a-1", "B-b-1"]}},
+            ),
+        }
+        for name, ledger in cases.items():
+            with self.subTest(name):
+                self.assertEqual(invalid, self.validator.validate_companion_artifact_v2(ledger))
+
+    def test_ledger_2_2_risk_acceptance_does_not_relax_pass_checks(self) -> None:
+        accepted = {"evidence": "user accepted", "accepted_blocker_ids": ["B-a-2", "B-b-2"]}
+        errors = self.validator.validate_companion_artifact_v2(
+            self.ledger_2_2(["BLOCKING", "BLOCKING"], "PASS", {"risk_acceptance": accepted})
+        )
+        self.assertEqual(["REVIEW_PASS_WITH_OPEN_BLOCKER", "REVIEW_RISK_ACCEPTANCE_INVALID"], errors)
+
+    def test_ledger_2_2_round_limit_is_exempt_only_for_risk_accepted(self) -> None:
+        eight = ["BLOCKING"] * 8
+        accepted = {
+            "evidence": "user accepted the open blockers",
+            "accepted_blocker_ids": ["B-a-8", "B-b-8"],
+        }
+        self.assertEqual(
+            [],
+            self.validator.validate_companion_artifact_v2(self.ledger_2_2(
+                eight, "RISK_ACCEPTED", {**self.approvals_through(8), "risk_acceptance": accepted}
+            )),
+        )
+        self.assertEqual(
+            ["REVIEW_LIMIT_REACHED"],
+            self.validator.validate_companion_artifact_v2(
+                self.ledger_2_2(eight, extra=self.approvals_through(8))
+            ),
         )
 
     def test_single_round_blocked_ledger_is_accepted(self) -> None:
