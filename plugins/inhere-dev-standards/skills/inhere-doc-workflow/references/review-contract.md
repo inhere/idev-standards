@@ -44,7 +44,7 @@ Standards/Governance 轴须核对设计“代码组织”一节与已加载的�
 区分已验证事实和解释。可用时引用精确文件、行、命令或产物；没有证据位置的发现不得标 CORE_BLOCKING。除非合同如此定义，不得把测试通过、HTTP 200 或调度成功称为端到端证明。
 Reviewer 不得通过提高 severity 绕过 scope freeze；非 `CORE_BLOCKING` 不触发第 3～8 轮（唯一例外：全 PASS 且含 `CORE_CORRECTIVE` 后的单个纠正确认轮；
 schema 2.2.0 起该例外还要求 `user_visible_effect: true`，且第 2 轮起每轮都须对应上一轮的开放 `CORE_BLOCKING`；
-2.0.0/2.1.0 ledger 仍按旧规则）。
+2.1.0 及更早的 ledger 仍按旧规则）。
 
 ## 授权边界
 

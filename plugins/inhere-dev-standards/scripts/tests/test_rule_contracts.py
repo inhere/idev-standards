@@ -381,7 +381,7 @@ class FieldFeedbackTuningContractTests(unittest.TestCase):
         expected = {
             refs / "planning-core-rigorous.md": (
                 "第 1 轮全 PASS 且无 `CORE_BLOCKING` 时 1 轮即可 PASS", "`continuation_approvals",
-                "`RISK_ACCEPTED`", "仪式成本", "本机工具档", "2.0.0/2.1.0/2.2.0 strict validator",
+                "`RISK_ACCEPTED`", "仪式成本", "本机工具档", "/2.2.0 strict validator",
                 "逐项引用被接受的 ID",
             ),
             refs / "review-candidate-loop.md": (
@@ -390,7 +390,7 @@ class FieldFeedbackTuningContractTests(unittest.TestCase):
             ),
             refs / "review-contract.md": (
                 "不同实现会导致不同的用户可见结果", "完全没有验证手段", "`user_visible_effect: true`",
-                "2.0.0/2.1.0 ledger 仍按旧规则",
+                "2.1.0 及更早的 ledger 仍按旧规则",
             ),
             AI_COLLABORATION_DETAIL_RULES: (
                 "暴露度：本机工具档", "公开 release 须附事实", "不改变安全边界", "确认轮仍有阻断项时",

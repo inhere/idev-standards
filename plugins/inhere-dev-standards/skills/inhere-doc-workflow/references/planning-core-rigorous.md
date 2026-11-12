@@ -12,7 +12,7 @@
 严谨型默认最多 8 轮：第 1 轮 discovery；第 2 轮 confirmation，没有 `CORE_BLOCKING` 即停止；
 第 3～8 轮仅在上一轮仍有开放 `CORE_BLOCKING` 时进行（最多 6 轮 blocking closure）。第 8 轮仍有
 blocker 返回 `REVIEW_LIMIT_REACHED`。例外：第 2 轮（或 blocking closure 末轮）全 PASS 但含 `CORE_CORRECTIVE`
-且已修订时，可增加唯一一轮纠正确认轮（candidate 须变化，不连续）。以上适用于 ledger 2.0.0/2.1.0。
+且已修订时，可增加唯一一轮纠正确认轮（candidate 须变化，不连续）。以上适用于 2.1.0 及更早 schema 的 ledger。
 
 ledger 2.2.0 起：第 1 轮全 PASS 且无 `CORE_BLOCKING` 时 1 轮即可 PASS；第 2 轮起每开一轮都须对应上一轮
 仍开放的 `CORE_BLOCKING`；纠正确认轮只在上一轮全 PASS 且含 reviewer 标 `user_visible_effect: true` 的
@@ -52,7 +52,7 @@ Quick/Lite。
   `moved_paths >5` 时需要正式 plan，否则使用结构化 Lite brief。
 - Full：改变跨 Module/外部 Interface、schema、状态机、数据/安全/审批/部署/硬件、影响两个以上
   项目、需要人类核心选择、实现歧义无法由 Lite package 消除，或用户明确要求完整 design/plan。
-  Full 需要 design、plan、独立 review（轮数按上节：2.0.0/2.1.0 至少两轮，2.2.0 第 1 轮全 PASS 即可止）
+  Full 需要 design、plan、独立 review（轮数按上节：2.1.0 及更早至少两轮，2.2.0 第 1 轮全 PASS 即可止）
   和人工计划批准。
 
 Delivery Track 之上按 `SR1409` 评估治理暴露度：候选同时满足未投产且无生产用户/生产数据、

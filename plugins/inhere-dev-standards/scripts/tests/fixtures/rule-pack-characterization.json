@@ -64,7 +64,7 @@
       "warnings",
       "workspace_root"
     ],
-    "payload_sha256": "4249cb09e690e2d37ce9d55f52ecdacaddca7e632bd0b554777856c12150fb59",
+    "payload_sha256": "19f6bdbdb62b70a6436cafc7f23a656ea368da29dc251d5f987a82d1735e543a",
     "probe_keys": [
       "action",
       "binding_status",
@@ -99,7 +99,7 @@
       {
         "kind": "rule",
         "path": "references/rules-ai-collaboration-detail.md",
-        "sha256": "sha256:f6a82597efe6405894ad7574b895ef515e28d609f156fdaa25246b6d3fc9e20d"
+        "sha256": "sha256:92932bcd4d82e6fab5f62f7d3fdecee5c37c40960f41aeefeab0b30d65b926cf"
       },
       {
         "kind": "rule",
@@ -139,7 +139,7 @@
       {
         "kind": "skill",
         "path": "skills/inhere-doc-workflow/references/planning-core-rigorous.md",
-        "sha256": "sha256:dd2d3aef6bc75170a4777616f10088705c1d1129b7effdb8e955eb98340e19c7"
+        "sha256": "sha256:1060744c2af035a29b51fd550d13e60dfbaf4f2cc0cec8942eaad25cac7775c5"
       }
     ],
     "verify_keys": [
@@ -476,7 +476,7 @@
       "warnings",
       "workspace_root"
     ],
-    "payload_sha256": "622d9c3843f81d8ab463f95dfe8f0a25676a6edd6938c70cc062d493b7e96d63",
+    "payload_sha256": "0bff72f46d5b580a4b0e784d9625b8a63b1bce4b40ea6a98be2a2b6697ca0b09",
     "probe_keys": [
       "action",
       "binding_status",
@@ -511,7 +511,7 @@
       {
         "kind": "rule",
         "path": "references/rules-ai-collaboration-detail.md",
-        "sha256": "sha256:f6a82597efe6405894ad7574b895ef515e28d609f156fdaa25246b6d3fc9e20d"
+        "sha256": "sha256:92932bcd4d82e6fab5f62f7d3fdecee5c37c40960f41aeefeab0b30d65b926cf"
       },
       {
         "kind": "local_context",
@@ -546,7 +546,7 @@
       {
         "kind": "skill",
         "path": "skills/inhere-doc-workflow/references/planning-core-rigorous.md",
-        "sha256": "sha256:dd2d3aef6bc75170a4777616f10088705c1d1129b7effdb8e955eb98340e19c7"
+        "sha256": "sha256:1060744c2af035a29b51fd550d13e60dfbaf4f2cc0cec8942eaad25cac7775c5"
       }
     ],
     "verify_keys": [

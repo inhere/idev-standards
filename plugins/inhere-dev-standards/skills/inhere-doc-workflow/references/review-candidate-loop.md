@@ -27,15 +27,15 @@ advisory findings，不得产生可复用 `REVIEW_PASS`。
 大型或 Full subject 的跟踪评审文件固定为 `docs/review/<subject>/review-ledger.json` 与每轴一个固定报告
 `<axis>-review.md`（如 `standards-review.md`、`spec-review.md`）：每轮由主 Agent 原样覆盖写入该轴报告并提交，
 schema 2.1.0 起 receipt 的 `source_report` 指向该路径、`source_report_commit_oid` 指向含该报告的提交，
-旧轮原文由 Git 历史保留；schema 2.0.0/2.1.0 的报告随该轮提交，ledger 另行提交。schema 2.2.0 下第 k 轮报告
+旧轮原文由 Git 历史保留；schema 2.1.0 及更早的报告随该轮提交，ledger 另行提交。schema 2.2.0 下第 k 轮报告
 可与第 k+1 轮的修订合成一个提交，ledger 引用报告所在提交的 oid，所以必须单独提交（每轮 2 个提交；最后一轮
 报告、ledger 各一个提交）；第 k 轮 receipt 的 `source_report_commit_oid` 须是第 k 轮 candidate 的后代
 （含其本身），存在第 k+1 轮时还须是第 k+1 轮 candidate 的祖先或其本身，否则 `REVIEW_RECEIPT_COMMIT_ORDER`；不新建按轮报告或 round-log 等汇总文件。子 Agent 原始输出可另存未跟踪的
 `tmp/review/<subject>/`。ledger 记录 candidate、实际读取范围、required axes、reviewer、
 finding、verdict、剩余风险和 round progress；普通 design/plan/review 不记录 candidate、criteria、
 package、section 或 artifact 的通用文件摘要。增量复核时 receipt `sections` 仍列全量（已评审或沿用），
-`actual_read_scope` 记录实际所读 diff 与章节，依赖变更按 `dependency_edges` 判定。进行中的 ledger（`IN_REVIEW`/`BLOCKED`，可只有 1 轮）每轮随提交，schema 2.0.0/2.1.0 的 `PASS` 要求至少 2 轮。
-2.0.0/2.1.0：全 PASS 但含 `CORE_CORRECTIVE` 的一轮之后，可有且仅有一轮纠正确认轮：candidate 必须变化，不得连续出现；
+`actual_read_scope` 记录实际所读 diff 与章节，依赖变更按 `dependency_edges` 判定。进行中的 ledger（`IN_REVIEW`/`BLOCKED`，可只有 1 轮）每轮随提交，schema 2.1.0 及更早的 `PASS` 要求至少 2 轮。
+2.1.0 及更早：全 PASS 但含 `CORE_CORRECTIVE` 的一轮之后，可有且仅有一轮纠正确认轮：candidate 必须变化，不得连续出现；
 该轮若出现 `CORE_BLOCKING` 则回到 blocking closure 规则，总数仍受 8 轮上限约束。
 2.2.0：第 1 轮全 PASS 且无 `CORE_BLOCKING` 时 1 轮即可 `PASS`；第 2 轮起每开一轮都须对应上一轮仍开放的
 `CORE_BLOCKING`（实施评审的 `IMPLEMENTATION_SOURCE` 推进除外）；纠正确认轮仅在上一轮全 PASS 且某条
