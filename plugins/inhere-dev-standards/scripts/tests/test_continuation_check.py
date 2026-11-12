@@ -58,3 +58,48 @@ def test_invalid_fails_closed():
 
 def test_last_task_closure_required():
     s = base(); s["last_task"] = {"status":"completed", "accepted":True}; assert check(s)["reason_code"] == "LAST_TASK_NOT_CLOSED"
+
+
+def _write(path, data):
+    import json
+    path.parent.mkdir(parents=True, exist_ok=True); path.write_text(json.dumps(data))
+
+def test_state_path_default_legacy_and_override(tmp_path, monkeypatch):
+    from continuation_check import resolve_state_path
+    monkeypatch.delenv("IDEV_SUPMODE_STATE_FILE", raising=False)
+    assert resolve_state_path(tmp_path) == (tmp_path / ".idevstd/supmode/state.json", "default")
+    _write(tmp_path / ".codex/supmode/state.json", base())
+    assert resolve_state_path(tmp_path) == (tmp_path / ".codex/supmode/state.json", "legacy")
+    _write(tmp_path / ".claude/supmode/state.json", base())
+    assert resolve_state_path(tmp_path)[0] == tmp_path / ".claude/supmode/state.json"
+    _write(tmp_path / ".idevstd/supmode/state.json", base())
+    assert resolve_state_path(tmp_path) == (tmp_path / ".idevstd/supmode/state.json", "default")
+    monkeypatch.setenv("IDEV_SUPMODE_STATE_FILE", str(tmp_path / "x.json"))
+    assert resolve_state_path(tmp_path) == (tmp_path / "x.json", "override")
+    assert resolve_state_path(tmp_path, "/y.json")[0] == Path("/y.json")
+
+def test_deprecated_casing_flag():
+    s = {"schemaVersion": "1", "active": True, "status": "running", "executionRequest": "continue",
+         "executionMode": "DIRECT_CONTINUOUS", "nextTaskId": "T1", "completedTasks": [],
+         "inFlightTasks": [], "blocked": False, "waitingForUser": False, "allTasksComplete": False}
+    assert check(s)["deprecated_casing"] is True
+    assert "deprecated_casing" not in check(base())
+
+def test_cooldown_record_round_trip_and_fingerprint():
+    import json, tempfile
+    from continuation_check import read_cooldown, write_cooldown, state_fingerprint
+    a, b = base(), base()
+    assert state_fingerprint(a) == state_fingerprint(b)
+    camel = {"nextTaskId": "T2", "completedTasks": ["T1"]}
+    assert state_fingerprint(camel) == state_fingerprint(a)
+    b["next_task_id"] = "T3"
+    assert state_fingerprint(a) != state_fingerprint(b)
+    b = base(); b["next_task_title"] = "other"
+    assert state_fingerprint(a) == state_fingerprint(b)
+    with tempfile.TemporaryDirectory() as d:
+        p = Path(d) / "sub" / "continuation.json"
+        rec = write_cooldown(p, "fp", 2, "claude", at=5.0)
+        assert read_cooldown(p) == rec == {"schema_version": "1", "state_fingerprint": "fp",
+                                          "last_at": 5.0, "count": 2, "agent": "claude"}
+        assert [x.name for x in p.parent.iterdir()] == ["continuation.json"]
+        p.write_text("not json"); assert read_cooldown(p) == {}

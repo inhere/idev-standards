@@ -5,7 +5,7 @@ Contract: docs/design/supmode-continuation-hooks-contract.md. Every required
 state field must be present with the right type; a missing field is never
 defaulted to "may continue".
 """
-import argparse, json, sys
+import argparse, hashlib, json, os, pathlib, sys, tempfile, time
 
 MODES = {"SUPERVISED_DELEGATION", "DIRECT_CONTINUOUS"}
 STATUSES = {"running", "blocked", "complete", "failed_terminal"}
@@ -26,6 +26,11 @@ REQUIRED = (
 )
 _MISSING = object()
 
+DEFAULT_STATE = ".idevstd/supmode/state.json"
+LEGACY_STATES = (".claude/supmode/state.json", ".codex/supmode/state.json")
+DEFAULT_COOLDOWN = ".idevstd/supmode/continuation.json"
+COOLDOWN_SCHEMA_VERSION = "1"
+
 def _get(s, snake, camel=None, default=_MISSING):
     if snake in s: return s[snake]
     if camel and camel in s: return s[camel]
@@ -37,7 +42,19 @@ def _stop(code, message, mode=None):
     if mode is not None: result["execution_mode"] = mode
     return result
 
+def _uses_camel(state):
+    """True when any known field is supplied only through its deprecated camelCase alias."""
+    names = [(snake, camel) for snake, camel, _t in REQUIRED] + [
+        ("next_task_title", "nextTaskTitle"), ("last_task", "lastTask")]
+    return any(camel and snake not in state and camel in state for snake, camel in names)
+
 def check(state):
+    result = _decide(state)
+    if isinstance(state, dict) and _uses_camel(state):
+        result["deprecated_casing"] = True
+    return result
+
+def _decide(state):
     if not isinstance(state, dict):
         return _stop("INVALID_STATE", "State must be a JSON object")
     f = {}
@@ -83,12 +100,78 @@ def check(state):
             "resume_action": action,
             "message": f"CONTINUE_REMINDER: next task {tid} is available"}
 
+def resolve_state_path(workspace=None, override=None):
+    """Return (path, source). source: "override" | "default" | "legacy".
+
+    ``override`` (or IDEV_SUPMODE_STATE_FILE) wins. Otherwise the default
+    ``<workspace>/.idevstd/supmode/state.json`` is used; if it does not exist the
+    legacy locations are tried read-only. When nothing exists the default is returned.
+    """
+    chosen = override or os.environ.get("IDEV_SUPMODE_STATE_FILE")
+    if chosen:
+        return pathlib.Path(chosen), "override"
+    ws = pathlib.Path(workspace or ".")
+    default = ws / DEFAULT_STATE
+    if not default.exists():
+        for legacy in LEGACY_STATES:
+            if (ws / legacy).exists():
+                return ws / legacy, "legacy"
+    return default, "default"
+
+def cooldown_path(workspace=None):
+    """Unified cooldown/count record path; IDEV_SUPMODE_COOLDOWN_FILE wins."""
+    env = os.environ.get("IDEV_SUPMODE_COOLDOWN_FILE")
+    return pathlib.Path(env) if env else pathlib.Path(workspace or ".") / DEFAULT_COOLDOWN
+
+def state_fingerprint(state):
+    """Stable sha256 over next_task_id, completed_tasks and last_task (either casing)."""
+    s = state if isinstance(state, dict) else {}
+    norm = {"next_task_id": _get(s, "next_task_id", "nextTaskId", None),
+            "completed_tasks": _get(s, "completed_tasks", "completedTasks", None),
+            "last_task": _get(s, "last_task", "lastTask", None)}
+    raw = json.dumps(norm, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+def read_cooldown(path):
+    """Read the continuation record; missing/corrupt/non-object returns {}."""
+    try:
+        data = json.loads(pathlib.Path(path).read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+def write_cooldown(path, fingerprint, count, agent, at=None):
+    """Atomically write {schema_version, state_fingerprint, last_at, count, agent}."""
+    path = pathlib.Path(path)
+    record = {"schema_version": COOLDOWN_SCHEMA_VERSION, "state_fingerprint": fingerprint,
+              "last_at": time.time() if at is None else at, "count": count, "agent": agent}
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=path.name + ".", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(record, fh, sort_keys=True)
+        os.replace(tmp, path)
+    except Exception:
+        try: os.unlink(tmp)
+        except OSError: pass
+        raise
+    return record
+
 def main():
     p = argparse.ArgumentParser(); p.add_argument("state", nargs="?"); p.add_argument("--state", dest="state_opt")
     a = p.parse_args(); path = a.state_opt or a.state
     try:
-        data = json.load(open(path, encoding="utf-8")) if path else json.load(sys.stdin)
-        print(json.dumps(check(data), ensure_ascii=False, sort_keys=True))
+        if path:
+            data = json.load(open(path, encoding="utf-8")); info = {}
+        else:
+            sp, src = resolve_state_path()
+            if sp.exists():
+                data = json.load(open(sp, encoding="utf-8"))
+                info = {"state_path": str(sp), "state_source": src}
+            else:
+                data = json.load(sys.stdin); info = {}
+        result = check(data); result.update(info)
+        print(json.dumps(result, ensure_ascii=False, sort_keys=True))
     except Exception as e:
         print(json.dumps(_stop("INVALID_STATE", str(e)), ensure_ascii=False, sort_keys=True))
     return 0

@@ -53,3 +53,36 @@ def test_consume_does_not_count_as_a_new_reminder(tmp_path):
     assert json.loads(marker.read_text())["count"] == 1
     assert evaluate(state, marker, cooldown_seconds=0, max_runs=2)["decision"] == "CONTINUE"
     assert evaluate(state, marker, cooldown_seconds=0, max_runs=2)["reason_code"] == "MAX_CONTINUATIONS"
+
+
+def test_default_paths_and_legacy_fallback(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("IDEV_SUPMODE_STATE_FILE", raising=False)
+    monkeypatch.delenv("IDEV_SUPMODE_COOLDOWN_FILE", raising=False)
+    legacy = tmp_path / ".codex/supmode/state.json"; legacy.parent.mkdir(parents=True)
+    legacy.write_text(json.dumps(running_state()))
+    r = evaluate(cooldown_seconds=0)
+    assert r["state_source"] == "legacy" and r["state_file"].endswith(".codex/supmode/state.json")
+    rec = json.loads((tmp_path / ".idevstd/supmode/continuation.json").read_text())
+    assert rec["count"] == 1 and rec["agent"] == "codex" and rec["schema_version"] == "1"
+    new = tmp_path / ".idevstd/supmode/state.json"; new.write_text(json.dumps(running_state("T9")))
+    r = evaluate(cooldown_seconds=0)
+    assert r["state_source"] == "default" and r["next_task"]["id"] == "T9"
+    assert json.loads((tmp_path / ".idevstd/supmode/continuation.json").read_text())["count"] == 1
+
+
+def test_env_overrides(tmp_path, monkeypatch):
+    state = tmp_path / "s.json"; state.write_text(json.dumps(running_state()))
+    cd = tmp_path / "cd.json"
+    monkeypatch.setenv("IDEV_SUPMODE_STATE_FILE", str(state))
+    monkeypatch.setenv("IDEV_SUPMODE_COOLDOWN_FILE", str(cd))
+    r = evaluate(cooldown_seconds=0)
+    assert r["state_source"] == "override" and cd.exists()
+
+
+def test_camel_state_flags_deprecated_casing(tmp_path):
+    s = {"schemaVersion": "1", "active": True, "status": "running", "executionRequest": "CONTINUE",
+         "executionMode": "DIRECT_CONTINUOUS", "nextTaskId": "T1", "completedTasks": [],
+         "inFlightTasks": [], "blocked": False, "waitingForUser": False, "allTasksComplete": False}
+    state = tmp_path / "s.json"; state.write_text(json.dumps(s))
+    assert evaluate(state, tmp_path / "m.json", cooldown_seconds=0)["deprecated_casing"] is True

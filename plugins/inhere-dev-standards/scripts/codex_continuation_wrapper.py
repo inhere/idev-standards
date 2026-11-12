@@ -16,13 +16,13 @@ Fallback (direct invocation against a specific release checkout, when the
 """
 import argparse, json, os, pathlib, sys, time
 
-from continuation_check import check
-
-DEFAULT_STATE = ".codex/supmode/state.json"
+from continuation_check import (check, cooldown_path, read_cooldown, resolve_state_path,
+                                state_fingerprint, write_cooldown)
 
 
 def state_path(value=None):
-    return pathlib.Path(value or os.environ.get("IDEV_SUPMODE_STATE_FILE", DEFAULT_STATE))
+    """Explicit value, IDEV_SUPMODE_STATE_FILE, then .idevstd default with legacy fallback."""
+    return resolve_state_path(override=value)[0]
 
 
 def _stop(code, message):
@@ -36,32 +36,34 @@ def evaluate(path=None, marker=None, cooldown_seconds=30, max_runs=8, record=Tru
     ``record=False`` re-evaluates without touching the cooldown marker, so a
     consume pass never counts as an extra emitted reminder.
     """
-    path = state_path(path)
+    path, source = resolve_state_path(override=path)
     try:
         with path.open(encoding="utf-8") as fh:
-            result = check(json.load(fh))
+            raw = json.load(fh)
+        result = check(raw)
     except Exception as exc:
         return _stop("INVALID_STATE", f"Unable to read state: {exc}")
     if result.get("decision") != "CONTINUE":
         return result
-    marker = pathlib.Path(marker or os.environ.get("IDEV_SUPMODE_COOLDOWN_FILE", str(path) + ".cooldown"))
-    task_id = (result.get("next_task") or {}).get("id")
+    if marker is None:
+        marker = cooldown_path()
+        # An explicit state file keeps its record beside it unless the env override is set.
+        if source == "override" and not os.environ.get("IDEV_SUPMODE_COOLDOWN_FILE"):
+            marker = path.parent / "continuation.json"
+    marker = pathlib.Path(marker)
+    fingerprint = state_fingerprint(raw)
     now = time.time()
-    previous = {}
-    try:
-        previous = json.loads(marker.read_text(encoding="utf-8"))
-    except Exception:
-        pass
-    count = int(previous.get("count", 0)) if previous.get("task_id") == task_id else 0
+    previous = read_cooldown(marker)
+    same = previous.get("state_fingerprint") == fingerprint
+    count = int(previous.get("count", 0)) if same else 0
     if count >= max_runs:
         return _stop("MAX_CONTINUATIONS", "Continuation limit reached for next task")
-    if previous.get("task_id") == task_id and now - float(previous.get("at", 0)) < cooldown_seconds:
+    if same and now - float(previous.get("last_at", 0)) < cooldown_seconds:
         return _stop("COOLDOWN", "Continuation reminder is within cooldown window")
     if record:
-        marker.parent.mkdir(parents=True, exist_ok=True)
-        marker.write_text(json.dumps({"task_id": task_id, "at": now, "count": count + 1}), encoding="utf-8")
+        write_cooldown(marker, fingerprint, count + 1, "codex", now)
     result.update({"type": "CONTINUE_REMINDER", "protocol_version": "1",
-                   "state_file": str(path), "runner_action": "START_NEXT_SUPERVISOR_TURN"})
+                   "state_file": str(path), "state_source": source, "runner_action": "START_NEXT_SUPERVISOR_TURN"})
     return result
 
 
