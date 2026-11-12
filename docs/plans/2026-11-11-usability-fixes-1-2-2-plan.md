@@ -128,3 +128,15 @@
 ## 完成 Gate 与剩余工作
 
 F4 完成后写完成总结（≤6 行）并通知提出反馈的会话。剩余：1.3.0（#4 Claude/Codex/suga hook 安装支持、#6 分卷计划、#7 修订与进度判定表）另行设计；GitHub Release 未授权。
+
+## 进度
+
+| 任务 | 提交 | 结果 |
+|---|---|---|
+| A1 | `e4acb96` | 候选诊断增加 `subject_source`，工作树有未提交改动时增加 `worktree_dirty` 与提示；错误码不变 |
+| A2 | `197df10` | plan-checking 模板写明三条约束；plan 模板增加两个可选字段；两个模板 1.3.0 → 1.3.1 |
+| A3 | `e4779bb` | `resolve` 接受 `--thinking-mode`，输出不变；`idevstd script <name> --help` 原本已转发，补 Go 测试 |
+| F1 | `a32f4df`、`2895722` | prepare 16 处版本面（模板未被带动）；tag `v1.2.2`；idevstd 0.5.3 |
+| F2–F4 | adopt 提交见 `git log`；主机 job | publish doctor=PASS；refresh-cache、stable、安装、`upgrade --all` 与 push 见完成总结 |
+
+完成总结：四项易用性修补已发布为 1.2.2（stable），工作区升级与公开仓库 push 由主机 job 完成。剩余：1.3.0（#4 hook 安装支持、#6 分卷计划、#7 判定表）。
