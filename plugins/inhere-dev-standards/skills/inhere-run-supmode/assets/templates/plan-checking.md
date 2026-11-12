@@ -1,4 +1,4 @@
-<!-- template_id: plan-checking; template_version: 1.3.1 -->
+<!-- template_id: plan-checking; template_version: 1.3.2 -->
 # SUPMODE 前置检查
 
 - 结论: {{PASS_or_FAIL}}
@@ -20,6 +20,7 @@
 - Validator exit code: {{validator_exit_code}}
 - Validator 结果: {{PASS_or_FAIL}}
 
+<!-- 授权账本只认 edit、commit、push、deploy、database-mutation、external-messaging、hardware 七个动作，各恰好一行；其他行会被拒绝（AUTHORITY_LEDGER_UNKNOWN_ACTIONS / AUTHORITY_LEDGER_UNSTRUCTURED_CONTENT）。该区内不要加注释或说明。 -->
 ## 授权账本
 
 - edit: {{authorized_or_denied_or_not-applicable}}
@@ -33,6 +34,7 @@
 ## 依赖与环境
 <!-- WARN 行的说明中必须含 rationale、non-blocking、原因 或 理由 之一，否则 WARN_RATIONALE_MISSING。 -->
 <!-- 单值字段（如 结论、计划候选、运行 ID）必须各恰好出现一次，重复或缺失均失败；示例请放在代码围栏内。 -->
+<!-- 续跑 hook 就绪写成一行，例如：- [PASS] 续跑 hook 就绪 — idevstd hooks check --agent claude exit 0；配置变更授权证据: <引用> -->
 
 - [{{PASS_or_WARN_or_FAIL}}] {{dependency_or_environment_check}} — {{evidence_or_non_blocking_rationale}}
 

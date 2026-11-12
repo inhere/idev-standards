@@ -6,6 +6,6 @@
     "review": {"path": "assets/templates/review.md", "version": "1.2.0"},
     "runbook": {"path": "assets/templates/runbook.md", "version": "1.0.0"},
     "split-index": {"path": "assets/templates/split-index.md", "version": "1.0.0"},
-    "plan-part": {"path": "assets/templates/plan-part.md", "version": "1.0.0"}
+    "plan-part": {"path": "assets/templates/plan-part.md", "version": "1.0.1"}
   }
 }

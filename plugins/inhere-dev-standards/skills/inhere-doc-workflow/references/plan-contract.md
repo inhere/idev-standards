@@ -91,6 +91,7 @@ evidence 而非承诺。重复 mutation 路径的 transfer registry 是可选优
 模板：`> 所属计划: <主计划相对链接>`，无状态行与修订表，含一个或多个完整任务块。校验器跟进链接，
 报告 `PLAN_PART_LINK_BROKEN`、`PLAN_PART_KIND_INVALID`、`PLAN_PART_BACKLINK_MISSING`、
 `PLAN_PART_TASK_INCOMPLETE`。批准与 candidate 仍属主计划，子计划随同一 commit 固定。
+子卷里每个 `###` 标题（到下一个 1–3 级标题为止）都按任务块校验，必须含五项；阶段级说明只能写在 `##` 标题下、第一个 `###` 之前的正文，或任务块内的 `####` 小节。子卷不得有「版本/Version」表头或 `> 状态:` 行，否则报 `PLAN_PART_KIND_INVALID`。
 
 ## 修订判定表
 

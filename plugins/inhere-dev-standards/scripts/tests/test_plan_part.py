@@ -23,7 +23,7 @@ TASK = ("### {id} 标题\n\n- 文件: a.py\n- 动作: do\n- 验证: run\n- 完�
 
 
 def part(master="../plan.md", tasks=("T01",), kind=True, drop=None):
-    head = "<!-- template_id: plan-part; template_version: 1.0.0 -->\n" if kind else ""
+    head = "<!-- template_id: plan-part; template_version: 1.0.1 -->\n" if kind else ""
     body = head + f"# 卷\n\n> 所属计划: [主计划]({master})\n\n"
     for tid in tasks:
         block = TASK.format(id=tid)
