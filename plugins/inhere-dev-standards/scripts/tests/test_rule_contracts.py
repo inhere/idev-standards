@@ -274,7 +274,16 @@ class FieldFeedbackTuningContractTests(unittest.TestCase):
         self.assertIn("bugfix", catalog["modules"]["ai-interaction-detail"]["load_for"])
         template = (PLUGIN_ROOT / "skills" / "inhere-doc-workflow" / "assets" / "templates" / "plan.md").read_text(encoding="utf-8")
         self.assertIn("SR1402.1", template)
-        self.assertTrue(template.startswith("<!-- template_id: plan; template_version: 1.3.0 -->"))
+        plan_version = json.loads((PLUGIN_ROOT / "skills" / "inhere-doc-workflow" / "templates.json").read_text(encoding="utf-8"))["templates"]["plan"]["version"]
+        self.assertTrue(template.startswith(f"<!-- template_id: plan; template_version: {plan_version} -->"))
+
+    def test_plan_templates_document_validator_constraints(self) -> None:
+        checking = (PLUGIN_ROOT / "skills" / "inhere-run-supmode" / "assets" / "templates" / "plan-checking.md").read_text(encoding="utf-8")
+        for fragment in ("四字段", "subject_blob_oid", "git_root 为绝对路径", "WARN_RATIONALE_MISSING", "恰好出现一次"):
+            self.assertIn(fragment, checking)
+        plan = (PLUGIN_ROOT / "skills" / "inhere-doc-workflow" / "assets" / "templates" / "plan.md").read_text(encoding="utf-8")
+        for fragment in ("推荐执行者", "共享文件负责人"):
+            self.assertIn(fragment, plan)
 
     def test_code_organization_contract_reaches_templates_review_and_sr1403_1(self) -> None:
         workflow = PLUGIN_ROOT / "skills" / "inhere-doc-workflow"

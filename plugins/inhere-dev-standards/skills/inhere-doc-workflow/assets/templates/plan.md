@@ -1,4 +1,4 @@
-<!-- template_id: plan; template_version: 1.3.0 -->
+<!-- template_id: plan; template_version: 1.3.1 -->
 # {{title}} 实施计划
 
 > 状态：Draft {{version}} / 待人工计划批准
@@ -66,6 +66,7 @@
 <!-- 触及真实边界（外部进程/网络/终端且以 mock 替代对端）时，另列 real-env 验证或 UNVERIFIED_REAL_ENV 披露（SR1402.1）。 -->
 - 完成标准: {{observable_done_criteria}}
 - 依赖: {{dependencies}}
+<!-- 可选（validator 不强制）：`- 推荐执行者: {{recommended_executor}}`；多任务共用文件时 `- 共享文件负责人: {{shared_file_owner}}`（该文件唯一负责人，其他任务只读或经其合并）。 -->
 
 ## 回滚与恢复
 

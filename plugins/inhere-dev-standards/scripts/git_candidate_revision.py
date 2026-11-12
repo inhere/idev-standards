@@ -472,7 +472,7 @@ def validate_document_identity(text: str, allowed_document_kinds: Iterable[str])
 
 
 REPAIR_HINTS = {
-    "TEMPLATE_METADATA_INVALID": "首行保留官方模板注释 <!-- template_id: plan; template_version: 1.3.0 -->（design 使用其模板版本）；无需增加语义修订。",
+    "TEMPLATE_METADATA_INVALID": "首行保留官方模板注释 <!-- template_id: plan; template_version: 1.3.1 -->（design 使用其模板版本）；无需增加语义修订。",
     "DOCUMENT_KIND_INVALID": "从相应 design/plan 模板恢复类型；不要复制另一类型正文来填充必需章节。",
     "STATUS_MISSING_OR_AMBIGUOUS": "前 40 行保留唯一状态行，例如 > 状态：Draft 0.1 / 待人工计划批准。",
     "REVISION_INVALID": "使用数字修订号 0.1 或 Draft 0.1，不添加 v 前缀。",

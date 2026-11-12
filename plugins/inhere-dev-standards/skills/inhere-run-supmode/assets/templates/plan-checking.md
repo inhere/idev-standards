@@ -1,10 +1,11 @@
-<!-- template_id: plan-checking; template_version: 1.3.0 -->
+<!-- template_id: plan-checking; template_version: 1.3.1 -->
 # SUPMODE 前置检查
 
 - 结论: {{PASS_or_FAIL}}
 - 当前明确执行请求: {{true_or_false}}
 - 批准证据: {{approval_evidence}}
 - 计划候选: {{plan_candidate_json}}
+<!-- 计划候选只能是 git_candidate_revision.py CLI 输出 candidate 的四字段对象（git_root、commit、subject_path、document_revision），不得增删字段（如 subject_blob_oid 会得到 CANDIDATE_INVALID）；git_root 为绝对路径。 -->
 - 运行 ID: {{run_id}}
 - 规范指纹: {{fingerprint}}
 - 仓库/工作树状态: {{state}}
@@ -30,6 +31,8 @@
 - hardware: {{authorized_or_denied_or_not-applicable}}
 
 ## 依赖与环境
+<!-- WARN 行的说明中必须含 rationale、non-blocking、原因 或 理由 之一，否则 WARN_RATIONALE_MISSING。 -->
+<!-- 单值字段（如 结论、计划候选、运行 ID）必须各恰好出现一次，重复或缺失均失败；示例请放在代码围栏内。 -->
 
 - [{{PASS_or_WARN_or_FAIL}}] {{dependency_or_environment_check}} — {{evidence_or_non_blocking_rationale}}
 

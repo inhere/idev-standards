@@ -1,7 +1,7 @@
 {
   "skill": "inhere-run-supmode",
   "templates": {
-    "plan-checking": {"path": "assets/templates/plan-checking.md", "version": "1.3.0"},
+    "plan-checking": {"path": "assets/templates/plan-checking.md", "version": "1.3.1"},
     "decision-log": {"path": "assets/templates/decision-log.md", "version": "1.2.0"},
     "stage-result": {"path": "assets/templates/stage-result.md", "version": "1.2.0"},
     "blocker-report": {"path": "assets/templates/blocker-report.md", "version": "1.2.0"},

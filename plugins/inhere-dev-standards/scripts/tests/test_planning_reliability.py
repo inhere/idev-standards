@@ -993,7 +993,7 @@ class GitNativeDocumentWorkflowTests(unittest.TestCase):
                     "version-surface-doc-plan-header",
                     "version-surface-doc-plan-index",
                 }
-                and surface["target_value"] in {"1.2.0", "1.3.0"}
+                and surface["target_value"] in {"1.2.0", "1.3.0", "1.3.1"}
             )
         }
         self.assertEqual(
