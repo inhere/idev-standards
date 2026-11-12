@@ -13,7 +13,8 @@ is delegated to continuation_check; ``--agent`` only labels the record.
 Order: non-Stop event -> no state file -> not CONTINUE -> NO_PROGRESS (same
 fingerprint as the last reminder, even when stop_hook_active) -> COOLDOWN
 (IDEV_SUPMODE_COOLDOWN_SEC, default 30) -> MAX_CONTINUATIONS (state field
-max_continuations, default 8; count accumulates across state changes, see
+max_continuations, default 8; consecutive reminders: a person-started turn
+(stop_hook_active=false) restarts the count, see
 continuation_check.carried_count). Set IDEV_SUPMODE_DEBUG=1 to log stop codes.
 """
 import argparse, json, os, sys, time
@@ -67,7 +68,9 @@ def run(payload, agent, now=None):
     limit = state.get("max_continuations")
     if not isinstance(limit, int) or isinstance(limit, bool) or limit < 0:
         limit = DEFAULT_MAX
-    count = carried_count(previous, now)
+    # stop_hook_active=false means the person started this turn, so the run of
+    # automatic continuations restarts; the limit counts consecutive reminders.
+    count = carried_count(previous, now) if payload.get("stop_hook_active") else 0
     if count >= limit:
         _debug("MAX_CONTINUATIONS")
         print("continuation_hook: continuation limit reached; request a Human Gate", file=sys.stderr)

@@ -95,24 +95,32 @@ class ContinuationHookTests(unittest.TestCase):
 
     def test_continues_after_cooldown_and_count_accumulates(self):
         self.write_state(running_state("T1"))
-        self.call(cooldown="0")
+        self.call("codex", cooldown="0")
         self.write_state(running_state("T2"))
-        self.assertEqual(json.loads(self.call(cooldown="0").stdout)["decision"], "block")
+        self.assertEqual(json.loads(self.call("codex", cooldown="0").stdout)["decision"], "block")
         self.assertEqual(json.loads(self.record.read_text())["count"], 2)
+
+    def test_person_started_turn_restarts_the_count(self):
+        # stop_hook_active=false: the person started this turn, so the limit starts over.
+        self.write_state(running_state("T1", max_continuations=1))
+        self.call("codex")
+        self.write_state(running_state("T2", max_continuations=1))
+        self.assertEqual(json.loads(self.call("claude").stdout)["decision"], "block")
+        self.assertEqual(json.loads(self.record.read_text())["count"], 1)
 
     def test_max_continuations_silent_with_note(self):
         self.write_state(running_state("T1", max_continuations=1))
-        self.assertEqual(json.loads(self.call().stdout)["decision"], "block")
+        self.assertEqual(json.loads(self.call("codex").stdout)["decision"], "block")
         self.write_state(running_state("T2", max_continuations=1))
-        r = self.call()
+        r = self.call("codex")
         self.assertSilent(r)
         self.assertIn("Human Gate", r.stderr)
 
     def test_count_restarts_when_record_is_stale(self):
         self.write_state(running_state("T1", max_continuations=1))
-        self.call()
+        self.call("codex")
         self.write_state(running_state("T2", max_continuations=1))
-        self.assertEqual(json.loads(self.call(IDEV_SUPMODE_COUNT_WINDOW_SEC="-1").stdout)["decision"], "block")
+        self.assertEqual(json.loads(self.call("codex", IDEV_SUPMODE_COUNT_WINDOW_SEC="-1").stdout)["decision"], "block")
 
     def test_malformed_stdin_silent(self):
         self.write_state(running_state())
