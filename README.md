@@ -37,7 +37,7 @@ idevstd upgrade --all                        # 预览全部已登记工作区的
 
 | 组件 | 版本 |
 |---|---|
-| Plugin | `1.3.1` |
+| Plugin | `1.4.0` |
 | Standards | `2.0.0` |
 | Catalog schema | `1` |
 
@@ -228,7 +228,7 @@ Plugin `0.6.0` 在不删减 Rules、local context、Workflow Skills 或结构化
 按 `kind + path + sha256` 补读差集；domain 变化或 Context Miss 必须重读全部资源。
 `inputs_unchanged=true` 与 reminder IDs 都不能授权跳过正文。
 
-Plugin `1.3.1` 新增发版脚本 `release_flow`（四阶段一键流程）、`idev-std config` 全局配置与 onboarding runbook；`idev-std` PATH 入口自 0.20.0 起提供，仍由 Locator 自动选择 bound runtime：
+Plugin `1.4.0` 新增发版脚本 `release_flow`（四阶段一键流程）、`idev-std config` 全局配置与 onboarding runbook；`idev-std` PATH 入口自 0.20.0 起提供，仍由 Locator 自动选择 bound runtime：
 `load --delivery semantic` 是唯一交付模式：同一 Resolution Snapshot 交付短 receipt
 （不超过 1,024 UTF-8 bytes）与单一 `payload.md`，状态为 `FULL|REUSED`；每个资源分节
 带 kind、路径与 `sha256`，control-plane JSON 保留在 digest-bound machine manifest 中，
