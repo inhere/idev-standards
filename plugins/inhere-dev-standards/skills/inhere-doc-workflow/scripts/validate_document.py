@@ -11,6 +11,7 @@ import os
 import re
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 
@@ -440,144 +441,54 @@ def _scope_projection_errors_v2(
     return errors
 
 
-def _validate_review_ledger_v2(artifact: dict[str, object]) -> list[str]:
-    errors: list[str] = []
-    implementation_source = (
-        artifact.get("schema_version") == "2.1.0"
-        and artifact.get("candidate_progression") == "IMPLEMENTATION_SOURCE"
+def _at_least(version: object, minimum: str) -> bool:
+    """True when a dotted numeric `version` is `minimum` or newer."""
+    if not isinstance(version, str):
+        return False
+    try:
+        return tuple(map(int, version.split("."))) >= tuple(map(int, minimum.split(".")))
+    except ValueError:
+        return False
+
+
+def _round_justification(
+    version: object,
+    round_number: int,
+    previous_round: int,
+    blockers_by_round: dict[object, set[str]],
+    verdicts_by_round: dict[object, list[object]],
+    corrective_rounds: set[object],
+    user_visible_rounds: set[object],
+    confirmation_rounds: set[int],
+    continuation_approvals: list[object],
+    implementation_source: bool,
+) -> list[str]:
+    """Errors for opening `round_number` after `previous_round` (the only place that decides it)."""
+    if implementation_source or round_number < 3 or blockers_by_round.get(previous_round):
+        return []
+    # At most one post-PASS corrective confirmation round, never chained.
+    previous_all_pass = bool(verdicts_by_round.get(previous_round)) and all(
+        verdict == "PASS" for verdict in verdicts_by_round[previous_round]
     )
-    authority = git_candidate_revision._GitAuthority.create()
-    proof_cache: dict[str, object] = {}
+    if previous_all_pass and previous_round in corrective_rounds and previous_round not in confirmation_rounds:
+        confirmation_rounds.add(round_number)
+        return []
+    return ["REVIEW_BLOCKING_CLOSURE_NOT_REQUIRED"]
 
-    def proof_for(value: object) -> object:
-        key = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-        if key not in proof_cache:
-            proof_cache[key] = (
-                git_candidate_revision._validate_candidate_with_authority(
-                    value, {"design", "plan"}, PLUGIN_ROOT, authority
-                )
-                if authority is not None
-                else git_candidate_revision.CandidateProof(False, "GIT_IO")
-            )
-        return proof_cache[key]
 
-    candidate = artifact.get("candidate")
-    errors.extend(_git_candidate_proof_errors(candidate, proof_for(candidate)))
-    author_id = artifact.get("author_id")
-    required_rounds = artifact.get("required_rounds", [])
-    required_axes = artifact.get("required_axes", [])
-    required_sections = artifact.get("required_sections", [])
-    required_edges = artifact.get("dependency_edges", [])
-    required_invariants = artifact.get("global_invariants", [])
-    receipts = artifact.get("receipts", [])
-    if set(required_axes) != REQUIRED_REVIEW_AXES:
-        errors.append("REVIEW_REQUIRED_AXES_INVALID")
-    if (
-        not isinstance(required_rounds, list)
-        or (len(required_rounds) < 2 and artifact.get("status") == "PASS")
-        or sorted(required_rounds) != list(range(1, max(required_rounds, default=0) + 1))
-    ):
-        errors.append("REVIEW_ROUND_COVERAGE_GAP")
-    required_edge_pairs = {
-        (edge.get("from"), edge.get("to"))
-        for edge in required_edges
-        if isinstance(edge, dict)
-    }
-    if len(required_edge_pairs) != len(required_edges) or any(
-        source not in required_sections or target not in required_sections
-        for source, target in required_edge_pairs
-    ):
-        errors.append("REVIEW_DEPENDENCY_COVERAGE_GAP")
-
-    coverage: list[tuple[object, object]] = []
-    receipts_by_round: dict[object, list[dict[str, object]]] = {}
-    blockers_by_round: dict[object, set[str]] = {}
-    corrective_rounds: set[object] = set()
-    candidates_by_round: dict[object, list[object]] = {}
-    verdicts_by_round: dict[object, list[object]] = {}
-    if isinstance(receipts, list):
-        for receipt in receipts:
-            if not isinstance(receipt, dict):
-                continue
-            receipt_candidate = receipt.get("candidate")
-            errors.extend(_git_candidate_proof_errors(receipt_candidate, proof_for(receipt_candidate)))
-            if receipt.get("reviewer_id") == author_id or receipt.get("author_id") != author_id:
-                errors.append("REVIEWER_ISOLATION_INVALID")
-            round_number = receipt.get("round")
-            coverage.append((round_number, receipt.get("axis")))
-            receipts_by_round.setdefault(round_number, []).append(receipt)
-            candidates_by_round.setdefault(round_number, []).append(receipt_candidate)
-            verdicts_by_round.setdefault(round_number, []).append(receipt.get("verdict"))
-            actual_read_scope = receipt.get("actual_read_scope", [])
-            errors.extend(_validate_repo_relative_paths_v2(actual_read_scope))
-            if artifact.get("schema_version") == "2.1.0" and authority is not None:
-                errors.extend(_scope_projection_errors_v2(receipt, authority))
-            if (
-                isinstance(receipt_candidate, dict)
-                and receipt_candidate.get("subject_path") not in actual_read_scope
-            ):
-                errors.append("REVIEW_SUBJECT_NOT_READ")
-            if set(receipt.get("sections", [])) != set(required_sections):
-                errors.append("REVIEW_SECTION_COVERAGE_GAP")
-            receipt_edges = receipt.get("dependency_edges", [])
-            receipt_edge_pairs = {
-                (edge.get("from"), edge.get("to"))
-                for edge in receipt_edges
-                if isinstance(edge, dict)
-            }
-            if len(receipt_edge_pairs) != len(receipt_edges) or receipt_edge_pairs != required_edge_pairs:
-                errors.append("REVIEW_DEPENDENCY_COVERAGE_GAP")
-            if set(receipt.get("global_invariants", [])) != set(required_invariants):
-                errors.append("REVIEW_GLOBAL_INVARIANT_COVERAGE_GAP")
-            findings = receipt.get("findings", [])
-            receipt_blockers: set[str] = set()
-            if isinstance(findings, list):
-                for finding in findings:
-                    if isinstance(finding, dict) and finding.get("disposition") == "CORE_CORRECTIVE":
-                        corrective_rounds.add(round_number)
-                    if isinstance(finding, dict) and finding.get("disposition") == "CORE_BLOCKING":
-                        if finding.get("severity") not in {"BLOCKER", "HIGH"}:
-                            errors.append("CORE_BLOCKING_SEVERITY_INVALID")
-                        finding_id = finding.get("finding_id")
-                        if isinstance(finding_id, str):
-                            receipt_blockers.add(finding_id)
-                            blockers_by_round.setdefault(round_number, set()).add(finding_id)
-            if receipt.get("verdict") == "PASS" and receipt_blockers:
-                errors.append("REVIEW_PASS_WITH_OPEN_BLOCKER")
-            if receipt.get("verdict") == "BLOCKED" and not receipt_blockers:
-                errors.append("REVIEW_BLOCKED_WITHOUT_CORE_BLOCKER")
-    for round_receipts in receipts_by_round.values():
-        reviewer_ids = [receipt.get("reviewer_id") for receipt in round_receipts]
-        session_ids = [receipt.get("session_id") for receipt in round_receipts]
-        if len(reviewer_ids) != len(set(reviewer_ids)) or len(session_ids) != len(set(session_ids)):
-            errors.append("REVIEWER_ISOLATION_INVALID")
-    for round_candidates in candidates_by_round.values():
-        if not round_candidates or any(item != round_candidates[0] for item in round_candidates[1:]):
-            errors.append("REVIEW_ROUND_CANDIDATE_MISMATCH")
-    expected_coverage = {(round_number, axis) for round_number in required_rounds for axis in required_axes}
-    if set(coverage) != expected_coverage or len(coverage) != len(expected_coverage):
-        errors.append("REVIEW_COVERAGE_GAP")
-
-    latest_round = max(required_rounds, default=0)
-    latest_candidates = candidates_by_round.get(latest_round, [])
-    if not latest_candidates or any(item != candidate for item in latest_candidates):
-        errors.append("ACTIVE_GIT_CANDIDATE_MISMATCH")
-    ordered_round_candidates: list[tuple[int, dict[str, object]]] = []
-    for round_number in sorted(required_rounds):
-        round_candidates = candidates_by_round.get(round_number, [])
-        if (
-            round_candidates
-            and isinstance(round_candidates[0], dict)
-            and all(item == round_candidates[0] for item in round_candidates[1:])
-        ):
-            ordered_round_candidates.append((round_number, round_candidates[0]))
-    if isinstance(candidate, dict):
-        active_subject = (candidate.get("git_root"), candidate.get("subject_path"))
-        if any(
-            (round_candidate.get("git_root"), round_candidate.get("subject_path")) != active_subject
-            for _, round_candidate in ordered_round_candidates
-        ):
-            errors.append("REVIEW_SUBJECT_IDENTITY_DRIFT")
+def _check_round_progression(
+    version: object,
+    implementation_source: bool,
+    ordered_round_candidates: list[tuple[int, dict[str, object]]],
+    blockers_by_round: dict[object, set[str]],
+    verdicts_by_round: dict[object, list[object]],
+    corrective_rounds: set[object],
+    user_visible_rounds: set[object],
+    continuation_approvals: list[object],
+    proof_for: Callable[[object], object],
+    authority: object,
+) -> list[str]:
+    errors: list[str] = []
     seen_candidate_ids: set[tuple[object, object]] = set()
     previous: tuple[int, dict[str, object]] | None = None
     confirmation_rounds: set[int] = set()
@@ -589,21 +500,13 @@ def _validate_review_ledger_v2(artifact: dict[str, object]) -> list[str]:
                 previous_candidate.get("commit"), previous_candidate.get("document_revision")
             )
             previous_blockers = blockers_by_round.get(previous_round, set())
-            if not implementation_source and round_number >= 3 and not previous_blockers:
-                # At most one post-PASS corrective confirmation round, never chained.
-                previous_all_pass = bool(verdicts_by_round.get(previous_round)) and all(
-                    verdict == "PASS" for verdict in verdicts_by_round[previous_round]
-                )
-                if (
-                    previous_all_pass
-                    and previous_round in corrective_rounds
-                    and previous_round not in confirmation_rounds
-                ):
-                    confirmation_rounds.add(round_number)
-                    if candidate_id == previous_id:
-                        errors.append("REVIEW_CORRECTIVE_CONFIRMATION_CANDIDATE_UNCHANGED")
-                else:
-                    errors.append("REVIEW_BLOCKING_CLOSURE_NOT_REQUIRED")
+            errors.extend(_round_justification(
+                version, round_number, previous_round, blockers_by_round, verdicts_by_round,
+                corrective_rounds, user_visible_rounds, confirmation_rounds,
+                continuation_approvals, implementation_source,
+            ))
+            if round_number in confirmation_rounds and candidate_id == previous_id:
+                errors.append("REVIEW_CORRECTIVE_CONFIRMATION_CANDIDATE_UNCHANGED")
             if candidate_id == previous_id:
                 if previous_blockers:
                     errors.append("BLOCKER_CLOSURE_CANDIDATE_UNCHANGED")
@@ -669,6 +572,155 @@ def _validate_review_ledger_v2(artifact: dict[str, object]) -> list[str]:
                         errors.append("REVIEW_CANDIDATE_REVISION_NOT_INCREASING")
         seen_candidate_ids.add(candidate_id)
         previous = (round_number, round_candidate)
+    return errors
+
+
+def _validate_review_ledger_v2(artifact: dict[str, object]) -> list[str]:
+    errors: list[str] = []
+    implementation_source = (
+        _at_least(artifact.get("schema_version"), "2.1.0")
+        and artifact.get("candidate_progression") == "IMPLEMENTATION_SOURCE"
+    )
+    authority = git_candidate_revision._GitAuthority.create()
+    proof_cache: dict[str, object] = {}
+
+    def proof_for(value: object) -> object:
+        key = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        if key not in proof_cache:
+            proof_cache[key] = (
+                git_candidate_revision._validate_candidate_with_authority(
+                    value, {"design", "plan"}, PLUGIN_ROOT, authority
+                )
+                if authority is not None
+                else git_candidate_revision.CandidateProof(False, "GIT_IO")
+            )
+        return proof_cache[key]
+
+    candidate = artifact.get("candidate")
+    errors.extend(_git_candidate_proof_errors(candidate, proof_for(candidate)))
+    author_id = artifact.get("author_id")
+    required_rounds = artifact.get("required_rounds", [])
+    required_axes = artifact.get("required_axes", [])
+    required_sections = artifact.get("required_sections", [])
+    required_edges = artifact.get("dependency_edges", [])
+    required_invariants = artifact.get("global_invariants", [])
+    receipts = artifact.get("receipts", [])
+    if set(required_axes) != REQUIRED_REVIEW_AXES:
+        errors.append("REVIEW_REQUIRED_AXES_INVALID")
+    if (
+        not isinstance(required_rounds, list)
+        or (len(required_rounds) < 2 and artifact.get("status") == "PASS")
+        or sorted(required_rounds) != list(range(1, max(required_rounds, default=0) + 1))
+    ):
+        errors.append("REVIEW_ROUND_COVERAGE_GAP")
+    required_edge_pairs = {
+        (edge.get("from"), edge.get("to"))
+        for edge in required_edges
+        if isinstance(edge, dict)
+    }
+    if len(required_edge_pairs) != len(required_edges) or any(
+        source not in required_sections or target not in required_sections
+        for source, target in required_edge_pairs
+    ):
+        errors.append("REVIEW_DEPENDENCY_COVERAGE_GAP")
+
+    coverage: list[tuple[object, object]] = []
+    receipts_by_round: dict[object, list[dict[str, object]]] = {}
+    blockers_by_round: dict[object, set[str]] = {}
+    corrective_rounds: set[object] = set()
+    user_visible_rounds: set[object] = set()
+    candidates_by_round: dict[object, list[object]] = {}
+    verdicts_by_round: dict[object, list[object]] = {}
+    if isinstance(receipts, list):
+        for receipt in receipts:
+            if not isinstance(receipt, dict):
+                continue
+            receipt_candidate = receipt.get("candidate")
+            errors.extend(_git_candidate_proof_errors(receipt_candidate, proof_for(receipt_candidate)))
+            if receipt.get("reviewer_id") == author_id or receipt.get("author_id") != author_id:
+                errors.append("REVIEWER_ISOLATION_INVALID")
+            round_number = receipt.get("round")
+            coverage.append((round_number, receipt.get("axis")))
+            receipts_by_round.setdefault(round_number, []).append(receipt)
+            candidates_by_round.setdefault(round_number, []).append(receipt_candidate)
+            verdicts_by_round.setdefault(round_number, []).append(receipt.get("verdict"))
+            actual_read_scope = receipt.get("actual_read_scope", [])
+            errors.extend(_validate_repo_relative_paths_v2(actual_read_scope))
+            if _at_least(artifact.get("schema_version"), "2.1.0") and authority is not None:
+                errors.extend(_scope_projection_errors_v2(receipt, authority))
+            if (
+                isinstance(receipt_candidate, dict)
+                and receipt_candidate.get("subject_path") not in actual_read_scope
+            ):
+                errors.append("REVIEW_SUBJECT_NOT_READ")
+            if set(receipt.get("sections", [])) != set(required_sections):
+                errors.append("REVIEW_SECTION_COVERAGE_GAP")
+            receipt_edges = receipt.get("dependency_edges", [])
+            receipt_edge_pairs = {
+                (edge.get("from"), edge.get("to"))
+                for edge in receipt_edges
+                if isinstance(edge, dict)
+            }
+            if len(receipt_edge_pairs) != len(receipt_edges) or receipt_edge_pairs != required_edge_pairs:
+                errors.append("REVIEW_DEPENDENCY_COVERAGE_GAP")
+            if set(receipt.get("global_invariants", [])) != set(required_invariants):
+                errors.append("REVIEW_GLOBAL_INVARIANT_COVERAGE_GAP")
+            findings = receipt.get("findings", [])
+            receipt_blockers: set[str] = set()
+            if isinstance(findings, list):
+                for finding in findings:
+                    if isinstance(finding, dict) and finding.get("disposition") == "CORE_CORRECTIVE":
+                        corrective_rounds.add(round_number)
+                        if finding.get("user_visible_effect") is True:
+                            user_visible_rounds.add(round_number)
+                    if isinstance(finding, dict) and finding.get("disposition") == "CORE_BLOCKING":
+                        if finding.get("severity") not in {"BLOCKER", "HIGH"}:
+                            errors.append("CORE_BLOCKING_SEVERITY_INVALID")
+                        finding_id = finding.get("finding_id")
+                        if isinstance(finding_id, str):
+                            receipt_blockers.add(finding_id)
+                            blockers_by_round.setdefault(round_number, set()).add(finding_id)
+            if receipt.get("verdict") == "PASS" and receipt_blockers:
+                errors.append("REVIEW_PASS_WITH_OPEN_BLOCKER")
+            if receipt.get("verdict") == "BLOCKED" and not receipt_blockers:
+                errors.append("REVIEW_BLOCKED_WITHOUT_CORE_BLOCKER")
+    for round_receipts in receipts_by_round.values():
+        reviewer_ids = [receipt.get("reviewer_id") for receipt in round_receipts]
+        session_ids = [receipt.get("session_id") for receipt in round_receipts]
+        if len(reviewer_ids) != len(set(reviewer_ids)) or len(session_ids) != len(set(session_ids)):
+            errors.append("REVIEWER_ISOLATION_INVALID")
+    for round_candidates in candidates_by_round.values():
+        if not round_candidates or any(item != round_candidates[0] for item in round_candidates[1:]):
+            errors.append("REVIEW_ROUND_CANDIDATE_MISMATCH")
+    expected_coverage = {(round_number, axis) for round_number in required_rounds for axis in required_axes}
+    if set(coverage) != expected_coverage or len(coverage) != len(expected_coverage):
+        errors.append("REVIEW_COVERAGE_GAP")
+
+    latest_round = max(required_rounds, default=0)
+    latest_candidates = candidates_by_round.get(latest_round, [])
+    if not latest_candidates or any(item != candidate for item in latest_candidates):
+        errors.append("ACTIVE_GIT_CANDIDATE_MISMATCH")
+    ordered_round_candidates: list[tuple[int, dict[str, object]]] = []
+    for round_number in sorted(required_rounds):
+        round_candidates = candidates_by_round.get(round_number, [])
+        if (
+            round_candidates
+            and isinstance(round_candidates[0], dict)
+            and all(item == round_candidates[0] for item in round_candidates[1:])
+        ):
+            ordered_round_candidates.append((round_number, round_candidates[0]))
+    if isinstance(candidate, dict):
+        active_subject = (candidate.get("git_root"), candidate.get("subject_path"))
+        if any(
+            (round_candidate.get("git_root"), round_candidate.get("subject_path")) != active_subject
+            for _, round_candidate in ordered_round_candidates
+        ):
+            errors.append("REVIEW_SUBJECT_IDENTITY_DRIFT")
+    errors.extend(_check_round_progression(
+        artifact.get("schema_version"), implementation_source, ordered_round_candidates,
+        blockers_by_round, verdicts_by_round, corrective_rounds, user_visible_rounds,
+        artifact.get("continuation_approvals", []), proof_for, authority,
+    ))
     active_blocking_ids = blockers_by_round.get(latest_round, set())
     if latest_round == MAX_RIGOROUS_REVIEW_ROUND and active_blocking_ids:
         errors.append("REVIEW_LIMIT_REACHED")
@@ -763,7 +815,7 @@ def validate_companion_artifact(artifact: dict[str, object]) -> list[str]:
     version = artifact.get("schema_version")
     if version == "1.0.0":
         return [LEGACY_RUNTIME_REQUIRED]
-    if version in {"2.0.0", "2.1.0"}:
+    if version in {"2.0.0", "2.1.0", "2.2.0"}:
         return validate_companion_artifact_v2(artifact)
     return ["ARTIFACT_SCHEMA_VERSION_UNSUPPORTED"]
 

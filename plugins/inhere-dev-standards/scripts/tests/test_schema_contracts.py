@@ -210,7 +210,7 @@ class SchemaContractTests(unittest.TestCase):
             "findings": [],
             "verdict": "PASS",
         }
-        if schema_version == "2.1.0":
+        if schema_version in {"2.1.0", "2.2.0"}:
             receipt["scope_evidence"] = self.review_scope_evidence()
         spec_receipt = copy.deepcopy(receipt)
         spec_receipt["axis"] = "Spec/Executability"
@@ -230,7 +230,7 @@ class SchemaContractTests(unittest.TestCase):
             "open_core_blockers": [],
             "status": "PASS",
         }
-        if schema_version == "2.1.0":
+        if schema_version in {"2.1.0", "2.2.0"}:
             ledger["candidate_progression"] = "IMPLEMENTATION_SOURCE"
         return ledger
 
@@ -257,6 +257,83 @@ class SchemaContractTests(unittest.TestCase):
                 invalid["receipts"][0]["scope_evidence"] = self.review_scope_evidence()
             with self.subTest(invalid=invalid), self.assertRaises(SchemaValidationError):
                 self.validate_workflow_artifact_schema(invalid, "review_ledger_2_0")
+
+    def test_review_ledger_2_1_schema_definitions_remain_immutable(self) -> None:
+        schema_path = PLUGIN_ROOT / "schemas" / "document-workflow-artifacts-v2.schema.json"
+        schema = json.loads(schema_path.read_text(encoding="utf-8"))
+        expected_hashes = {
+            "finding": "3d4747489fb676c7bed4960a456b3bf9fabd1310cfb9178909800710fe7262ed",
+            "review_receipt_2_1": "52d382ba48299aedc6edeae5759df9eba23da7edb6ec692c2c3dadb297f6f3a7",
+            "review_ledger_2_1": "f281aa4cd140da2f7defe242ae5843dd5a51b63f7d18d7fa6df457cfa64f6308",
+        }
+        for definition, expected_hash in expected_hashes.items():
+            canonical = json.dumps(
+                schema["$defs"][definition], sort_keys=True, separators=(",", ":")
+            ).encode("utf-8")
+            self.assertEqual(expected_hash, hashlib.sha256(canonical).hexdigest(), definition)
+
+    def test_review_ledger_2_2_schema_definitions_and_root_dispatch(self) -> None:
+        schema_path = PLUGIN_ROOT / "schemas" / "document-workflow-artifacts-v2.schema.json"
+        schema = json.loads(schema_path.read_text(encoding="utf-8"))
+        for definition in ("finding_2_2", "review_receipt_2_2", "review_ledger_2_2"):
+            self.assertIn(definition, schema["$defs"])
+        self.assertIn({"$ref": "#/$defs/review_ledger_2_2"}, schema["oneOf"])
+        self.assertEqual(
+            "#/$defs/finding_2_2",
+            schema["$defs"]["review_receipt_2_2"]["properties"]["findings"]["items"]["$ref"],
+        )
+        self.assertIn("user_visible_effect", schema["$defs"]["finding_2_2"]["properties"])
+        self.assertNotIn("user_visible_effect", schema["$defs"]["finding"]["properties"])
+
+    def test_review_ledger_2_2_schema_shapes(self) -> None:
+        valid = self.review_ledger("2.2.0")
+        self.validate_workflow_artifact_schema(valid, "review_ledger_2_2")
+
+        flagged = copy.deepcopy(valid)
+        flagged["receipts"][0]["findings"] = [{
+            "finding_id": "C-1", "severity": "LOW", "disposition": "CORE_CORRECTIVE",
+            "evidence": "e", "impact": "i", "recommendation": "r", "user_visible_effect": True,
+        }]
+        approved = copy.deepcopy(valid)
+        approved["continuation_approvals"] = [{"round": 3, "evidence": "user approved round 3"}]
+        accepted = copy.deepcopy(valid)
+        accepted["status"] = "RISK_ACCEPTED"
+        accepted["risk_acceptance"] = {"evidence": "user accepted", "accepted_blocker_ids": ["B-1"]}
+        for case in (flagged, approved, accepted):
+            with self.subTest(case=case):
+                self.validate_workflow_artifact_schema(case, "review_ledger_2_2")
+
+        invalid_cases: list[dict[str, object]] = []
+        for mutate in (
+            lambda item: item["receipts"][0].__setitem__("findings", [{
+                "finding_id": "C-1", "severity": "LOW", "disposition": "CORE_CORRECTIVE",
+                "evidence": "e", "impact": "i", "recommendation": "r", "user_visible_effect": "yes",
+            }]),
+            lambda item: item.__setitem__("continuation_approvals", [{"round": 2, "evidence": "x"}]),
+            lambda item: item.__setitem__("continuation_approvals", [{"round": 3, "evidence": ""}]),
+            lambda item: item.__setitem__("continuation_approvals", [{"round": 3}]),
+            lambda item: item.__setitem__("risk_acceptance", {"evidence": "x"}),
+            lambda item: item.__setitem__(
+                "risk_acceptance", {"evidence": "x", "accepted_blocker_ids": [1]}
+            ),
+            lambda item: item.__setitem__("status", "ACCEPTED"),
+        ):
+            invalid = copy.deepcopy(valid)
+            mutate(invalid)
+            invalid_cases.append(invalid)
+        for invalid in invalid_cases:
+            with self.subTest(invalid=invalid), self.assertRaises(SchemaValidationError):
+                self.validate_workflow_artifact_schema(invalid, "review_ledger_2_2")
+
+        # Fields and the status value introduced in 2.2.0 stay out of the 2.1.0 definition.
+        older = self.review_ledger("2.1.0")
+        for case in (approved, accepted):
+            downgraded = {**copy.deepcopy(case), "schema_version": "2.1.0"}
+            with self.subTest(downgraded=downgraded), self.assertRaises(SchemaValidationError):
+                self.validate_workflow_artifact_schema(downgraded, "review_ledger_2_1")
+        older["receipts"][0]["findings"] = copy.deepcopy(flagged["receipts"][0]["findings"])
+        with self.assertRaises(SchemaValidationError):
+            self.validate_workflow_artifact_schema(older, "review_ledger_2_1")
 
     def test_review_ledger_2_1_schema_accepts_all_external_input_variants(self) -> None:
         schema_path = PLUGIN_ROOT / "schemas" / "document-workflow-artifacts-v2.schema.json"

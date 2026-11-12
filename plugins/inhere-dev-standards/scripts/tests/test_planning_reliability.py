@@ -426,24 +426,28 @@ class GitNativeDocumentWorkflowTests(unittest.TestCase):
             "status": "PASS",
         }
 
+    @staticmethod
+    def plan_text_for_revision(number: int) -> str:
+        # The status line and the revision table must agree on each candidate.
+        base = (REPO_CONTENT_ROOT / "plan-0.3.md").read_text(encoding="utf-8")
+        rows = "".join(f"| 0.{index} | 2026-08-0{index} | fixture |\n" for index in range(1, number + 1))
+        return re.sub(
+            r"(\| --- \| --- \| --- \|\n)(?:\|.*\|\n)+",
+            lambda match: match.group(1) + rows,
+            base.replace("> 状态：Draft 0.3", f"> 状态：Draft 0.{number}"),
+        )
+
     def eight_round_blocked_ledger(self, last_round: int) -> dict[str, object]:
         root = Path(tempfile.mkdtemp(prefix="idev-std-round-limit-")).resolve()
         self.addCleanup(shutil.rmtree, root, True)
         run_git(root, "init", "-q", "-b", "main")
         run_git(root, "config", "user.name", "IDEV-STD Fixture")
         run_git(root, "config", "user.email", "idev-std-fixture@example.invalid")
-        base = (REPO_CONTENT_ROOT / "plan-0.3.md").read_text(encoding="utf-8")
         subject = "docs/plans/round-limit-plan.md"
         candidates: dict[int, dict[str, str]] = {}
         for number in range(1, 9):
             revision = f"0.{number}"
-            # The status line and the revision table must agree on each candidate.
-            rows = "".join(f"| 0.{index} | 2026-08-0{index} | fixture |\n" for index in range(1, number + 1))
-            text = re.sub(
-                r"(\| --- \| --- \| --- \|\n)(?:\|.*\|\n)+",
-                lambda match: match.group(1) + rows,
-                base.replace("> 状态：Draft 0.3", f"> 状态：Draft {revision}"),
-            )
+            text = self.plan_text_for_revision(number)
             target = root / subject
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(text, encoding="utf-8")
@@ -495,6 +499,132 @@ class GitNativeDocumentWorkflowTests(unittest.TestCase):
             "status": "BLOCKED",
         }
 
+    def ledger_2_2(self, rounds: list[str | None], status: str | None = None) -> dict[str, object]:
+        """Build a 2.2.0 ledger in a temporary Git repository with the D6 layout.
+
+        Each entry of `rounds` is "BLOCKING", "CORRECTIVE", "USER_VISIBLE_CORRECTIVE" or
+        None (clean PASS). Round k's reports share a commit with round k+1's revision;
+        the last round's reports have their own commit, and the ledger is committed last.
+        Commit ids are kept in `self.ledger_2_2_commits` for tests that re-point receipts.
+        """
+        root = Path(tempfile.mkdtemp(prefix="idev-std-ledger-2-2-")).resolve()
+        self.addCleanup(shutil.rmtree, root, True)
+        run_git(root, "init", "-q", "-b", "main")
+        run_git(root, "config", "user.name", "IDEV-STD Fixture")
+        run_git(root, "config", "user.email", "idev-std-fixture@example.invalid")
+        subject = "docs/plans/ledger-2-2-plan.md"
+        axes = (("Standards/Governance", "a", "standards"), ("Spec/Executability", "b", "spec"))
+
+        def commit(files: dict[str, str], message: str) -> str:
+            for relative, content in files.items():
+                target = root / relative
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(content, encoding="utf-8")
+            run_git(root, "add", "-A")
+            run_git(root, "commit", "-q", "-m", message)
+            return run_git(root, "rev-parse", "HEAD")
+
+        def reports(number: int) -> dict[str, str]:
+            return {
+                f"docs/review/r{number:02d}-{name}-review.md": f"# round {number} {name}\n"
+                for _, _, name in axes
+            }
+
+        count = len(rounds)
+        candidate_commits: dict[int, str] = {}
+        report_commits: dict[int, str] = {}
+        candidate_commits[1] = commit({subject: self.plan_text_for_revision(1)}, "plan 0.1")
+        for number in range(1, count + 1):
+            if number < count:
+                # D6: this round's reports ride along with the next revision.
+                candidate_commits[number + 1] = commit(
+                    {**reports(number), subject: self.plan_text_for_revision(number + 1)},
+                    f"round {number} reports and plan 0.{number + 1}",
+                )
+                report_commits[number] = candidate_commits[number + 1]
+            else:
+                report_commits[number] = commit(reports(number), f"round {number} reports")
+        candidates = {
+            number: {
+                "git_root": root.as_posix(),
+                "commit": candidate_commits[number],
+                "subject_path": subject,
+                "document_revision": f"0.{number}",
+            }
+            for number in range(1, count + 1)
+        }
+        receipts = []
+        for number, kind in enumerate(rounds, start=1):
+            for axis, reviewer, name in axes:
+                report_path = f"docs/review/r{number:02d}-{name}-review.md"
+                direct_paths = sorted([subject, report_path])
+                if kind == "BLOCKING":
+                    findings = [{
+                        "finding_id": f"B-{reviewer}-{number}",
+                        "severity": "HIGH",
+                        "disposition": "CORE_BLOCKING",
+                        "evidence": "plan task",
+                        "impact": "[BUG] the task is not executable",
+                        "recommendation": "fix the task",
+                    }]
+                elif kind is None:
+                    findings = []
+                else:
+                    findings = [{
+                        "finding_id": f"C-{reviewer}-{number}",
+                        "severity": "LOW",
+                        "disposition": "CORE_CORRECTIVE",
+                        "evidence": "plan task",
+                        "impact": "[BUG] a minor wording defect",
+                        "recommendation": "fix the wording",
+                        **({"user_visible_effect": True} if kind == "USER_VISIBLE_CORRECTIVE" else {}),
+                    }]
+                receipts.append({
+                    "round": number,
+                    "candidate": copy.deepcopy(candidates[number]),
+                    "axis": axis,
+                    "reviewer_id": f"reviewer-{reviewer}",
+                    "session_id": f"session-{reviewer}-{number}",
+                    "author_id": "author",
+                    "coordinator_relationship": "INDEPENDENT",
+                    "actual_read_scope": direct_paths,
+                    "scope_evidence": {
+                        "projection_contract": "inhere-dev-standards://review-read-scope/v1",
+                        "source_report": report_path,
+                        "source_report_commit_oid": report_commits[number],
+                        "source_report_blob_oid": run_git(
+                            root, "rev-parse", f"{report_commits[number]}:{report_path}"
+                        ),
+                        "direct_repo_paths": direct_paths,
+                        "expanded_repo_manifests": [],
+                        "external_inputs": [],
+                    },
+                    "sections": ["scope", "tasks"],
+                    "dependency_edges": [{"from": "scope", "to": "tasks"}],
+                    "global_invariants": ["approved scope stays frozen"],
+                    "findings": findings,
+                    "verdict": "BLOCKED" if kind == "BLOCKING" else "PASS",
+                })
+        blocking = rounds[-1] == "BLOCKING"
+        ledger = {
+            "artifact_type": "review_ledger",
+            "schema_version": "2.2.0",
+            "candidate_progression": "DOCUMENT_REVISION",
+            "candidate": copy.deepcopy(candidates[count]),
+            "author_id": "author",
+            "required_rounds": list(range(1, count + 1)),
+            "required_sections": ["scope", "tasks"],
+            "required_axes": ["Standards/Governance", "Spec/Executability"],
+            "receipts": receipts,
+            "dependency_edges": [{"from": "scope", "to": "tasks"}],
+            "global_invariants": ["approved scope stays frozen"],
+            "open_core_blockers": [f"B-a-{count}", f"B-b-{count}"] if blocking else [],
+            "status": status or ("BLOCKED" if blocking else "PASS"),
+        }
+        commit({"docs/review/ledger.json": json.dumps(ledger, indent=2)}, "ledger")
+        self.ledger_2_2_commits = {"candidates": candidate_commits, "reports": report_commits}
+        return ledger
+
     def test_review_limit_reached_only_at_round_eight(self) -> None:
         self.assertEqual(
             ["REVIEW_LIMIT_REACHED"],
@@ -539,6 +669,42 @@ class GitNativeDocumentWorkflowTests(unittest.TestCase):
             "open_core_blockers": [f"B-a-{len(rounds)}", f"B-b-{len(rounds)}"] if last == "BLOCKING" else [],
             "status": status,
         }
+
+    def test_ledger_2_2_builder_produces_one_to_eight_round_ledgers(self) -> None:
+        for count in range(1, 8):
+            with self.subTest(rounds=count):
+                self.assertEqual(
+                    [],
+                    self.validator.validate_companion_artifact_v2(
+                        self.ledger_2_2(["BLOCKING"] * count)
+                    ),
+                )
+        self.assertEqual(
+            ["REVIEW_LIMIT_REACHED"],
+            self.validator.validate_companion_artifact_v2(self.ledger_2_2(["BLOCKING"] * 8)),
+        )
+        self.assertEqual(
+            [],
+            self.validator.validate_companion_artifact(self.ledger_2_2(["BLOCKING", None])),
+        )
+
+    def test_ledger_2_2_matches_2_1_results_before_new_rules(self) -> None:
+        patterns = (
+            ["BLOCKING", "BLOCKING"],
+            ["BLOCKING", None],
+            ["BLOCKING", "CORRECTIVE", None],
+            ["BLOCKING", None, None],
+            ["BLOCKING", "CORRECTIVE", "CORRECTIVE", None],
+            [None],
+        )
+        for pattern in patterns:
+            with self.subTest(pattern=pattern):
+                ledger = self.ledger_2_2(pattern)
+                older = {**copy.deepcopy(ledger), "schema_version": "2.1.0"}
+                self.assertEqual(
+                    self.validator.validate_companion_artifact_v2(older),
+                    self.validator.validate_companion_artifact_v2(ledger),
+                )
 
     def test_single_round_blocked_ledger_is_accepted(self) -> None:
         self.assertEqual(
