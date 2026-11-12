@@ -164,6 +164,49 @@ SUPMODE 运行中 Agent 想结束本轮但计划未完成时，Stop hook（`idev
 | Codex | `idevstd hooks install --agent codex` | 续跑 hook 由 IDEV-STD Codex 插件携带（release `refresh-cache` 安装），该命令不写文件；加 `--project` 才写 `<ws>/.codex/hooks.json` |
 | suga | `idevstd hooks install --agent suga` | 只打印 `suga config set …` 命令，不写配置 |
 
+示例（Claude，`<ws>` 为工作区根）。先预览，stderr 三行：
+
+```text
+hooks install (preview)
+  file:    <ws>/.claude/settings.json
+  add:     Stop hook `idevstd script continuation_hook --agent claude`
+```
+
+不带 `--yes` 时，终端里会追问 `apply? [y/N] `，回答 n 则输出 `not applied`；非终端输出 `no terminal: not applied; run again with --yes`。两种情况都不写文件，stdout 为 JSON，`status` 取 `preview`（未写入，另带 `next` 字段提示加 `--yes` 重跑；以 `idevstd hooks install … --yes` 为准，当前 `next` 缺少 `hooks` 子命令词，已知问题）、`installed`（已写入）或 `unchanged`（已安装）：
+
+```json
+{"agent":"claude","command":"hooks install","path":"<ws>/.claude/settings.json","status":"preview","workspace":"<ws>"}
+```
+
+合并只在 `Stop` 末尾追加一项，保留已有键、其他事件和其他 Stop hook。安装前：
+
+```json
+{
+  "model": "sonnet",
+  "hooks": {
+    "PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "check-bash.sh"}]}],
+    "Stop": [{"hooks": [{"type": "command", "command": "notify-done.sh"}]}]
+  }
+}
+```
+
+安装后：
+
+```json
+{
+  "model": "sonnet",
+  "hooks": {
+    "PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "check-bash.sh"}]}],
+    "Stop": [
+      {"hooks": [{"type": "command", "command": "notify-done.sh"}]},
+      {"hooks": [{"type": "command", "command": "idevstd script continuation_hook --agent claude"}]}
+    ]
+  }
+}
+```
+
+再次运行 stderr 为 `hooks install: already installed in <ws>/.claude/settings.json`，`status` 为 `unchanged`。
+
 核对与卸载：
 
 ```text

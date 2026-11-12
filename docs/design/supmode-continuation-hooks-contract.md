@@ -1,7 +1,7 @@
 # SUPMODE Continuation Contract
 
 > 关联设计：[2026-11-12-continuation-hooks-split-plans-1-3-0-design.md](2026-11-12-continuation-hooks-split-plans-1-3-0-design.md)
-> 状态：Draft 0.4
+> 状态：Draft 0.5
 
 ## 目的
 
@@ -50,6 +50,17 @@ runner 应记录 reminder 消费结果、设置 cooldown 和最大连续轮次�
 
 入口 `idevstd script continuation_hook --agent <claude|codex|suga>`，读取 stdin 的 Stop 事件。判定顺序：非 Stop 事件 → 无 state → 检查器结果不是 `CONTINUE` → `NO_PROGRESS`（state 指纹与上次提醒相同，无论 `stop_hook_active`）→ `COOLDOWN`（`IDEV_SUPMODE_COOLDOWN_SEC`，默认 30）→ `MAX_CONTINUATIONS`（连续提醒次数；人工发起的轮次即 `stop_hook_active=false` 会重新计数，记录在 `IDEV_SUPMODE_COUNT_WINDOW_SEC`（默认 3600）后也会重新开始）。需要续跑时输出 `{"decision":"block","reason":…}` 并退出 0；其余路径一律静默退出 0，内部错误 fail open。`IDEV_SUPMODE_DEBUG=1` 把停止码写到 stderr。
 
+## 写入顺序
+
+Supervisor 在每个 task 完成后按固定顺序操作：
+
+1. task 验收；
+2. 进度回写与 commit；
+3. 先写临时文件，再 rename 覆盖 state，一次性更新 `completed_tasks`、`next_task_id`、`last_task`；
+4. 结束本轮。
+
+hook 对 `next_task_id`、`completed_tasks`、`last_task` 三个字段（snake_case 与旧 camelCase 均识别）求 sha256 作为指纹，与上次提醒相同即 `NO_PROGRESS`；三者任一变化即算推进。先结束本轮、后写 state，hook 读到的仍是旧指纹，会被判 `NO_PROGRESS` 而停止。分多次写入三字段会让 hook 读到中间状态，因此用 rename 一次替换。
+
 ## 兼容性
 
 状态文件默认 `<ws>/.idevstd/supmode/state.json`，Supervisor 只写该文件；`.claude/supmode/state.json` 与 `.codex/supmode/state.json` 仅作只读回退，保留到 1.4.0；`IDEV_SUPMODE_STATE_FILE` 可覆盖。续跑记录默认 `<ws>/.idevstd/supmode/continuation.json`（给定显式 state 文件时在其同目录），`IDEV_SUPMODE_COOLDOWN_FILE` 可覆盖。字段统一 snake_case；旧 camelCase 仍可读取，但检查结果带 `deprecated_casing: true`，2.0 移除。可选 state 字段 `max_continuations`（默认 8）。适配器不再因 `stop_hook_active=true` 直接放行，改由 `NO_PROGRESS` 与 `MAX_CONTINUATIONS` 约束同轮重复提醒。输出 `block` 且退出 0 才会让 Codex 续跑，退出 2 不续跑；`codex exec` 非交互模式不运行任何 hook，续跑只在交互会话生效。旧状态只要缺少新字段，必须 fail closed 或由显式迁移步骤补齐，不得静默推断“可继续”。两种模式都必须逐 task 验收、回写状态/进度并记录 commit；仅 SUPERVISED_DELEGATION 强制要求派发子 Agent。
@@ -74,6 +85,7 @@ runner 应记录 reminder 消费结果、设置 cooldown 和最大连续轮次�
 
 | 版本 | 日期 | 作者 | 摘要 |
 |---|---|---|---|
+| 0.5 | 2026-11-12 | Claude | 新增「写入顺序」：先原子写 state 再结束本轮，指纹字段说明 |
 | 0.4 | 2026-11-12 | Claude | 统一 state/cooldown 路径；新增 Hook 适配器协议与 `NO_PROGRESS`；修正失效链接、exit-2 与 `stop_hook_active` 说明 |
 | 0.3 | 2026-09-15 | Claude | 必需字段缺失一律 INVALID_STATE；补全 status 枚举映射、reason code 全集、环境变量与 stop_hook_active 约定 |
 | 0.2 | 2026-09-13 | Codex | 增加两种执行方式选择和验证纪律 |

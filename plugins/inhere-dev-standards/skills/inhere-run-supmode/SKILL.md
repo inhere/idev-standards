@@ -71,8 +71,13 @@ python scripts/validate_preflight.py <plan-checking-path>
 
 SUPMODE 启动后，Supervisor 必须维护 durable continuation 状态，并在每个 task
 完成验收、进度回写及 commit 记录后立即选择唯一 `next_task_id`。Supervisor 把该状态写入 `.idevstd/supmode/state.json`（旧 `.claude/`、`.codex/` 路径仅只读回退），
-并用 `idevstd hooks install --agent <claude|codex|suga>` 安装续跑 hook（见 runbook「SUPMODE 续跑 hook」）。该状态和判定遵循
+并用 `idevstd hooks install --agent <claude|codex|suga>` 安装续跑 hook（见 runbook「SUPMODE 续跑 hook」）。
+`hooks install` 会改工作区配置（如 `.claude/settings.json`），属 SUPMODE 启动前的配置变更，须单独取得授权，不并入授权账本。
+该状态和判定遵循
 [continuation contract](../../../../docs/design/supmode-continuation-hooks-contract.md)。
+
+写入顺序：task 验收 → 进度回写与 commit → 用临时文件加 rename 一次性写入 `completed_tasks`、`next_task_id`、`last_task` → 结束本轮。
+hook 用这三个字段的指纹判断是否推进，任一变化即算推进；先结束本轮、后写 state 会被判 `NO_PROGRESS` 而停止（详见契约「写入顺序」）。
 Agent 准备结束当前轮时，Claude/Codex/suga adapter 可调用中央 continuation-check；
 返回 `CONTINUE_REMINDER` 只表示仍有可执行工作，不构成新的任务、owner、路径或外部
 action 授权。

@@ -31,3 +31,6 @@ worker 越过认领、依赖或 owner 检查直接执行下一项。
 `waiting_for_user` 时形成中断卡并停止；全部任务完成时写入唯一 terminal。每次未按
 上述顺序推进、重复派发、丢弃证据或误触发停止，都必须在 deviation log 记录原因码、
 影响、纠正动作和证据链接；纪律记录不能被 hook 自动覆盖。
+
+state 的写入顺序（先原子写入再结束本轮）见
+[契约「写入顺序」](../../../../../docs/design/supmode-continuation-hooks-contract.md#写入顺序)。
