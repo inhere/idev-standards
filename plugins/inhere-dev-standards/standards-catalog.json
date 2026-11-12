@@ -1,7 +1,7 @@
 {
   "$schema": "./schemas/catalog.schema.json",
   "schema_version": 1,
-  "plugin_version": "1.2.1",
+  "plugin_version": "1.2.2",
   "standards_version": "2.0.0",
   "capabilities": ["init-rule-pack", "migration-target", "pack-diff", "pin"],
   "agent_adapters": {
