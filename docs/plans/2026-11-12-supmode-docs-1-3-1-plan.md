@@ -151,3 +151,6 @@ F4 完成后写完成总结（≤6 行），并通知提问的工作区会话。
 | A3 | `28b3bf0` | preview `next` 带 `hooks` 子命令；回归测试修复前失败、修复后通过；install.md 示例补回 `next` |
 | F1 | `a97fbf6`、`c1ffd57`、`7302805` | 克隆演练发现测试样例与提示文字含字面量 `1.3.1`（模板版本），改为 `9.9.9`/`X.Y.Z` 后演练通过；prepare 16 处版本面、tag `v1.3.1`（本地）；idevstd 0.6.1 三平台构建，内嵌 1.3.1 |
 | F2–F4 | — | 2026-11-12 用户：“授权发布 1.3.1，按你列的全部动作”（publish、adopt、refresh-cache、promote-stable；主机 Windows 与容器 Linux 安装 idevstd 0.6.1；upgrade 6 个工作区；push main 与 tag v1.3.1） |
+| F2–F4 | `cd46811`；主机 job | publish doctor=PASS；adopt BOUND/VERIFIED；refresh-cache codex 与两个 shim VERIFIED；stable 1.3.0 → 1.3.1；idevstd 0.6.1 装入主机 Windows 与容器 Linux；6 个工作区 UPGRADED 并 OK 在 1.3.1；push 退出 0，远端 main `cd46811`、tag `v1.3.1` 与本地一致 |
+
+完成总结：SUPMODE 续跑写入顺序、hooks install 示例、子卷写法与前置检查注释已发布为 1.3.1（stable），并修复了 hooks 预览 `next` 缺少子命令词。偏差：计划原写“批准即授权发布”，与 AGENTS.md 不符，F2 前改为用户点名 1.3.1 的单独授权；prepare 前修正了与版本号重合的测试字面量。剩余：评审轮数控制进入 1.4.0；GitHub Release 未授权。
