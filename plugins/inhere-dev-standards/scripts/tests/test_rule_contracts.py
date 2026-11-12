@@ -376,6 +376,32 @@ class FieldFeedbackTuningContractTests(unittest.TestCase):
         loop = (refs / "review-candidate-loop.md").read_text(encoding="utf-8")
         self.assertIn("`REVIEW_LIMIT_REACHED` 后继续评审的唯一途径", loop)
 
+    def test_review_round_control_rules_are_stated_where_readers_look(self) -> None:
+        refs = PLUGIN_ROOT / "skills" / "inhere-doc-workflow" / "references"
+        expected = {
+            refs / "planning-core-rigorous.md": (
+                "第 1 轮全 PASS 且无 `CORE_BLOCKING` 时 1 轮即可 PASS", "`continuation_approvals",
+                "`RISK_ACCEPTED`", "仪式成本", "本机工具档", "2.0.0/2.1.0/2.2.0 strict validator",
+                "逐项引用被接受的 ID",
+            ),
+            refs / "review-candidate-loop.md": (
+                "`user_visible_effect: true`", "REVIEW_RECEIPT_COMMIT_ORDER", "每轮 2 个提交",
+                "用户可见结果或违反接口契约", "未复核修订",
+            ),
+            refs / "review-contract.md": (
+                "不同实现会导致不同的用户可见结果", "完全没有验证手段", "`user_visible_effect: true`",
+                "2.0.0/2.1.0 ledger 仍按旧规则",
+            ),
+            AI_COLLABORATION_DETAIL_RULES: (
+                "暴露度：本机工具档", "公开 release 须附事实", "不改变安全边界", "确认轮仍有阻断项时",
+            ),
+        }
+        for path, fragments in expected.items():
+            text = path.read_text(encoding="utf-8")
+            for fragment in fragments:
+                with self.subTest(file=path.name, fragment=fragment):
+                    self.assertIn(fragment, text)
+
     def test_review_exhausts_finding_classes_and_reads_incrementally(self) -> None:
         refs = PLUGIN_ROOT / "skills" / "inhere-doc-workflow" / "references"
         review = (refs / "review-contract.md").read_text(encoding="utf-8")
