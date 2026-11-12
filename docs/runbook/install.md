@@ -172,10 +172,10 @@ hooks install (preview)
   add:     Stop hook `idevstd script continuation_hook --agent claude`
 ```
 
-不带 `--yes` 时，终端里会追问 `apply? [y/N] `，回答 n 则输出 `not applied`；非终端输出 `no terminal: not applied; run again with --yes`。两种情况都不写文件，stdout 为 JSON，`status` 取 `preview`（未写入，另带 `next` 字段提示加 `--yes` 重跑；以 `idevstd hooks install … --yes` 为准，当前 `next` 缺少 `hooks` 子命令词，已知问题）、`installed`（已写入）或 `unchanged`（已安装）：
+不带 `--yes` 时，终端里会追问 `apply? [y/N] `，回答 n 则输出 `not applied`；非终端输出 `no terminal: not applied; run again with --yes`。两种情况都不写文件，stdout 为 JSON，`status` 取 `preview`（未写入，另带 `next` 字段提示加 `--yes` 重跑，形如 `idevstd hooks install … --yes`）、`installed`（已写入）或 `unchanged`（已安装）：
 
 ```json
-{"agent":"claude","command":"hooks install","path":"<ws>/.claude/settings.json","status":"preview","workspace":"<ws>"}
+{"agent":"claude","command":"hooks install","next":"idevstd hooks install --agent claude --workspace <ws> --yes","path":"<ws>/.claude/settings.json","status":"preview","workspace":"<ws>"}
 ```
 
 合并只在 `Stop` 末尾追加一项，保留已有键、其他事件和其他 Stop hook。安装前：

@@ -125,7 +125,7 @@ func (a *App) hooksInstall(agent, ws string, project, yes bool, argv []string) (
 	if !yes {
 		if !a.interactive() || !a.confirm("apply? [y/N] ") {
 			out["status"] = "preview"
-			out["next"] = "idevstd " + strings.Join(append(append([]string{}, argv...), "--yes"), " ")
+			out["next"] = "idevstd hooks " + strings.Join(append(append([]string{}, argv...), "--yes"), " ")
 			if a.interactive() {
 				fmt.Fprintln(a.Stderr, "not applied")
 			} else {
@@ -173,7 +173,7 @@ func (a *App) hooksUninstall(agent, ws string, project, yes bool, argv []string)
 	if !yes {
 		if !a.interactive() || !a.confirm("apply? [y/N] ") {
 			out["status"] = "preview"
-			out["next"] = "idevstd " + strings.Join(append(append([]string{}, argv...), "--yes"), " ")
+			out["next"] = "idevstd hooks " + strings.Join(append(append([]string{}, argv...), "--yes"), " ")
 			fmt.Fprintln(a.Stderr, "not applied; run again with --yes")
 			return 0, writeJSON(a.Stdout, out)
 		}

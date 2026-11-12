@@ -211,3 +211,25 @@ func TestHooksSugaConfigPathFollowsSugaHome(t *testing.T) {
 		t.Fatalf("SUGA_CONFIG wins: %s", got)
 	}
 }
+
+func TestHooksPreviewNextIncludesHooksSubcommand(t *testing.T) {
+	h, ws := hooksHarness(t)
+	check := func(sub string) {
+		t.Helper()
+		var out map[string]any
+		if err := json.Unmarshal(h.stdout.Bytes(), &out); err != nil {
+			t.Fatalf("%s stdout %s: %v", sub, h.stdout.String(), err)
+		}
+		next, _ := out["next"].(string)
+		if out["status"] != "preview" || !strings.HasPrefix(next, "idevstd hooks "+sub+" ") || !strings.HasSuffix(next, " --yes") {
+			t.Fatalf("%s next %q (stdout %s)", sub, next, h.stdout.String())
+		}
+	}
+	h.app.Main([]string{"hooks", "install", "--agent", "claude", "--workspace", ws})
+	check("install")
+	h.stdout.Reset()
+	h.app.Main([]string{"hooks", "install", "--agent", "claude", "--workspace", ws, "--yes"})
+	h.stdout.Reset()
+	h.app.Main([]string{"hooks", "uninstall", "--agent", "claude", "--workspace", ws})
+	check("uninstall")
+}
