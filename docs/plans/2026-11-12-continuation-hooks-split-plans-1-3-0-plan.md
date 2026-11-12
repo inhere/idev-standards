@@ -159,3 +159,19 @@
 ## 完成 Gate 与剩余工作
 
 F4 完成后写完成总结（≤8 行），通知提出反馈的会话（其 skill 可退役自建 watchdog）与 suga 维护会话。剩余：suga 多命令 hook（Q2，suga 侧）；GitHub Release 未授权。
+
+## 进度
+
+| 任务 | 提交 | 结果 |
+|---|---|---|
+| A0 | — | 交互式 Codex 0.167.2：Stop hook 输出 `decision:block` + exit 0 会续跑（第二次 Stop 带 `stop_hook_active=true`）；exit 2 不续跑；`codex exec` 不触发任何 hook。三方统一 block + exit 0 |
+| A1 | `280789a` | 默认 `.idevstd/supmode/state.json`，旧路径只读回退；统一 `continuation.json`；camelCase 标记 `deprecated_casing` |
+| A2 | `11ff047`、`c300226`、`ee2c851` | 通用适配器 `continuation_hook`；删除 Node 版 Stop hook；两个 pytest 风格测试改为 unittest（原先未被套件执行）；审查修正：用户发起的回合（`stop_hook_active=false`）重置连续续跑计数 |
+| A3 | `376cb61`、`e80e0b1` | `idevstd hooks install|check|uninstall`，idevstd 0.6.0；审查修正：suga 配置按 `SUGA_HOME` 定位 |
+| A4 | `291f74c`、`4fd76be` | `plan-part` 类型、任务包链接校验与四个错误码；plan-contract 判定表 |
+| A5 | `a07f876` | 续跑合同 0.4、supmode SKILL、runbook “SUPMODE 续跑 hook”、README |
+| C1 | `d82dc06`；主机 job | 一次性克隆预演发现两个测试含 `1.3.0` 字面量，正式 prepare 前修正；主机临时 HOME 端到端 27/27 |
+| F1 | `ca6200c` | prepare 16 处版本面；tag `v1.3.0`；idevstd 0.6.0 内嵌 1.3.0 |
+| F2 | job `job-20261112-140316-20cb1fe5`；adopt 提交 | publish doctor=PASS；中央仓库 adopt；全量 723/0 |
+
+完成总结：三方共用的 SUPMODE 续跑 hook 可由 `idevstd hooks install` 安装与核对；分卷计划只批准主计划并由校验器跟进子计划；plan-contract 有修订判定表。1.3.0 发布、stable、工作区升级与公开仓库 push 由后续主机 job 完成。剩余：suga 多命令 hook（suga-5xmf）；各工作区实际安装 hook 由用户决定；GitHub Release 未授权。
