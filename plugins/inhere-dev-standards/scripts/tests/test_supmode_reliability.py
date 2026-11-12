@@ -387,7 +387,7 @@ class SupmodeGitNativeReliabilityTests(unittest.TestCase):
                 target = root / subject_path
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_text(
-                    "<!-- template_id: plan; template_version: 1.3.0 -->\n"
+                    "<!-- template_id: plan; template_version: 1.3.1 -->\n"
                     "# Host plan\n\n> 状态：Draft 0.3\n\n## 范围\n\n"
                     f"{declaration}\n\n## 修订记录\n\n"
                     "| 版本 | 日期 | 作者 |\n|---|---|---|\n"
@@ -505,7 +505,7 @@ class SupmodeGitNativeReliabilityTests(unittest.TestCase):
             subject = root / "docs/plans/host-plan.md"
             subject.parent.mkdir(parents=True)
             subject.write_text(
-                "<!-- template_id: plan; template_version: 1.3.0 -->\n"
+                "<!-- template_id: plan; template_version: 1.3.1 -->\n"
                 "# Host plan\n\n> 状态：Draft 0.3\n\n"
                 "## 范围\n\n- `host_or_non_offline_action=REQUIRED`\n\n"
                 "## 修订记录\n\n| 版本 | 日期 | 作者 |\n|---|---|---|\n"

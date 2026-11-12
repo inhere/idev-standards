@@ -26,7 +26,7 @@ SYNTHETIC_TERMS = Path(__file__).resolve().parent / "fixtures" / "private-terms-
 REAL_PLUGIN_ROOT = SCRIPTS_DIR.parent
 REAL_REPO_ROOT = REAL_PLUGIN_ROOT.parents[1]
 
-OLD_VERSION, NEW_VERSION = "1.2.3", "1.3.0"
+OLD_VERSION, NEW_VERSION = "1.2.3", "9.3.0"
 OLD_STANDARDS, NEW_STANDARDS = "1.0.0", "9.1.0"
 PLUGIN_NAME = "inhere-dev-standards"
 
