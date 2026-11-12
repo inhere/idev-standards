@@ -78,6 +78,19 @@ class WorkflowUsabilityTests(unittest.TestCase):
         self.assertIn('template_id', diagnostic['repair_hint'])
         self.assertEqual(['PLAN_GIT_DOCUMENT_REVISION_MISMATCH'], preflight._validate_git_plan_candidate_v2(value))
 
+    def test_diagnostic_reports_committed_source_clean_and_dirty(self):
+        self.commit()
+        value = dict(git_root=str(self.root), commit=self.git('rev-parse', 'HEAD'), subject_path='plan.md', document_revision='0.1')
+        clean = candidate.candidate_diagnostic(value, {'plan'}, PLUGIN)
+        self.assertEqual('committed', clean['subject_source'])
+        self.assertNotIn('worktree_dirty', clean)
+        self.path.write_text(self.text + '\n本地未提交改动\n', encoding='utf-8')
+        dirty = candidate.candidate_diagnostic(value, {'plan'}, PLUGIN)
+        self.assertEqual('committed', dirty['subject_source'])
+        self.assertIs(True, dirty['worktree_dirty'])
+        self.assertIn('commit 中的版本', dirty['worktree_hint'])
+        self.assertEqual(clean['cause_code'], dirty['cause_code'])
+
     def test_candidate_cli_does_not_invent_uncommitted_subject(self):
         self.commit()
         result = subprocess.run([sys.executable, str(PLUGIN / 'scripts/git_candidate_revision.py'), '--git-root', str(self.root), '--subject-path', 'missing.md', '--kind', 'plan'], capture_output=True, text=True, encoding='utf-8')

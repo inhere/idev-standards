@@ -488,6 +488,26 @@ REPAIR_HINTS = {
 }
 
 
+def _worktree_dirty(candidate: dict) -> bool:
+    """Best effort: True only when git reports uncommitted changes for the subject."""
+    git_root, subject_path = candidate.get("git_root"), candidate.get("subject_path")
+    if not isinstance(git_root, str) or not isinstance(subject_path, str):
+        return False
+    if not git_root or not _is_repo_relative_path(subject_path):
+        return False
+    authority = _GitAuthority.create()
+    if authority is None:
+        return False
+    try:
+        root = Path(git_root).resolve(strict=True)
+    except (OSError, ValueError):
+        return False
+    done = authority._run_raw(root, "status", "--porcelain", "--", subject_path)
+    if done is None:
+        return False
+    return done.returncode == 0 and bool(done.stdout.strip())
+
+
 def candidate_diagnostic(candidate: object, kinds: Iterable[str], plugin_root: str | Path) -> dict[str, object]:
     """Expose the actual failure without changing existing public error codes."""
     proof = validate_candidate(candidate, kinds, plugin_root)
@@ -496,6 +516,12 @@ def candidate_diagnostic(candidate: object, kinds: Iterable[str], plugin_root: s
         for key in ("git_root", "commit", "subject_path", "document_revision"):
             if isinstance(candidate.get(key), str):
                 result[key] = candidate[key]
+    if isinstance(candidate, dict):
+        result["subject_source"] = "committed"
+        dirty = _worktree_dirty(candidate)
+        if dirty:
+            result["worktree_dirty"] = True
+            result["worktree_hint"] = "校验读取的是 commit 中的版本；工作树改动需先提交并使用新 candidate。"
     if not proof.ok:
         result["repair_hint"] = REPAIR_HINTS.get(proof.code, "检查该目标的只读 Git/provenance 证据；不要放宽批准或真实性校验。")
     return result
