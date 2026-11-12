@@ -16,8 +16,8 @@ Fallback (direct invocation against a specific release checkout, when the
 """
 import argparse, json, os, pathlib, sys, time
 
-from continuation_check import (check, cooldown_path, read_cooldown, resolve_state_path,
-                                state_fingerprint, write_cooldown)
+from continuation_check import (carried_count, check, read_cooldown, resolve_cooldown_path,
+                                resolve_state_path, state_fingerprint, write_cooldown)
 
 
 def state_path(value=None):
@@ -46,16 +46,13 @@ def evaluate(path=None, marker=None, cooldown_seconds=30, max_runs=8, record=Tru
     if result.get("decision") != "CONTINUE":
         return result
     if marker is None:
-        marker = cooldown_path()
-        # An explicit state file keeps its record beside it unless the env override is set.
-        if source == "override" and not os.environ.get("IDEV_SUPMODE_COOLDOWN_FILE"):
-            marker = path.parent / "continuation.json"
+        marker = resolve_cooldown_path(None, path, source)
     marker = pathlib.Path(marker)
     fingerprint = state_fingerprint(raw)
     now = time.time()
     previous = read_cooldown(marker)
     same = previous.get("state_fingerprint") == fingerprint
-    count = int(previous.get("count", 0)) if same else 0
+    count = carried_count(previous, now)
     if count >= max_runs:
         return _stop("MAX_CONTINUATIONS", "Continuation limit reached for next task")
     if same and now - float(previous.get("last_at", 0)) < cooldown_seconds:

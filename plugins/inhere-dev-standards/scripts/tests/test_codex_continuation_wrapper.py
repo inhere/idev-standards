@@ -88,7 +88,7 @@ class CodexWrapperTests(unittest.TestCase):
         new = tmp_path / ".idevstd/supmode/state.json"; new.write_text(json.dumps(running_state("T9")))
         r = evaluate(cooldown_seconds=0)
         assert r["state_source"] == "default" and r["next_task"]["id"] == "T9"
-        assert json.loads((tmp_path / ".idevstd/supmode/continuation.json").read_text())["count"] == 1
+        assert json.loads((tmp_path / ".idevstd/supmode/continuation.json").read_text())["count"] == 2  # accumulates across a fingerprint change
 
 
     def test_env_overrides(self):

@@ -123,6 +123,33 @@ def cooldown_path(workspace=None):
     env = os.environ.get("IDEV_SUPMODE_COOLDOWN_FILE")
     return pathlib.Path(env) if env else pathlib.Path(workspace or ".") / DEFAULT_COOLDOWN
 
+def resolve_cooldown_path(workspace, state_path, source):
+    """Record path for a resolved state file (shared by the wrapper and the hook).
+
+    An explicit state file keeps its record beside it unless the env override is set.
+    """
+    if source == "override" and not os.environ.get("IDEV_SUPMODE_COOLDOWN_FILE"):
+        return pathlib.Path(state_path).parent / "continuation.json"
+    return cooldown_path(workspace)
+
+def carried_count(previous, now, window=None):
+    """Reminders already emitted in this SUPMODE run, from the previous record.
+
+    The count accumulates across fingerprint changes (progress is exactly when the
+    next reminder is legitimate, so a change must not reset it or the limit could
+    never be reached). It restarts at 0 when the record is older than ``window``
+    seconds (IDEV_SUPMODE_COUNT_WINDOW_SEC, default 3600): a stale record belongs
+    to an earlier run.
+    """
+    if window is None:
+        try: window = float(os.environ.get("IDEV_SUPMODE_COUNT_WINDOW_SEC", 3600))
+        except ValueError: window = 3600.0
+    try:
+        count = int(previous.get("count", 0)); last = float(previous.get("last_at", 0))
+    except (TypeError, ValueError):
+        return 0
+    return count if now - last <= window else 0
+
 def state_fingerprint(state):
     """Stable sha256 over next_task_id, completed_tasks and last_task (either casing)."""
     s = state if isinstance(state, dict) else {}

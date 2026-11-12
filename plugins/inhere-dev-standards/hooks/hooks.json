@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node ${CLAUDE_PLUGIN_ROOT}/hooks/claude-stop-hook.js"
+            "command": "idevstd script continuation_hook --agent claude"
           }
         ]
       }
