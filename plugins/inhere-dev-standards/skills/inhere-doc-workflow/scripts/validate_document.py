@@ -32,6 +32,7 @@ REQUIRED = {
     "review": ("review target", "inputs", "acceptance criteria", "findings", "coverage gaps", "verdict", "residual risks"),
     "runbook": ("purpose", "preconditions", "safety", "procedure", "verification", "rollback", "evidence retention", "troubleshooting"),
     "split-index": ("overview", "child documents", "cross-document", "progress", "human gates"),
+    "plan-part": (),
 }
 REQUIRED_ALIASES = {
     "revision history": ("revision history", "修订记录"),
@@ -72,7 +73,7 @@ REQUIRED_ALIASES = {
     "cross-document": ("cross-document", "跨文档"),
     "progress": ("progress", "进度"),
 }
-EXPECTED_TEMPLATES = {"design", "plan", "review", "runbook", "split-index"}
+EXPECTED_TEMPLATES = {"design", "plan", "review", "runbook", "split-index", "plan-part"}
 V2_SCHEMA = PLUGIN_ROOT / "schemas" / "document-workflow-artifacts-v2.schema.json"
 REQUIRED_REVIEW_AXES = {"Standards/Governance", "Spec/Executability"}
 MAX_RIGOROUS_REVIEW_ROUND = 8
@@ -979,6 +980,90 @@ def _validate_plan_external_action_applicability(text: str, allow_placeholders: 
     return []
 
 
+PLAN_PART_FIELDS = ("文件", "动作", "验证", "完成标准", "依赖")
+_LINK_RE = re.compile(r"\[[^\]]+\]\(([^)\s]*)\)")
+
+
+def _field_present(block: str, field: str) -> bool:
+    return re.search(rf"^\s*[-*]\s*{field}\s*[:：]\s*\S", block, re.MULTILINE) is not None
+
+
+def _task_blocks(section: str) -> list[tuple[str, str]]:
+    """(heading, body) for each level-3 task block in a section."""
+    return [(m.group(1).strip(), m.group(2)) for m in re.finditer(
+        r"^###\s+(.+?)\s*$([\s\S]*?)(?=^#{1,3}\s+|\Z)", section, re.MULTILINE)]
+
+
+def _heading_anchors(heading: str) -> set[str]:
+    slug = re.sub(r"[^\w\- ]", "", heading.lower()).strip().replace(" ", "-")
+    return {slug, heading.split()[0].lower()}
+
+
+def _validate_plan_part_format(text: str, allow_placeholders: bool) -> list[str]:
+    """Format checks for a plan-part file; the master link is checked by the caller."""
+    body = _without_fenced_blocks(text)
+    errors: list[str] = []
+    first = text.lstrip().splitlines()[0] if text.strip() else ""
+    if not re.match(r"<!--\s*template_id:\s*plan-part\b", first) and not allow_placeholders:
+        errors.append("PLAN_PART_KIND_INVALID: missing plan-part template comment")
+    if re.search(r"^>\s*(?:状态|Status)\s*[:：]", body, re.MULTILINE) or re.search(
+            r"\|\s*(?:Version|版本)\s*\|", body, re.IGNORECASE):
+        errors.append("PLAN_PART_KIND_INVALID: plan-part must not carry a status line or revision table")
+    if not re.search(r"^>\s*所属计划\s*[:：]\s*\[[^\]]+\]\([^)\s]+\)", body, re.MULTILINE):
+        errors.append("PLAN_PART_BACKLINK_MISSING: missing 所属计划 link")
+    blocks = _task_blocks(body)
+    if not blocks:
+        errors.append("PLAN_PART_TASK_INCOMPLETE: no task blocks")
+    for heading, block in blocks:
+        errors.extend(_part_task_missing(heading, block))
+    return errors
+
+
+def _part_task_missing(heading: str, block: str) -> list[str]:
+    missing = [f for f in PLAN_PART_FIELDS if not _field_present(block, f)]
+    return [f"PLAN_PART_TASK_INCOMPLETE: {heading} lacks {', '.join(missing)}"] if missing else []
+
+
+def _validate_plan_parts(path: Path, text: str) -> list[str]:
+    """Follow `- 任务包: [text](path#anchor)` links in the master plan's task blocks."""
+    section = _heading_section_by_alias(text, 2, REQUIRED_ALIASES["tasks"])
+    if section is None:
+        return []
+    errors: list[str] = []
+    for heading, block in _task_blocks(section):
+        line = re.search(r"^\s*[-*]\s*任务包\s*[:：]\s*(.+)$", block, re.MULTILINE)
+        if not line:
+            continue
+        link = _LINK_RE.search(line.group(1))
+        target_ref = link.group(1) if link else ""
+        rel, _, anchor = target_ref.partition("#")
+        if not rel or re.match(r"^(?:[a-z][a-z0-9+.-]*:|/)", rel, re.IGNORECASE):
+            errors.append(f"PLAN_PART_LINK_BROKEN: {heading}: invalid 任务包 link")
+            continue
+        target = (path.parent / rel).resolve()
+        if not target.is_file():
+            errors.append(f"PLAN_PART_LINK_BROKEN: {heading}: {rel} not found")
+            continue
+        try:
+            part_text = _without_fenced_blocks(target.read_text(encoding="utf-8"))
+        except UnicodeDecodeError:
+            errors.append(f"PLAN_PART_LINK_BROKEN: {heading}: {rel} is not UTF-8")
+            continue
+        if not re.match(r"<!--\s*template_id:\s*plan-part\b", part_text.lstrip()):
+            errors.append(f"PLAN_PART_KIND_INVALID: {rel} is not a plan-part")
+            continue
+        task = next(((h, b) for h, b in _task_blocks(part_text) if anchor and anchor in _heading_anchors(h)), None)
+        if task is None:
+            errors.append(f"PLAN_PART_LINK_BROKEN: {heading}: anchor #{anchor} not found in {rel}")
+            continue
+        back = re.search(r"^>\s*所属计划\s*[:：]\s*\[[^\]]+\]\(([^)\s#]+)", part_text, re.MULTILINE)
+        if not back or (target.parent / back.group(1)).resolve() != path:
+            errors.append(f"PLAN_PART_BACKLINK_MISSING: {rel} does not link back to this plan")
+            continue
+        errors.extend(_part_task_missing(task[0], task[1]))
+    return errors
+
+
 def validate(path: Path, kind: str, allow_placeholders: bool) -> list[str]:
     errors: list[str] = []
     if not path.is_file():
@@ -1007,6 +1092,9 @@ def validate(path: Path, kind: str, allow_placeholders: bool) -> list[str]:
     if kind == "plan":
         errors.extend(_validate_plan_capability_discovery(text, allow_placeholders))
         errors.extend(_validate_plan_external_action_applicability(text, allow_placeholders))
+        errors.extend(_validate_plan_parts(path, text))
+    if kind == "plan-part":
+        errors.extend(_validate_plan_part_format(text, allow_placeholders))
     if kind in {"design", "plan"} and not re.search(
         r"\|\s*(?:Version|版本)\s*\|(?=[^\r\n]*(?:Date|日期))(?=[^\r\n]*(?:Author|作者))",
         text,

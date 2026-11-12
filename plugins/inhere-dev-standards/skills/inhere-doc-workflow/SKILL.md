@@ -51,6 +51,7 @@ review budget 和停止条件；默认 `RIGOROUS`，只有中央规则允许的�
 不递增版本、不启动新的 review round，沿用原版本并在 Git/进度记录中留痕。一次修改同时包含两者时，
 版本只因语义变化递增，摘要只写语义变化。按路由合同，功能级 design/plan 使用带日期名称，项目级文档使用稳定名称。
 design 或 plan 超过 1200 行，或作为单文件无法安全执行时，创建目录并使用 `split-index.md` 建立简短索引；索引与子文档必须保留双向链接。
+选择：一份计划、多卷任务（只有主计划带修订号与批准）用 `plan-part` 模板，主计划任务写 `- 任务包:` 链接；各子文档本身是完整 plan/design 时用 `split-index`。
 
 ## 执行 Gate
 
@@ -84,4 +85,4 @@ idevstd script validate_document --kind <design|plan|review|runbook> <document-p
 
 没有 `idevstd` 时回退为直接运行 `python <plugin-root>/skills/inhere-doc-workflow/scripts/validate_document.py`（参数相同）。
 
-拆分文档使用 `--kind split-index` 验证索引，并按类型验证每个子文档。解决所有报告错误后才能称文档完成。报告路由路径、所选合同/模板版本、验证结果，以及仍待处理的人工计划 Gate。
+拆分文档使用 `--kind split-index` 验证索引（分卷计划用 `--kind plan` 验证主计划、`--kind plan-part` 验证子计划），并按类型验证每个子文档。解决所有报告错误后才能称文档完成。报告路由路径、所选合同/模板版本、验证结果，以及仍待处理的人工计划 Gate。
