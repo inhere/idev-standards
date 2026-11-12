@@ -216,6 +216,10 @@ release、真实全局安装、环境切换和 Plugin 刷新始终是相互独�
 Process。完成这次 Bootstrap 后，普通工作区 pin 变化会在下一次 `load` 重新选择，通常
 不需要仅为 pin 变化重启 App；已经加载的 conversation/context 不会自动重载。
 
+## SUPMODE 续跑 hook
+
+Claude、Codex、suga 的续跑 Stop hook 用 `idevstd hooks install|check|uninstall` 管理，见 [install runbook](docs/runbook/install.md) 的「SUPMODE 续跑 hook」。
+
 ## 会话上下文效率
 
 Plugin `0.6.0` 在不删减 Rules、local context、Workflow Skills 或结构化例外的前提下，
@@ -224,7 +228,7 @@ Plugin `0.6.0` 在不删减 Rules、local context、Workflow Skills 或结构化
 按 `kind + path + sha256` 补读差集；domain 变化或 Context Miss 必须重读全部资源。
 `inputs_unchanged=true` 与 reminder IDs 都不能授权跳过正文。
 
-Plugin `1.2.2` 新增发版脚本 `release_flow`（四阶段一键流程）、`idev-std config` 全局配置与 onboarding runbook；`idev-std` PATH 入口与 SUPMODE Stop hook 自 0.20.0 起提供，仍由 Locator 自动选择 bound runtime：
+Plugin `1.2.2` 新增发版脚本 `release_flow`（四阶段一键流程）、`idev-std config` 全局配置与 onboarding runbook；`idev-std` PATH 入口自 0.20.0 起提供，仍由 Locator 自动选择 bound runtime：
 `load --delivery semantic` 是唯一交付模式：同一 Resolution Snapshot 交付短 receipt
 （不超过 1,024 UTF-8 bytes）与单一 `payload.md`，状态为 `FULL|REUSED`；每个资源分节
 带 kind、路径与 `sha256`，control-plane JSON 保留在 digest-bound machine manifest 中，

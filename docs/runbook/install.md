@@ -154,6 +154,31 @@ Go 层的错误以单行 JSON 写 stdout：`{"error":"<code>","message":"...","n
    预期: `init`、`pack use`、`pack update`、`upgrade`、`sync` 成功写入（或带 `--yes` 确认已是最新）后自动登记当前工作区，登记表是 `~/.idevstd/workspaces.json`（只记路径与时间，版本实时读各工作区 `standards.json`）。`workspaces` 的表格含状态与修复命令，`--json` 输出一个 JSON。`upgrade --all` 先逐个预览并汇总，`--yes`（或交互确认）后才执行；详见附录“工作区登记表与批量命令”。
    停止条件: 汇总里有 `FAILED` 或 `SKIPPED_DIRTY` 时退出码为 1，按该行的 `message` 处理（先提交或还原 pin 文件的未提交改动再重跑）；登记表损坏报 `IDEV_STD_WORKSPACES_INVALID`，`next` 为 `idevstd workspaces prune --rebuild`。
 
+## SUPMODE 续跑 hook
+
+SUPMODE 运行中 Agent 想结束本轮但计划未完成时，Stop hook（`idevstd script continuation_hook --agent <claude|codex|suga>`）会让它继续。Supervisor 把状态写入 `<ws>/.idevstd/supmode/state.json`，续跑记录在同目录 `continuation.json`。该目录不应被 git 跟踪：`hooks check` 发现已跟踪会警告，但 idevstd 不改 `.gitignore`，请自行忽略。
+
+| Agent | 安装 | 说明 |
+|---|---|---|
+| Claude | `idevstd hooks install --agent claude [--yes]` | 合并写入 `<ws>/.claude/settings.json`，保留已有 Stop hook；无 `--yes` 时先预览，交互确认后写入 |
+| Codex | `idevstd hooks install --agent codex` | 续跑 hook 由 IDEV-STD Codex 插件携带（release `refresh-cache` 安装），该命令不写文件；加 `--project` 才写 `<ws>/.codex/hooks.json` |
+| suga | `idevstd hooks install --agent suga` | 只打印 `suga config set …` 命令，不写配置 |
+
+核对与卸载：
+
+```text
+idevstd hooks check [--agent <a>]       # 未指定 agent 时缺失为 WARN；指定后缺失为 FAIL（退出码非 0）
+idevstd hooks uninstall --agent <a> [--yes] [--project]
+```
+
+`check` 还报告 state 与记录路径、`.idevstd/supmode/` 是否可写、是否被 git 跟踪。`uninstall` 只移除 idevstd 登记的那一条 Stop hook；Codex 插件携带的 hook 随卸载插件移除。
+
+**Codex 注意**：首次需在交互式 Codex 会话里确认一次 hook 信任。在 codex-cli 0.167.2 上核实：输出 `block` 且退出 0 会续跑，退出 2 不会；`codex exec`（非交互）不运行任何 hook，所以续跑只在交互会话生效。插件 `hooks.json` 把记录的 agent 标为 `claude`（即使由 Codex 加载），只影响记录里的 agent 标签。
+
+**suga 注意**：hook 只在 `suga chat` 中运行。suga 只有一个全局 `hooks.command`，位于 `SUGA_CONFIG` 或 `SUGA_HOME/config.yaml`（默认 `~/.suga`）。该键受保护，idevstd 打印的 `suga config set …` 命令必须由本人在 suga 之外的终端运行。若 `hooks.command` 已被其他工具占用，idevstd 只警告、不给覆盖命令（`check` 报 WARN）；多命令支持待 suga 侧实现。
+
+排障：没有续跑时设置 `IDEV_SUPMODE_DEBUG=1` 重启会话，停止码会写到 stderr。常见码：`NO_PROGRESS`（state 与上次提醒相同，Supervisor 尚未推进）、`COOLDOWN`（`IDEV_SUPMODE_COOLDOWN_SEC`，默认 30）、`MAX_CONTINUATIONS`（连续提醒达到 state 的 `max_continuations`，默认 8；人工发起的轮次或 `IDEV_SUPMODE_COUNT_WINDOW_SEC`（默认 3600）后重新计数）。路径可用 `IDEV_SUPMODE_STATE_FILE`、`IDEV_SUPMODE_COOLDOWN_FILE` 覆盖。契约见 `docs/design/supmode-continuation-hooks-contract.md`。
+
 ## 附：idevstd 二进制参考
 
 `idevstd` 是 PATH 级别的固定入口：它定位 releases 目录与工作区 pin 的核心，发现 Python，再把参数原样转交给该 release 自己的脚本。其中的编排命令（`init`、`pack`、`upgrade`、`sync`、`setup`、`install`）只负责取包、选目标 release、串联 preview/确认/apply，身份判断仍由 release 的 Locator、Resolver 与 promotion 完成。二进制版本（`cmd/idevstd/VERSION`）与 release 版本解耦。结构概览见 `docs/architecture.md`。

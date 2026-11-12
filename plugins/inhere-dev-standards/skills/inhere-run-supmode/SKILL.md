@@ -70,9 +70,10 @@ python scripts/validate_preflight.py <plan-checking-path>
 ### 连续推进与停止检查
 
 SUPMODE 启动后，Supervisor 必须维护 durable continuation 状态，并在每个 task
-完成验收、进度回写及 commit 记录后立即选择唯一 `next_task_id`。该状态和判定遵循
+完成验收、进度回写及 commit 记录后立即选择唯一 `next_task_id`。Supervisor 把该状态写入 `.idevstd/supmode/state.json`（旧 `.claude/`、`.codex/` 路径仅只读回退），
+并用 `idevstd hooks install --agent <claude|codex|suga>` 安装续跑 hook（见 runbook「SUPMODE 续跑 hook」）。该状态和判定遵循
 [continuation contract](../../../../docs/design/supmode-continuation-hooks-contract.md)。
-Agent 准备结束当前轮时，Codex/Claude adapter 可调用中央 continuation-check；
+Agent 准备结束当前轮时，Claude/Codex/suga adapter 可调用中央 continuation-check；
 返回 `CONTINUE_REMINDER` 只表示仍有可执行工作，不构成新的任务、owner、路径或外部
 action 授权。
 
