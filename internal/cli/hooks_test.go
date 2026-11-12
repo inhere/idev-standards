@@ -197,3 +197,17 @@ func TestHooksUsageErrorsAndScriptWhitelist(t *testing.T) {
 		t.Fatal("continuation_hook not whitelisted")
 	}
 }
+
+func TestHooksSugaConfigPathFollowsSugaHome(t *testing.T) {
+	h, _ := hooksHarness(t)
+	home := t.TempDir()
+	env := map[string]string{"SUGA_HOME": home}
+	h.app.Getenv = func(k string) string { return env[k] }
+	if got := h.app.sugaConfigPath(); got != filepath.Join(home, "config.yaml") {
+		t.Fatalf("SUGA_HOME: %s", got)
+	}
+	env["SUGA_CONFIG"] = filepath.Join(home, "other.yaml")
+	if got := h.app.sugaConfigPath(); got != env["SUGA_CONFIG"] {
+		t.Fatalf("SUGA_CONFIG wins: %s", got)
+	}
+}

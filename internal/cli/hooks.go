@@ -204,6 +204,10 @@ func (a *App) sugaConfigPath() string {
 	if p := a.Getenv("SUGA_CONFIG"); p != "" {
 		return p
 	}
+	// suga reads config.yaml from SUGA_HOME, which defaults to ~/.suga.
+	if p := a.Getenv("SUGA_HOME"); p != "" {
+		return filepath.Join(p, "config.yaml")
+	}
 	if home, err := a.UserHome(); err == nil {
 		return filepath.Join(home, ".suga", "config.yaml")
 	}
