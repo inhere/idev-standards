@@ -3299,6 +3299,10 @@ def build_parser() -> argparse.ArgumentParser:
     resolve.add_argument("--response", default="full", help="response projection: full, agent, or verify")
     resolve.add_argument("--expected-scope-digest")
     resolve.add_argument(
+        "--thinking-mode", choices=("rigorous", "exploratory"), default="rigorous",
+        help="accepted for symmetry with load; resolve output does not depend on it",
+    )
+    resolve.add_argument(
         "--bootstrap-source", action="store_true",
         help="consumer intent that tolerates a clean-provenance source checkout for "
              "read-only tasks until the first runtime release is promoted",

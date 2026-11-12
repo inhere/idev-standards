@@ -1857,6 +1857,25 @@ class ResolverCoreTests(unittest.TestCase):
                 self.assertEqual(2, completed.returncode, completed.stdout + completed.stderr)
                 self.assertEqual("SESSION_VERIFICATION_INVALID", payload["code"])
 
+    def test_cli_resolve_accepts_thinking_mode_without_changing_output(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            plugin, workspace = self.isolated_plugin_and_workspace(directory)
+
+            def invoke(*extra: str) -> tuple[int, dict[str, object]]:
+                completed = subprocess.run(
+                    [sys.executable, str(SCRIPT), "resolve", "--workspace", str(workspace),
+                     "--standards-root", str(plugin), "--task", "explain", *extra],
+                    capture_output=True, text=True, encoding="utf-8", check=False,
+                )
+                return completed.returncode, json.loads(completed.stdout)
+
+            baseline = invoke()
+            self.assertEqual(0, baseline[0])
+            for mode in ("rigorous", "exploratory"):
+                self.assertEqual(baseline, invoke("--thinking-mode", mode))
+            verify = invoke("--response", "verify")
+            self.assertEqual(verify, invoke("--response", "verify", "--thinking-mode", "rigorous"))
+
     def test_skill_shim_verify_rejects_attached_source_before_inspecting_target(self) -> None:
         target = Path(PLUGIN_ROOT.anchor) / f"idev-std-shim-target-{uuid.uuid4().hex}" / ".agents" / "skills"
         self.assertFalse(target.exists())

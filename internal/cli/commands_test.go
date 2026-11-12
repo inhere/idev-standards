@@ -197,6 +197,19 @@ func TestScriptWhitelist(t *testing.T) {
 	}
 }
 
+func TestScriptHelpIsForwardedToScript(t *testing.T) {
+	for _, flag := range []string{"--help", "-h"} {
+		h := newHarness(t)
+		if code := h.app.Main([]string{"script", "validate_document", flag}); code != 0 {
+			t.Fatalf("%s must reach the script: %d %s", flag, code, h.stdout.String())
+		}
+		want := "python3 " + route.PluginScriptPath(h.pluginRoot(), "validate_document") + " " + flag
+		if joined(h.execs[0]) != want {
+			t.Fatalf("exec %q want %q", joined(h.execs[0]), want)
+		}
+	}
+}
+
 func TestReleaseFlowIsWhitelisted(t *testing.T) {
 	h := newHarness(t)
 	if code := h.app.Main([]string{"script", "release_flow", "status", "--version", "0.20.0"}); code != 0 {
