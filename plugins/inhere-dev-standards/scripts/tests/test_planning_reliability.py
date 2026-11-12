@@ -707,7 +707,8 @@ class GitNativeDocumentWorkflowTests(unittest.TestCase):
     def validate_as(self, ledger: dict[str, object], version: str) -> list[str]:
         copied = {**copy.deepcopy(ledger), "schema_version": version}
         if version != "2.2.0":
-            # `user_visible_effect` exists only in the 2.2.0 finding definition.
+            # `continuation_approvals` and `user_visible_effect` exist only from 2.2.0.
+            copied.pop("continuation_approvals", None)
             for receipt in copied["receipts"]:
                 for finding in receipt["findings"]:
                     finding.pop("user_visible_effect", None)
@@ -759,16 +760,21 @@ class GitNativeDocumentWorkflowTests(unittest.TestCase):
         )
         self.assertEqual(closure, self.validator.validate_companion_artifact_v2(chained))
 
+    def implementation_ledger_2_2(self) -> dict[str, object]:
+        ledger = {**self.implementation_source_ledger(), "schema_version": "2.2.0"}
+        # D6: round 2's reports are committed after its candidate.
+        self.repoint_receipts(ledger, 2, self.repo_tokens["@IMPL_CURRENT_COMMIT@"])
+        return ledger
+
     def test_ledger_2_2_implementation_source_progression_is_unaffected(self) -> None:
-        ledger = self.implementation_source_ledger()
-        self.assertEqual([], self.validate_as(ledger, "2.2.0"))
-        unnecessary = self.implementation_source_ledger()
+        self.assertEqual([], self.validator.validate_companion_artifact_v2(self.implementation_ledger_2_2()))
+        unnecessary = self.implementation_ledger_2_2()
         for receipt in unnecessary["receipts"][:2]:
             receipt["findings"] = []
             receipt["verdict"] = "PASS"
         self.assertEqual(
             ["REVIEW_IMPLEMENTATION_SOURCE_ADVANCE_NOT_REQUIRED"],
-            self.validate_as(unnecessary, "2.2.0"),
+            self.validator.validate_companion_artifact_v2(unnecessary),
         )
 
     def test_ledger_2_2_round_three_needs_user_approval_after_open_blocker(self) -> None:
@@ -809,8 +815,7 @@ class GitNativeDocumentWorkflowTests(unittest.TestCase):
 
     def test_ledger_2_2_implementation_source_round_three_needs_user_approval(self) -> None:
         def three_round_ledger() -> dict[str, object]:
-            ledger = self.implementation_source_ledger()
-            ledger["schema_version"] = "2.2.0"
+            ledger = self.implementation_ledger_2_2()
             ledger["required_rounds"] = [1, 2, 3]
             replay_candidate = copy.deepcopy(ledger["receipts"][0]["candidate"])
             for receipt in ledger["receipts"][2:]:
@@ -895,6 +900,41 @@ class GitNativeDocumentWorkflowTests(unittest.TestCase):
                 self.ledger_2_2(eight, extra=self.approvals_through(8))
             ),
         )
+
+    def repoint_receipts(self, ledger: dict[str, object], round_number: int, commit: str) -> None:
+        for receipt in ledger["receipts"]:
+            if receipt["round"] == round_number:
+                receipt["scope_evidence"]["source_report_commit_oid"] = commit
+
+    def test_ledger_2_2_receipt_commit_order(self) -> None:
+        approvals = self.approvals_through(3)
+        valid = self.ledger_2_2(["BLOCKING"] * 3, extra=approvals)
+        self.assertEqual([], self.validator.validate_companion_artifact_v2(valid))
+        commits = self.ledger_2_2_commits
+        # Round k's reports ride with round k+1's revision; the last round's follow its candidate.
+        self.assertEqual(commits["candidates"][2], commits["reports"][1])
+        self.assertNotEqual(commits["candidates"][3], commits["reports"][3])
+
+        # An old round re-pointed at the latest commit (the historical mistake).
+        repointed = self.ledger_2_2(["BLOCKING"] * 3, extra=approvals)
+        self.repoint_receipts(repointed, 1, self.ledger_2_2_commits["reports"][3])
+        self.assertEqual(
+            ["REVIEW_RECEIPT_COMMIT_ORDER"], self.validator.validate_companion_artifact_v2(repointed)
+        )
+        # The check is not applied to 2.1.0 ledgers.
+        self.assertEqual([], self.validate_as(repointed, "2.1.0"))
+
+        # A report commit that is older than its own candidate.
+        early = self.ledger_2_2(["BLOCKING"] * 3, extra=approvals)
+        self.repoint_receipts(early, 3, self.ledger_2_2_commits["candidates"][1])
+        self.assertIn("REVIEW_RECEIPT_COMMIT_ORDER", self.validator.validate_companion_artifact_v2(early))
+
+    def test_ledger_2_2_receipt_commit_order_with_unknown_oid_is_unverifiable(self) -> None:
+        ledger = self.ledger_2_2(["BLOCKING", "BLOCKING"])
+        self.repoint_receipts(ledger, 1, "0" * 40)
+        errors = self.validator.validate_companion_artifact_v2(ledger)
+        # The inherited scope check reports the same receipts too.
+        self.assertIn("REVIEW_CANDIDATE_ANCESTRY_UNVERIFIABLE", errors)
 
     def test_single_round_blocked_ledger_is_accepted(self) -> None:
         self.assertEqual(

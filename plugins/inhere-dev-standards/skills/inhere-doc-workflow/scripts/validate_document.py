@@ -507,6 +507,39 @@ def _check_risk_acceptance(
     return []
 
 
+def _check_receipt_commit_order(
+    receipts: list[object],
+    ordered_round_candidates: list[tuple[int, dict[str, object]]],
+    authority: object,
+) -> list[str]:
+    """A round's report commit descends from its candidate and precedes the next candidate."""
+    errors: list[str] = []
+    candidates = dict(ordered_round_candidates)
+
+    def is_ancestor(root: Path, ancestor: object, descendant: object) -> bool | None:
+        result = authority.run(
+            root, "merge-base", "--is-ancestor", str(ancestor), str(descendant)
+        )
+        if result is None or result.returncode not in {0, 1}:
+            errors.append("REVIEW_CANDIDATE_ANCESTRY_UNVERIFIABLE")
+            return None
+        return result.returncode == 0
+
+    for receipt in receipts:
+        if not isinstance(receipt, dict) or receipt.get("round") not in candidates:
+            continue
+        evidence = receipt.get("scope_evidence")
+        report_commit = evidence.get("source_report_commit_oid") if isinstance(evidence, dict) else None
+        candidate = candidates[receipt["round"]]
+        root = Path(str(candidate.get("git_root"))).resolve()
+        if is_ancestor(root, candidate.get("commit"), report_commit) is False:
+            errors.append("REVIEW_RECEIPT_COMMIT_ORDER")
+        following = candidates.get(receipt["round"] + 1)
+        if following is not None and is_ancestor(root, report_commit, following.get("commit")) is False:
+            errors.append("REVIEW_RECEIPT_COMMIT_ORDER")
+    return errors
+
+
 def _check_round_progression(
     version: object,
     implementation_source: bool,
@@ -775,6 +808,8 @@ def _validate_review_ledger_v2(artifact: dict[str, object]) -> list[str]:
         errors.append("REVIEW_BLOCKED_WITHOUT_CORE_BLOCKER")
     if _at_least(artifact.get("schema_version"), "2.2.0"):
         errors.extend(_check_risk_acceptance(artifact, latest_round))
+        if authority is not None and isinstance(receipts, list):
+            errors.extend(_check_receipt_commit_order(receipts, ordered_round_candidates, authority))
     if authority is None or not authority.finish():
         errors.append("GIT_CANDIDATE_VALIDATION_INTERNAL_ERROR")
     return errors
