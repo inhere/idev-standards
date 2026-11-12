@@ -815,6 +815,45 @@ def _validate_review_ledger_v2(artifact: dict[str, object]) -> list[str]:
     return errors
 
 
+def _blob_line_count(authority: object, root: Path, spec: str) -> int | None:
+    result = authority.run(root, "cat-file", "blob", spec)
+    return len(result.stdout.splitlines()) if result is not None and result.returncode == 0 else None
+
+
+def _ceremony_line_counts(artifact: dict[str, object], authority: object) -> tuple[int, int] | None:
+    """(report_lines, subject_lines), or None when any blob cannot be read."""
+    candidate = artifact.get("candidate", {})
+    root = Path(str(candidate.get("git_root"))).resolve()
+    subject = _blob_line_count(authority, root, f"{candidate.get('commit')}:{candidate.get('subject_path')}")
+    reports: dict[tuple[object, object], str] = {}
+    for receipt in artifact.get("receipts", []):
+        reports[(receipt.get("round"), receipt.get("axis"))] = receipt["scope_evidence"]["source_report_blob_oid"]
+    counts = [_blob_line_count(authority, root, blob) for blob in reports.values()]
+    if subject is None or None in counts:
+        return None
+    return sum(counts), subject
+
+
+def review_ceremony(artifact: dict[str, object]) -> tuple[dict[str, object], list[str]]:
+    """Review ceremony cost of a schema-valid 2.2.0 ledger: (`ceremony`, `warnings`)."""
+    findings: dict[str, int] = {}
+    for receipt in artifact.get("receipts", []):
+        for finding in receipt.get("findings", []):
+            disposition = str(finding.get("disposition"))
+            findings[disposition] = findings.get(disposition, 0) + 1
+    ceremony: dict[str, object] = {"rounds": len(artifact.get("required_rounds", [])), "findings": findings}
+    warnings: list[str] = []
+    authority = git_candidate_revision._GitAuthority.create()
+    counts = _ceremony_line_counts(artifact, authority) if authority is not None else None
+    if counts is None or not authority.finish():
+        warnings.append("REVIEW_CEREMONY_UNAVAILABLE")
+    else:
+        ceremony["report_lines"], ceremony["subject_lines"] = counts
+    if ceremony["rounds"] >= 3 or (counts is not None and counts[0] > 2 * counts[1]):
+        warnings.append("REVIEW_CEREMONY_HIGH")
+    return ceremony, warnings
+
+
 def _validate_workspace_baseline_v2(artifact: dict[str, object]) -> list[str]:
     errors: list[str] = []
     for field in (
@@ -1273,6 +1312,7 @@ def main() -> int:
     parser.add_argument("--check-bundle", action="store_true")
     parser.add_argument("--companion", type=Path)
     args = parser.parse_args()
+    artifact: object = None
     root = Path(__file__).resolve().parents[1]
     if args.check_bundle:
         errors = validate_bundle(root)
@@ -1287,6 +1327,14 @@ def main() -> int:
     else:
         parser.error("provide --check-bundle, --companion PATH, or --kind KIND DOCUMENT")
     result = {"ok": not errors, "errors": errors}
+    if (
+        args.companion
+        and isinstance(artifact, dict)
+        and artifact.get("artifact_type") == "review_ledger"
+        and _at_least(artifact.get("schema_version"), "2.2.0")
+        and not any(error.startswith("ARTIFACT_SCHEMA") for error in errors)
+    ):
+        result["ceremony"], result["warnings"] = review_ceremony(artifact)
     diagnostics = [{"cause_code": code, "repair_hint": git_candidate_revision.REPAIR_HINTS[code]}
                    for code in errors if code in git_candidate_revision.REPAIR_HINTS]
     if diagnostics:

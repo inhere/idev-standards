@@ -936,6 +936,74 @@ class GitNativeDocumentWorkflowTests(unittest.TestCase):
         # The inherited scope check reports the same receipts too.
         self.assertIn("REVIEW_CANDIDATE_ANCESTRY_UNVERIFIABLE", errors)
 
+    def run_companion_cli(self, ledger: dict[str, object]) -> tuple[int, dict[str, object]]:
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "ledger.json"
+            path.write_text(json.dumps(ledger), encoding="utf-8")
+            result = subprocess.run(
+                [sys.executable, str(VALIDATOR_PATH), "--companion", str(path)],
+                capture_output=True, text=True, encoding="utf-8", check=False,
+            )
+        return result.returncode, json.loads(result.stdout)
+
+    def test_ledger_2_2_cli_reports_ceremony_without_warnings_for_two_rounds(self) -> None:
+        code, output = self.run_companion_cli(self.ledger_2_2(["BLOCKING", None]))
+        self.assertEqual(0, code, output)
+        self.assertEqual([], output["warnings"])
+        ceremony = output["ceremony"]
+        self.assertEqual(2, ceremony["rounds"])
+        self.assertEqual({"CORE_BLOCKING": 2}, ceremony["findings"])
+        self.assertEqual(4, ceremony["report_lines"])
+        self.assertEqual(len(self.plan_text_for_revision(2).splitlines()), ceremony["subject_lines"])
+
+    def test_ledger_2_2_cli_warns_on_three_rounds_without_changing_ok(self) -> None:
+        code, output = self.run_companion_cli(
+            self.ledger_2_2(["BLOCKING"] * 3, extra=self.approvals_through(3))
+        )
+        self.assertEqual(0, code, output)
+        self.assertTrue(output["ok"])
+        self.assertEqual(["REVIEW_CEREMONY_HIGH"], output["warnings"])
+        self.assertEqual(3, output["ceremony"]["rounds"])
+
+    def test_review_ceremony_warns_when_reports_exceed_twice_the_subject(self) -> None:
+        ledger = self.ledger_2_2(["BLOCKING", None])
+        root = Path(ledger["candidate"]["git_root"])
+        big = subprocess.run(
+            ["git", "hash-object", "-w", "--stdin"], cwd=root, input="line\n" * 500,
+            capture_output=True, text=True, check=True,
+        ).stdout.strip()
+        for receipt in ledger["receipts"]:
+            receipt["scope_evidence"]["source_report_blob_oid"] = big
+        ceremony, warnings = self.validator.review_ceremony(ledger)
+        self.assertEqual(2000, ceremony["report_lines"])
+        self.assertEqual(["REVIEW_CEREMONY_HIGH"], warnings)
+
+    def test_review_ceremony_marks_unreadable_blob_as_unavailable(self) -> None:
+        ledger = self.ledger_2_2(["BLOCKING", None])
+        ledger["receipts"][0]["scope_evidence"]["source_report_blob_oid"] = "0" * 40
+        ceremony, warnings = self.validator.review_ceremony(ledger)
+        self.assertEqual(["REVIEW_CEREMONY_UNAVAILABLE"], warnings)
+        self.assertNotIn("report_lines", ceremony)
+        self.assertNotIn("subject_lines", ceremony)
+        code, output = self.run_companion_cli(ledger)
+        self.assertEqual(1, code)
+        self.assertFalse(output["ok"])
+        self.assertIn("REVIEW_CEREMONY_UNAVAILABLE", output["warnings"])
+        self.assertNotIn("REVIEW_CEREMONY_UNAVAILABLE", output["errors"])
+
+    def test_ledger_2_1_and_schema_invalid_outputs_have_no_ceremony(self) -> None:
+        older = {**self.ledger_2_2(["BLOCKING", None]), "schema_version": "2.1.0"}
+        code, output = self.run_companion_cli(older)
+        self.assertEqual(0, code, output)
+        self.assertNotIn("ceremony", output)
+        self.assertNotIn("warnings", output)
+        broken = self.ledger_2_2(["BLOCKING", None])
+        broken["status"] = "ACCEPTED"
+        code, output = self.run_companion_cli(broken)
+        self.assertEqual(1, code)
+        self.assertTrue(output["errors"][0].startswith("ARTIFACT_SCHEMA_V2_INVALID"))
+        self.assertNotIn("ceremony", output)
+
     def test_single_round_blocked_ledger_is_accepted(self) -> None:
         self.assertEqual(
             [], self.validator.validate_companion_artifact_v2(self.round_dispositions_ledger(["BLOCKING"], "BLOCKED"))
