@@ -688,23 +688,72 @@ class GitNativeDocumentWorkflowTests(unittest.TestCase):
             self.validator.validate_companion_artifact(self.ledger_2_2(["BLOCKING", None])),
         )
 
-    def test_ledger_2_2_matches_2_1_results_before_new_rules(self) -> None:
-        patterns = (
-            ["BLOCKING", "BLOCKING"],
-            ["BLOCKING", None],
-            ["BLOCKING", "CORRECTIVE", None],
-            ["BLOCKING", None, None],
-            ["BLOCKING", "CORRECTIVE", "CORRECTIVE", None],
-            [None],
+    def validate_as(self, ledger: dict[str, object], version: str) -> list[str]:
+        copied = {**copy.deepcopy(ledger), "schema_version": version}
+        if version != "2.2.0":
+            # `user_visible_effect` exists only in the 2.2.0 finding definition.
+            for receipt in copied["receipts"]:
+                for finding in receipt["findings"]:
+                    finding.pop("user_visible_effect", None)
+        return self.validator.validate_companion_artifact_v2(copied)
+
+    def test_ledger_2_1_round_pattern_results_are_unchanged(self) -> None:
+        closure = ["REVIEW_BLOCKING_CLOSURE_NOT_REQUIRED"]
+        expected = (
+            (["BLOCKING", "BLOCKING"], []),
+            (["BLOCKING", None], []),
+            (["BLOCKING", "CORRECTIVE", None], []),
+            (["BLOCKING", "USER_VISIBLE_CORRECTIVE", None], []),
+            (["BLOCKING", None, None], closure),
+            (["BLOCKING", "CORRECTIVE", "CORRECTIVE", None], closure),
+            (["USER_VISIBLE_CORRECTIVE", None], []),
+            ([None, None], []),
+            ([None], ["REVIEW_ROUND_COVERAGE_GAP"]),
         )
-        for pattern in patterns:
+        for pattern, errors in expected:
             with self.subTest(pattern=pattern):
-                ledger = self.ledger_2_2(pattern)
-                older = {**copy.deepcopy(ledger), "schema_version": "2.1.0"}
+                self.assertEqual(errors, self.validate_as(self.ledger_2_2(pattern), "2.1.0"))
+
+    def test_ledger_2_2_single_round_pass_is_accepted(self) -> None:
+        self.assertEqual([], self.validator.validate_companion_artifact_v2(self.ledger_2_2([None])))
+        self.assertEqual([], self.validator.validate_companion_artifact_v2(self.ledger_2_2(["CORRECTIVE"])))
+
+    def test_ledger_2_2_round_two_requires_open_blocker(self) -> None:
+        closure = ["REVIEW_BLOCKING_CLOSURE_NOT_REQUIRED"]
+        ledger = self.ledger_2_2([None, None])
+        self.assertEqual(closure, self.validator.validate_companion_artifact_v2(ledger))
+        self.assertEqual([], self.validate_as(ledger, "2.1.0"))
+        self.assertEqual(
+            closure,
+            self.validator.validate_companion_artifact_v2(self.ledger_2_2(["CORRECTIVE", None])),
+        )
+
+    def test_ledger_2_2_confirmation_round_needs_user_visible_corrective(self) -> None:
+        closure = ["REVIEW_BLOCKING_CLOSURE_NOT_REQUIRED"]
+        for pattern in (["BLOCKING", "USER_VISIBLE_CORRECTIVE", None], ["USER_VISIBLE_CORRECTIVE", None]):
+            with self.subTest(pattern=pattern):
                 self.assertEqual(
-                    self.validator.validate_companion_artifact_v2(older),
-                    self.validator.validate_companion_artifact_v2(ledger),
+                    [], self.validator.validate_companion_artifact_v2(self.ledger_2_2(pattern))
                 )
+        unmarked = self.ledger_2_2(["BLOCKING", "CORRECTIVE", None])
+        self.assertEqual(closure, self.validator.validate_companion_artifact_v2(unmarked))
+        self.assertEqual([], self.validate_as(unmarked, "2.1.0"))
+        chained = self.ledger_2_2(
+            ["BLOCKING", "USER_VISIBLE_CORRECTIVE", "USER_VISIBLE_CORRECTIVE", None]
+        )
+        self.assertEqual(closure, self.validator.validate_companion_artifact_v2(chained))
+
+    def test_ledger_2_2_implementation_source_progression_is_unaffected(self) -> None:
+        ledger = self.implementation_source_ledger()
+        self.assertEqual([], self.validate_as(ledger, "2.2.0"))
+        unnecessary = self.implementation_source_ledger()
+        for receipt in unnecessary["receipts"][:2]:
+            receipt["findings"] = []
+            receipt["verdict"] = "PASS"
+        self.assertEqual(
+            ["REVIEW_IMPLEMENTATION_SOURCE_ADVANCE_NOT_REQUIRED"],
+            self.validate_as(unnecessary, "2.2.0"),
+        )
 
     def test_single_round_blocked_ledger_is_accepted(self) -> None:
         self.assertEqual(

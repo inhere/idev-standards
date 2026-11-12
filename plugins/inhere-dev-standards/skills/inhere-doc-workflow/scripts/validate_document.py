@@ -464,13 +464,18 @@ def _round_justification(
     implementation_source: bool,
 ) -> list[str]:
     """Errors for opening `round_number` after `previous_round` (the only place that decides it)."""
-    if implementation_source or round_number < 3 or blockers_by_round.get(previous_round):
+    current = _at_least(version, "2.2.0")
+    if implementation_source or blockers_by_round.get(previous_round):
         return []
-    # At most one post-PASS corrective confirmation round, never chained.
+    if round_number < 3 and not current:
+        return []
+    # At most one post-PASS corrective confirmation round, never chained. From 2.2.0 it
+    # needs a user-visible corrective finding.
     previous_all_pass = bool(verdicts_by_round.get(previous_round)) and all(
         verdict == "PASS" for verdict in verdicts_by_round[previous_round]
     )
-    if previous_all_pass and previous_round in corrective_rounds and previous_round not in confirmation_rounds:
+    confirmable_rounds = user_visible_rounds if current else corrective_rounds
+    if previous_all_pass and previous_round in confirmable_rounds and previous_round not in confirmation_rounds:
         confirmation_rounds.add(round_number)
         return []
     return ["REVIEW_BLOCKING_CLOSURE_NOT_REQUIRED"]
@@ -609,7 +614,11 @@ def _validate_review_ledger_v2(artifact: dict[str, object]) -> list[str]:
         errors.append("REVIEW_REQUIRED_AXES_INVALID")
     if (
         not isinstance(required_rounds, list)
-        or (len(required_rounds) < 2 and artifact.get("status") == "PASS")
+        or (
+            len(required_rounds) < 2
+            and artifact.get("status") == "PASS"
+            and not _at_least(artifact.get("schema_version"), "2.2.0")
+        )
         or sorted(required_rounds) != list(range(1, max(required_rounds, default=0) + 1))
     ):
         errors.append("REVIEW_ROUND_COVERAGE_GAP")
