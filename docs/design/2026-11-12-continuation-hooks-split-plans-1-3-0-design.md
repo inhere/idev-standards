@@ -1,7 +1,7 @@
 <!-- template_id: design; template_version: 1.2.0 -->
 # 续跑 hook 安装、分卷计划与修订判定（1.3.0） 设计
 
-> 状态：Draft 0.1 / 待人工计划批准
+> 状态：Draft 0.1 / 已批准（2026-11-12 用户经 web：“Q2 提给suga 会话，另外的按推荐”；批准 D1–D8，Q1、Q3 按建议；设计批准只授权进入规划，不授权实施）
 
 ## 修订记录
 
@@ -140,7 +140,7 @@
 ## 待确认事项
 
 - Q1 Codex 对 Stop 返回 `decision:block` 的续跑行为需真实会话核实（实施首个任务即做：临时 HOME、项目级 hook、`--dangerously-bypass-hook-trust` 仅用于该次核实）。若 Codex 只认 exit 2，适配器按 `--agent codex` 输出 exit 2 + stderr reason，其余不变。
-- Q2 suga 只有一条全局 `hooks.command`；若使用方已为其他工具（如任务控制平面）配置了该命令，需要多路分发。本版只检测冲突并提示；是否在 suga 增加多命令支持，另提给 suga 维护会话。
+- Q2 suga 只有一条全局 `hooks.command`；若使用方已为其他工具（如任务控制平面）配置了该命令，需要多路分发。本版只检测冲突并提示；多命令支持已按用户决定提给 suga 维护会话（2026-11-12），落地后 `hooks install --agent suga` 按其配置形态输出命令。
 - Q3 `.idevstd/supmode/` 是否由 `hooks install` 写入工作区 `.gitignore`。建议不自动改，由 `hooks check` 报告已被跟踪时警告。
 
 ## 结论与人工计划 Gate
