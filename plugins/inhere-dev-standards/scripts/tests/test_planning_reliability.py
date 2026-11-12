@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 
@@ -640,6 +641,78 @@ class GitNativeDocumentWorkflowTests(unittest.TestCase):
             ["REVIEW_CANDIDATE_REPLAY"],
             self.validator.validate_companion_artifact_v2(replay),
         )
+
+    def retargeted_implementation_ledger(
+        self, commit: str, subject_path: str, revision: str
+    ) -> dict[str, object]:
+        # Round 2 is re-pointed at another (real) candidate of the fixture history.
+        ledger = self.implementation_source_ledger()
+        replacement = {
+            "git_root": ledger["candidate"]["git_root"],
+            "commit": commit,
+            "subject_path": subject_path,
+            "document_revision": revision,
+        }
+        ledger["candidate"] = copy.deepcopy(replacement)
+        for receipt in ledger["receipts"]:
+            if receipt["round"] == 2:
+                receipt["candidate"] = copy.deepcopy(replacement)
+                receipt["actual_read_scope"] = sorted(
+                    {subject_path, receipt["scope_evidence"]["source_report"]}
+                )
+                receipt["scope_evidence"]["direct_repo_paths"] = list(
+                    receipt["actual_read_scope"]
+                )
+        return ledger
+
+    def test_characterization_candidate_commit_not_advanced(self) -> None:
+        ledger = self.round_dispositions_ledger(["BLOCKING", "BLOCKING"], "BLOCKED")
+        first = ledger["receipts"][0]["candidate"]
+        for receipt in ledger["receipts"]:
+            if receipt["round"] == 2:
+                receipt["candidate"]["commit"] = first["commit"]
+        ledger["candidate"]["commit"] = first["commit"]
+        errors = self.validator.validate_companion_artifact_v2(ledger)
+        self.assertIn("REVIEW_CANDIDATE_COMMIT_NOT_ADVANCED", errors)
+
+    def test_characterization_implementation_subject_not_plan(self) -> None:
+        ledger = self.retargeted_implementation_ledger(
+            self.repo_tokens["@COMMIT_DESIGN_0_1@"], SUBJECT_DESIGN_PATH, "Draft 0.1"
+        )
+        errors = self.validator.validate_companion_artifact_v2(ledger)
+        self.assertIn("REVIEW_IMPLEMENTATION_SUBJECT_NOT_PLAN", errors)
+
+    def test_characterization_implementation_revision_drift(self) -> None:
+        ledger = self.retargeted_implementation_ledger(
+            self.repo_tokens["@COMMIT_PLAN_0_1@"], SUBJECT_PLAN_PATH, "Draft 0.1"
+        )
+        errors = self.validator.validate_companion_artifact_v2(ledger)
+        self.assertIn("REVIEW_IMPLEMENTATION_REVISION_DRIFT", errors)
+        self.assertNotIn("REVIEW_IMPLEMENTATION_SUBJECT_DRIFT", errors)
+
+    def test_characterization_implementation_subject_drift(self) -> None:
+        # Same revision label, different plan blob.
+        ledger = self.retargeted_implementation_ledger(
+            self.repo_tokens["@COMMIT_PLAN_0_3@"], SUBJECT_PLAN_PATH, "Draft 0.3"
+        )
+        errors = self.validator.validate_companion_artifact_v2(ledger)
+        self.assertIn("REVIEW_IMPLEMENTATION_SUBJECT_DRIFT", errors)
+        self.assertNotIn("REVIEW_IMPLEMENTATION_REVISION_DRIFT", errors)
+
+    def test_characterization_candidate_ancestry_unverifiable(self) -> None:
+        authority_class = self.validator.git_candidate_revision._GitAuthority
+        original = authority_class.run
+
+        def failing_merge_base(authority, root, *args):
+            if args and args[0] == "merge-base":
+                return None
+            return original(authority, root, *args)
+
+        with unittest.mock.patch.object(authority_class, "run", failing_merge_base):
+            errors = self.validator.validate_companion_artifact_v2(
+                self.implementation_source_ledger()
+            )
+        self.assertEqual(["REVIEW_CANDIDATE_ANCESTRY_UNVERIFIABLE"], errors)
 
     def test_review_ledger_2_1_document_progression_matches_2_0_semantics(self) -> None:
         explicit = self.implementation_source_ledger()
