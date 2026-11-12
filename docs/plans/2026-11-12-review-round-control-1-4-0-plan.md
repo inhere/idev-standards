@@ -1,7 +1,7 @@
 <!-- template_id: plan; template_version: 1.3.1 -->
 # 设计与计划评审轮数控制（1.4.0） 实施计划
 
-> 状态：Draft 0.3 / 已批准执行（2026-11-12 用户：“批准 1.4.0 计划 0.3”，只授权 B0–B6 本地实施与提交；第 1 轮 BLOCKED，0.2 第 2 轮闭合确认 PASS；0.3 为第 2 轮纠正项的未复核修订）
+> 状态：Draft 0.3 / COMPLETE（F 波次 2026-11-12 用户授权“授权发布 1.4.0，push main 和 tag v1.4.0；upgrade 6 个工作区”；2026-11-12 用户：“批准 1.4.0 计划 0.3”，只授权 B0–B6 本地实施与提交；第 1 轮 BLOCKED，0.2 第 2 轮闭合确认 PASS；0.3 为第 2 轮纠正项的未复核修订）
 
 ## 修订记录
 
@@ -238,5 +238,16 @@ F4 完成后写完成总结（≤6 行），并通知提出建议的会话。剩
 | B4 | `8f17a98`、`4f6f687` | D6 提交顺序；审查后补回放轮跳过下一轮检查（修复前用例失败） |
 | B5 | `0c4f2c7` | D5 `ceremony`/`warnings`，`ok` 不受影响 |
 | B6 | `539c72a`、`6fdcd35` | 规则文字；规则里避免已登记的版本字面量，按先例重新生成 rule-pack 摘要 golden |
+| F1 | `a132d7f`（tag `v1.4.0`）、`eb51127` | prepare 16 处 1.3.1→1.4.0；tag 首次漏设 `IDEV_STD_PRIVATE_TERMS` 报 `RELEASE_PRIVATE_TERMS_MISSING`，补变量重试通过；idevstd 0.7.0 三平台构建，`embedded=1.4.0@a132d7fe` |
+| F2 | `33dd83f` | publish doctor PASS；adopt BOUND/VERIFIED/PASS；refresh-cache Codex 与 claude、universal shim VERIFIED；promote-stable 1.3.1→1.4.0 |
+| F3 | — | 未授权，跳过；PATH 上仍为 idevstd 0.6.1 |
+| F4 | — | 用 0.6.1 执行 `upgrade --all --to 1.4.0`，6 个工作区 UPGRADED、全部 OK；push main `33dd83f` 与 tag `v1.4.0`，`ls-remote` 一致 |
 
-B 波次结果：全量 754/0，`validate_project` PASS，私有词扫描无命中。偏差：`review-loop-cases.json` 未改（2.2.0 用例由构造器在临时仓库生成）；`review_ceremony` 在任何 `ARTIFACT_SCHEMA*` 错误时都不调用（比计划略宽）。克隆演练 prepare 1.4.0 通过。F 波次等待外部动作 Gate 授权。
+B 波次结果：全量 754/0，`validate_project` PASS，私有词扫描无命中。偏差：`review-loop-cases.json` 未改（2.2.0 用例由构造器在临时仓库生成）；`review_ceremony` 在任何 `ARTIFACT_SCHEMA*` 错误时都不调用（比计划略宽）。克隆演练 prepare 1.4.0 通过。
+
+完成总结：
+- 主旨：ledger 2.2.0 管住评审轮数（第 2 轮起须有开放阻断项，第 3 轮起须有用户批准，可接受风险），并输出评审成本提醒。
+- 最终状态：COMPLETE；1.4.0 已发布为 stable，6 个工作区已在 1.4.0，远端已同步。
+- 自主决策：用临时仓库构造 2.2.0 用例；评审成本输出遇到任何格式错误就不输出；`--to 1.4.0` 显式指定目标。
+- 提交：B0 `c2dbe74` 到 adopt `33dd83f` 共 14 个，另加本总结；首末 commit 时间 06:55–09:26（约 2.5 小时）。
+- 剩余：安装 idevstd 0.7.0 待授权；ledger 生成脚本、2.1.0 回溯 lint 视使用情况再定；GitHub Release 未授权。
