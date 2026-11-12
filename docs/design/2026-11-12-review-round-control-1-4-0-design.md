@@ -1,12 +1,13 @@
 <!-- template_id: design; template_version: 1.2.0 -->
 # 设计与计划评审轮数控制（1.4.0） 设计
 
-> 状态：Draft 0.2 / 待批准（0.1 于 2026-11-12 经用户批准：“批准 1.4.0 设计，Q1–Q4 按建议”；0.2 按第 1 轮合并轴评审修订，D6 与 RISK_ACCEPTED 有语义变化，需重新批准）
+> 状态：Draft 0.3 / 待批准（0.1 于 2026-11-12 经用户批准：“批准 1.4.0 设计，Q1–Q4 按建议”；0.2 按第 1 轮评审修订，第 2 轮闭合确认 PASS；0.3 为第 2 轮纠正项的未复核修订；D6、RISK_ACCEPTED 与 scope-reset 有语义变化，需重新批准）
 
 ## 修订记录
 
 | 版本 | 日期 | 作者 | 摘要 |
 |---|---|---|---|
+| 0.3 | 2026-11-12 | Claude | 未复核修订（第 2 轮纠正项）：scope-reset 新建 ledger（R2-01）；计划评审的 RISK_ACCEPTED 由实施批准逐项引用（R2-02）；`accepted_blocker_ids` 非空（R2-03）；D4 公开 release 须附事实记录、本机工具档的 D3 批准记录位置（R2-04）；实施评审适用 D3（R2-05） |
 | 0.2 | 2026-11-12 | Claude | 第 1 轮评审：D6 改为每轮 2 个提交（R1-01）；补 RISK_ACCEPTED 规格（R1-02）；2.2.0 继承 2.1.0 全部检查（R1-03）；D3 触发条件（R1-04）；`user_visible_effect` 落点（R1-05）；D5 输出通道（R1-06）；D4 判定改为正向事实、回放更正（R1-07）；范围补全（R1-08）；事实更正（R1-09）；代码组织（R1-10） |
 | 0.1 | 2026-11-12 | Claude | 初稿 |
 
@@ -115,27 +116,28 @@
   - 仪式成本（D5）。
 - 用户三选一：
   - 再评一轮：每次批准只放行一轮。
-  - scope-reset：沿用现有规则；轮次不重新编号，后续轮次仍按本条取得批准。
+  - scope-reset：沿用现有规则，新建 ledger 并从第 1 轮开始计；新 ledger 从第 3 轮起照常按本条取得批准。
   - 接受风险：见下面的 RISK_ACCEPTED。
 - ledger 增加 `continuation_approvals: [{round, evidence}]`，`evidence` 写用户原话或可核对的引用。
 - 校验条件：第 k 轮（k ≥ 3）的上一轮有 `CORE_BLOCKING` 时，`continuation_approvals` 中必须有 `round = k` 的一项，否则报 `REVIEW_CONTINUATION_APPROVAL_MISSING`。纠正确认轮（上一轮无阻断）不需要批准。
+- 实施评审 ledger（`implementation_source`）同样适用：从第 3 轮起，每推进一轮都需要用户批准。
 - 8 轮上限不变。
 
 ### RISK_ACCEPTED（2.2.0，Q1）
 
 - ledger `status` 新增取值 `RISK_ACCEPTED`，同时必须有 `risk_acceptance: {evidence, accepted_blocker_ids}`：
   - `evidence`：用户原话或可核对的引用，非空；
-  - `accepted_blocker_ids`：必须恰好等于 `open_core_blockers`，也就是最新一轮的阻断项集合。
+  - `accepted_blocker_ids`：非空，且恰好等于 `open_core_blockers`，也就是最新一轮的阻断项集合。
 - 只允许在最新一轮 ≥ 2 时使用；第 1 轮之后要接受风险，先完成第 2 轮。违反时报 `REVIEW_RISK_ACCEPTANCE_INVALID`。
 - 处于 `RISK_ACCEPTED` 时豁免 `REVIEW_LIMIT_REACHED`，与 `planning-core-rigorous.md` Gate 选项 ①（带开放阻断项批准）一致。
-- 计划必须在“风险”一节逐项引用被接受的 ID，并给出处理方式（转为任务或明确接受）。这是规则要求，由人工计划 Gate 核对；plan 校验读不到 ledger，本版不做机器检查。
+- 设计评审 ledger 处于 `RISK_ACCEPTED` 时，计划必须在“风险”一节逐项引用被接受的 ID，并给出处理方式（转为任务或明确接受），由人工计划 Gate 核对。计划评审 ledger 处于 `RISK_ACCEPTED` 时，实施批准必须逐项引用被接受的 ID。两者都是规则要求；plan 校验读不到 ledger，本版不做机器检查。
 - 下游把 `RISK_ACCEPTED` 视同“可进入规划”，不视同 PASS：任何要求 `REVIEW_PASS` 的地方不接受它。
 
 ### D4 SR1409 本机工具档
 
 在低暴露档和 Full 之间新增一档。设计文档必须写一行“暴露度：本机工具档”，并逐条给出依据。依据必须是可核实的正向事实：
 
-- 发布渠道与安装方式只供维护者自用：本机构建、私有仓库，或未对外宣传的个人 release；设计里列出渠道清单与安装命令。已对外宣传或有已知外部用户的，不能凭“没有其他用户”入档。
+- 发布渠道与安装方式只供维护者自用：本机构建或私有仓库，设计里列出渠道清单与安装命令。公开 release 只有附上事实记录（发布渠道、安装方式、为何没有已知外部用户的依据）才能入档；已对外宣传或有已知外部用户的不能入档。
 - 退回上一版本或 revert 就能恢复。
 - 本次候选不迁移持久数据，或者迁移可逆。
 - 本次候选不新增或改变对 Secret、凭据的处理。
@@ -145,7 +147,7 @@
 本机工具档的评审规则：
 
 - 一轮合并轴评审，不建 ledger，不定位 candidate。
-- 该轮如有 `CORE_BLOCKING`，修订后再做一轮闭合确认；确认轮仍有阻断项时，按 D3 交给用户决定。
+- 该轮如有 `CORE_BLOCKING`，修订后再做一轮闭合确认；确认轮仍有阻断项时，按 D3 交给用户决定。本机工具档没有 ledger，用户的决定记在设计或计划文档的修订记录里，并在 Gate 中披露。
 - design、plan 与人工计划 Gate 照旧保留。
 
 “发过 tag”本身不构成高暴露。改变安全边界的候选走 Full，同样受 D1–D3 约束。暴露度不明时按 Full。
@@ -199,7 +201,7 @@
 
 ## 待确认事项
 
-无。0.2 的语义变化（D6 每轮改为 2 个提交、RISK_ACCEPTED 的使用条件与豁免）需要用户重新批准。
+无。0.2/0.3 的语义变化需要用户重新批准：D6 每轮改为 2 个提交；RISK_ACCEPTED 的使用条件与豁免；scope-reset 新建 ledger；实施评审适用 D3。0.3 的修改未经复核（第 2 轮已 PASS，按 D1 不再开轮）。
 
 ## 结论与人工计划 Gate
 
