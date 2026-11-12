@@ -1,7 +1,7 @@
 // Package cli maps idevstd subcommands onto the selected release's scripts.
 // The subcommand names mirror the canonical Loader one-to-one (GW-D03); the
 // Go-local commands are locate, releases, which, version, config, install,
-// init, pack, upgrade, sync, setup, check and workspaces (these orchestrate fetching and the release's own
+// init, pack, upgrade, sync, setup, check, hooks and workspaces (these orchestrate fetching and the release's own
 // scripts; they never decide identity).
 package cli
 
@@ -176,6 +176,8 @@ func (a *App) dispatch(cmd string, o options) (int, error) {
 		return a.setup(o)
 	case cmd == "workspaces":
 		return a.workspaces(o)
+	case cmd == "hooks":
+		return a.hooks(o)
 	case cmd == "releases":
 		return a.releases(o)
 	case cmd == "which":
@@ -704,6 +706,14 @@ Other subcommands:
                                  once per machine: create ~/.idevstd, install the embedded core, register a rule
                                  pack source, install the user-scope skill shims, then run check
   check [--workspace <dir>]      report OK/WARN/FAIL per item with the fixing command (exit 3 on FAIL)
+  hooks install --agent claude|codex|suga [--workspace <dir>] [--project] [--yes]
+                                 register the continuation Stop hook (idevstd script continuation_hook --agent <a>):
+                                 claude merges <ws>/.claude/settings.json; codex is plugin-provided (--project writes
+                                 <ws>/.codex/hooks.json); suga only prints the suga config set commands
+  hooks check [--agent <a>] [--workspace <dir>]
+                                 report installed/not installed per agent, supmode state paths and git tracking (exit 3 if a requested agent is missing)
+  hooks uninstall --agent claude|codex|suga [--workspace <dir>] [--project] [--yes]
+                                 remove only our exact entry; suga prints suga config unset hooks.command
   workspaces [--json]           list the registered workspaces with OK/OUTDATED/NOT_INSTALLED/UNBOUND/MISSING and the fixing command
   workspaces add [dir]           register the bound workspace at or above dir (default: the working directory)
   workspaces remove <dir>        unregister a workspace; its files are not touched

@@ -41,6 +41,7 @@ func TrustedLauncherPath(pluginRoot string) string {
 // own script keeps its Skill-relative path.
 var ScriptPaths = map[string]string{
 	"continuation_check":         "scripts/continuation_check.py",
+	"continuation_hook":          "scripts/continuation_hook.py",
 	"codex_continuation_wrapper": "scripts/codex_continuation_wrapper.py",
 	"runtime_release_promotion":  "scripts/runtime_release_promotion.py",
 	"git_candidate_revision":     "scripts/git_candidate_revision.py",
