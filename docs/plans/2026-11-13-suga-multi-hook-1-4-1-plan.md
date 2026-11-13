@@ -167,6 +167,6 @@ F4 完成后写完成总结（≤8 行），并把 A3 结果告知 suga 会话�
 |---|---|---|
 | A1 | `a000b01` | `hooks.commands` 读取（flow、块列表两种写法，不可解析不猜测）；install/uninstall/check 按 D3–D5；`conflict` 状态删除；旧 `hooks.command` 读取只认 hooks 直接子级（避免误读条目里的 `command:`）；`go test ./...` 通过，全量 754/0 |
 | A2 | `e366cce`，Corrective 见下 | install.md 改为新行为；契约文档无冲突描述，未改。`rg "多命令支持待"` 只命中本计划自身引用 |
-| A3 | —（`tmp/e12/`） | 脚本级：首次 Stop 与推进后均输出 block、退出 0，未推进时 `NO_PROGRESS`（`tmp/e12/script-level.txt`）。主机直接以 suga 实发的 Stop 载荷调用 `idevstd script continuation_hook --agent suga` 输出 block。真实 suga 0.56.0（非 TTY stdin，`SUGA_CONFIG` 指向 `tmp/` 副本，凭据为 `${ENV}` 引用不随副本复制）：第 1 条记录器收到 Interrupt 后的 Stop，第 2 条（续跑 hook）未收到 Stop，未续跑，且 suga 未退出至 job 超时；判为 suga 侧问题，已附证据告知 suga 会话，真实续跑记为未验证 |
+| A3 | —（`tmp/e12/`） | 脚本级：首次 Stop 与推进后均输出 block、退出 0，未推进时 `NO_PROGRESS`（`tmp/e12/script-level.txt`）。主机直接以 suga 实发的 Stop 载荷调用 `idevstd script continuation_hook --agent suga` 输出 block。真实 suga 0.56.0（非 TTY stdin，`SUGA_CONFIG` 指向 `tmp/` 副本，凭据为 `${ENV}` 引用不随副本复制）：第 1 条记录器收到 Interrupt 后的 Stop，第 2 条（续跑 hook）未收到 Stop，未续跑，且 suga 未退出至 job 超时；suga 会话确认为 suga 缺陷（非 TTY stdin 下误发 Interrupt 冻结后续条目，与 `suga-b8ag` 同根），真实续跑记为未验证（受 `suga-b8ag` 阻塞），修复发版后重跑 `tmp/e12/suga-e2e.ps1` |
 
 Corrective（A2 后）：实测 `suga config get hooks.commands` 输出带 `hooks.commands = ` 前缀和一行 `source = …`，install.md 补一句只取 `=` 右侧列表。
