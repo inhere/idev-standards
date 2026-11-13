@@ -228,7 +228,7 @@ idevstd hooks uninstall --agent <a> [--yes] [--project]
     timeout_ms: 10000
   ```
 
-  请编辑 config.yaml 把它加到 `hooks.commands:` 下，或先 `suga config get hooks.commands` 取出现值，追加后整体 `set`。
+  请编辑 config.yaml 把它加到 `hooks.commands:` 下，或先 `suga config get hooks.commands` 取出现值（输出形如 `hooks.commands = [...]`，另有一行 `source = …`；只取 `=` 右侧的 flow 列表），追加后整体 `set`。
 - `check`：`hooks.commands` 或旧的 `hooks.command` 中任一处有续跑 hook 即报已安装（旧位置另提示可迁移）；两处都没有，单独检查报 FAIL，全量检查报 WARN。
 - `uninstall`：只有本条时给 `suga config unset hooks.commands`；还有其他条目时给要删除的片段与编辑提示；在旧 `hooks.command` 中则给 `suga config unset hooks.command`。
 
