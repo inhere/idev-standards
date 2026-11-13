@@ -183,4 +183,4 @@ Corrective（A2 后）：实测 `suga config get hooks.commands` 输出带 `hook
 - 最终状态：COMPLETE；1.4.1 为 stable，6 个工作区在 1.4.1，idevstd 0.7.1 已安装，远端已同步。
 - 自主决策：不可解析的 `hooks.commands` 只给片段不猜测；补写 `config get` 输出形状。
 - 验证：真实 suga 续跑先因 suga 缺陷失败，suga 0.56.1 修复后重跑通过。
-- 提交：`dc4bbc0` 到 `7088a1a` 共 11 个，另加本总结；剩余：GitHub Release 未授权，工作区安装 hook 各自授权。
+- 提交：`dc4bbc0` 到 `7088a1a` 共 10 个，另加本总结；剩余：GitHub Release 未授权，工作区安装 hook 各自授权。
