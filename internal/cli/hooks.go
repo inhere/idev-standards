@@ -21,9 +21,11 @@ const (
 	supmodeStateRel    = ".idevstd/supmode/state.json"
 	supmodeCooldownRel = ".idevstd/supmode/continuation.json"
 	sugaNote           = "run these in a terminal outside suga: suga refuses changes to protected keys from inside a suga session or without a TTY"
-	sugaSetCommand     = `suga config set hooks.command '["idevstd","script","continuation_hook","--agent","suga"]'`
-	sugaSetTimeout     = "suga config set hooks.timeout_ms 10000"
+	sugaSetCommand     = "suga config set hooks.commands '[{command: [idevstd, script, continuation_hook, --agent, suga], timeout_ms: 10000}]'"
 	sugaUnsetCommand   = "suga config unset hooks.command"
+	sugaUnsetCommands  = "suga config unset hooks.commands"
+	sugaRequires       = "suga >= 0.56.0"
+	sugaSnippet        = "- command: [idevstd, script, continuation_hook, --agent, suga]\n  timeout_ms: 10000"
 )
 
 var hookAgents = []string{"claude", "codex", "suga"}
@@ -188,17 +190,42 @@ func (a *App) hooksUninstall(agent, ws string, project, yes bool, argv []string)
 
 // ---- suga (read-only) ------------------------------------------------------
 
+// sugaEntry is one item of suga's `hooks.commands` list (suga >= 0.56.0).
+type sugaEntry struct {
+	tokens    []string
+	timeoutMS int
+}
+
 type sugaState struct {
 	path   string
 	exists bool
-	set    bool
-	value  string   // display form of the configured command
-	tokens []string // the command as an argument list
+	set    bool     // legacy hooks.command is set
+	value  string   // display form of the legacy command
+	tokens []string // the legacy command as an argument list
+
+	entries         []sugaEntry // parsed hooks.commands items
+	entriesUnparsed bool        // hooks.commands has content we could not read
 }
 
-func (s sugaState) ours() bool {
-	return s.set && strings.Join(s.tokens, " ") == hookCommand("suga")
+func (s sugaState) isOurs(tokens []string) bool {
+	return strings.Join(tokens, " ") == hookCommand("suga")
 }
+
+// inLegacy reports whether the legacy single hooks.command is ours.
+func (s sugaState) inLegacy() bool { return s.set && s.isOurs(s.tokens) }
+
+// inCommands reports whether some hooks.commands entry is ours.
+func (s sugaState) inCommands() bool {
+	for _, e := range s.entries {
+		if s.isOurs(e.tokens) {
+			return true
+		}
+	}
+	return false
+}
+
+// commandsEmpty reports that hooks.commands holds nothing at all.
+func (s sugaState) commandsEmpty() bool { return len(s.entries) == 0 && !s.entriesUnparsed }
 
 func (a *App) sugaConfigPath() string {
 	if p := a.Getenv("SUGA_CONFIG"); p != "" {
@@ -224,34 +251,61 @@ func (a *App) readSuga() sugaState {
 		return st
 	}
 	st.exists = true
-	st.set, st.value, st.tokens = parseSugaHooksCommand(string(data))
+	text := string(data)
+	st.set, st.value, st.tokens = parseSugaHooksCommand(text)
+	st.entries, st.entriesUnparsed = parseSugaHooksCommands(text)
 	return st
+}
+
+// sugaHooksBlock returns the lines of the top-level `hooks:` block and the
+// indent of its direct children (-1 when there is none).
+func sugaHooksBlock(text string) (lines []string, childIndent int) {
+	all := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
+	inHooks := false
+	childIndent = -1
+	for _, line := range all {
+		trim := strings.TrimSpace(line)
+		if trim == "" || strings.HasPrefix(trim, "#") {
+			if inHooks {
+				lines = append(lines, line)
+			}
+			continue
+		}
+		if sugaIndent(line) == 0 {
+			inHooks = trim == "hooks:"
+			continue
+		}
+		if inHooks {
+			if childIndent < 0 {
+				childIndent = sugaIndent(line)
+			}
+			lines = append(lines, line)
+		}
+	}
+	return lines, childIndent
+}
+
+func sugaIndent(s string) int { return len(s) - len(strings.TrimLeft(s, " \t")) }
+
+func sugaStripComment(v string) string {
+	if j := strings.Index(v, " #"); j >= 0 {
+		return strings.TrimSpace(v[:j])
+	}
+	return v
 }
 
 // parseSugaHooksCommand is a minimal line-based reader for `hooks.command`
 // (no YAML parser is available): a top-level `hooks:` block with a `command:`
 // key holding a flow list, a scalar, or a block list.
 func parseSugaHooksCommand(text string) (set bool, value string, tokens []string) {
-	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
-	indentOf := func(s string) int { return len(s) - len(strings.TrimLeft(s, " \t")) }
-	inHooks := false
+	lines, ci := sugaHooksBlock(text)
 	for i := 0; i < len(lines); i++ {
 		line := lines[i]
 		trim := strings.TrimSpace(line)
-		if trim == "" || strings.HasPrefix(trim, "#") {
+		if trim == "" || strings.HasPrefix(trim, "#") || sugaIndent(line) != ci || !strings.HasPrefix(trim, "command:") {
 			continue
 		}
-		if indentOf(line) == 0 {
-			inHooks = trim == "hooks:"
-			continue
-		}
-		if !inHooks || !strings.HasPrefix(trim, "command:") {
-			continue
-		}
-		val := strings.TrimSpace(strings.TrimPrefix(trim, "command:"))
-		if j := strings.Index(val, " #"); j >= 0 {
-			val = strings.TrimSpace(val[:j])
-		}
+		val := sugaStripComment(strings.TrimSpace(strings.TrimPrefix(trim, "command:")))
 		if val == "" {
 			var items []string
 			for _, next := range lines[i+1:] {
@@ -267,8 +321,8 @@ func parseSugaHooksCommand(text string) (set bool, value string, tokens []string
 			return true, "[" + strings.Join(items, ", ") + "]", items
 		}
 		if strings.HasPrefix(val, "[") && strings.HasSuffix(val, "]") {
-			for _, p := range strings.Split(val[1:len(val)-1], ",") {
-				if p = strings.TrimSpace(p); p != "" {
+			for _, p := range sugaSplitTop(val[1 : len(val)-1]) {
+				if p != "" {
 					tokens = append(tokens, unquoteYAML(p))
 				}
 			}
@@ -277,6 +331,171 @@ func parseSugaHooksCommand(text string) (set bool, value string, tokens []string
 		return true, val, strings.Fields(unquoteYAML(val))
 	}
 	return false, "", nil
+}
+
+// sugaSplitTop splits a flow collection body on top-level commas, honouring
+// quotes and nested [] / {}.
+func sugaSplitTop(s string) []string {
+	var parts []string
+	depth, start := 0, 0
+	var quote byte
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case quote != 0:
+			if c == quote {
+				quote = 0
+			}
+		case c == '"' || c == '\'':
+			quote = c
+		case c == '[' || c == '{':
+			depth++
+		case c == ']' || c == '}':
+			depth--
+		case c == ',' && depth == 0:
+			parts = append(parts, strings.TrimSpace(s[start:i]))
+			start = i + 1
+		}
+	}
+	return append(parts, strings.TrimSpace(s[start:]))
+}
+
+// sugaFlowList parses `[a, b]` into tokens.
+func sugaFlowList(v string) ([]string, bool) {
+	v = strings.TrimSpace(v)
+	if !strings.HasPrefix(v, "[") || !strings.HasSuffix(v, "]") {
+		return nil, false
+	}
+	var out []string
+	for _, p := range sugaSplitTop(v[1 : len(v)-1]) {
+		if p != "" {
+			out = append(out, unquoteYAML(p))
+		}
+	}
+	return out, true
+}
+
+// sugaApplyField sets one `key: value` pair on an entry. ok=false when the
+// value shape is not understood.
+func sugaApplyField(e *sugaEntry, key, val string) (listKey bool, ok bool) {
+	key = unquoteYAML(strings.TrimSpace(key))
+	val = sugaStripComment(strings.TrimSpace(val))
+	switch key {
+	case "command":
+		if val == "" {
+			return true, true
+		}
+		toks, isList := sugaFlowList(val)
+		if !isList {
+			return false, false
+		}
+		e.tokens = toks
+	case "timeout_ms":
+		n := 0
+		if _, err := fmt.Sscanf(val, "%d", &n); err != nil {
+			return false, false
+		}
+		e.timeoutMS = n
+	}
+	return false, true
+}
+
+// parseSugaHooksCommands reads `hooks.commands`: a flow list of mappings (the
+// shape `suga config get/set` uses) or a block list. Anything else that has
+// content is reported as unparsed rather than guessed.
+func parseSugaHooksCommands(text string) (entries []sugaEntry, unparsed bool) {
+	lines, ci := sugaHooksBlock(text)
+	for i := 0; i < len(lines); i++ {
+		line := lines[i]
+		trim := strings.TrimSpace(line)
+		if trim == "" || strings.HasPrefix(trim, "#") || sugaIndent(line) != ci || !strings.HasPrefix(trim, "commands:") {
+			continue
+		}
+		val := sugaStripComment(strings.TrimSpace(strings.TrimPrefix(trim, "commands:")))
+		if val == "[]" || val == "null" || val == "~" {
+			return nil, false
+		}
+		if val != "" {
+			if !strings.HasPrefix(val, "[") || !strings.HasSuffix(val, "]") {
+				return nil, true
+			}
+			for _, item := range sugaSplitTop(val[1 : len(val)-1]) {
+				if item == "" {
+					continue
+				}
+				if !strings.HasPrefix(item, "{") || !strings.HasSuffix(item, "}") {
+					return nil, true
+				}
+				var e sugaEntry
+				for _, kv := range sugaSplitTop(item[1 : len(item)-1]) {
+					k, v, found := strings.Cut(kv, ":")
+					if !found {
+						return nil, true
+					}
+					if _, ok := sugaApplyField(&e, k, v); !ok {
+						return nil, true
+					}
+				}
+				entries = append(entries, e)
+			}
+			return entries, false
+		}
+		// block list: every following line indented deeper than `commands:`
+		var body []string
+		for _, next := range lines[i+1:] {
+			nt := strings.TrimSpace(next)
+			if nt == "" || strings.HasPrefix(nt, "#") {
+				continue
+			}
+			if sugaIndent(next) <= ci {
+				break
+			}
+			body = append(body, next)
+		}
+		if len(body) == 0 {
+			return nil, false
+		}
+		di := sugaIndent(body[0])
+		var cur *sugaEntry
+		listKey := false
+		for _, bl := range body {
+			bt := strings.TrimSpace(bl)
+			ind := sugaIndent(bl)
+			isDash := bt == "-" || strings.HasPrefix(bt, "- ")
+			rest := bt
+			if ind == di {
+				if !isDash {
+					return nil, true
+				}
+				entries = append(entries, sugaEntry{})
+				cur = &entries[len(entries)-1]
+				listKey = false
+				rest = strings.TrimSpace(strings.TrimPrefix(bt, "-"))
+				if rest == "" {
+					continue
+				}
+			} else if ind < di || cur == nil {
+				return nil, true
+			} else if isDash {
+				if !listKey {
+					return nil, true
+				}
+				cur.tokens = append(cur.tokens, unquoteYAML(strings.TrimSpace(strings.TrimPrefix(bt, "-"))))
+				continue
+			}
+			k, v, found := strings.Cut(rest, ":")
+			if !found {
+				return nil, true
+			}
+			lk, ok := sugaApplyField(cur, k, v)
+			if !ok {
+				return nil, true
+			}
+			listKey = lk
+		}
+		return entries, false
+	}
+	return nil, false
 }
 
 func unquoteYAML(s string) string {
@@ -289,37 +508,76 @@ func unquoteYAML(s string) string {
 func (a *App) sugaReport(action string, out map[string]any) (int, error) {
 	st := a.readSuga()
 	out["config"] = st.path
-	switch {
-	case action == "uninstall":
-		switch {
-		case st.ours():
-			out["status"] = "installed"
-			out["commands"] = []string{sugaUnsetCommand}
-			out["note"] = sugaNote
-			fmt.Fprintf(a.Stderr, "suga: hooks.command is ours in %s\n  %s\n  note: %s\n", st.path, sugaUnsetCommand, sugaNote)
-		case st.set:
-			out["status"] = "conflict"
-			out["existing"] = st.value
-			fmt.Fprintf(a.Stderr, "suga: hooks.command is set to %s, not ours; nothing to unset\n", st.value)
-		default:
-			out["status"] = "not installed"
-			fmt.Fprintln(a.Stderr, "suga: hooks.command is not set; nothing to unset")
-		}
-	case st.ours():
-		out["status"] = "installed"
-		fmt.Fprintf(a.Stderr, "suga: installed (hooks.command in %s)\n", st.path)
-	case st.set:
-		out["status"] = "conflict"
-		out["existing"] = st.value
-		fmt.Fprintf(a.Stderr, "suga: WARNING hooks.command is already set to %s in %s\n", st.value, st.path)
-		fmt.Fprintln(a.Stderr, "  suga supports a single hooks.command today; multi-command support is tracked on the suga side; no overwrite command is given")
+	out["requires"] = sugaRequires
+	switch action {
+	case "uninstall":
+		a.sugaUninstall(st, out)
 	default:
-		out["status"] = "not installed"
-		out["commands"] = []string{sugaSetCommand, sugaSetTimeout}
-		out["note"] = sugaNote
-		fmt.Fprintf(a.Stderr, "suga: hooks.command is not set; nothing was written. Run:\n  %s\n  %s\n  note: %s\n", sugaSetCommand, sugaSetTimeout, sugaNote)
+		a.sugaInstall(st, out)
 	}
 	return 0, writeJSON(a.Stdout, out)
+}
+
+func (a *App) sugaInstall(st sugaState, out map[string]any) {
+	switch {
+	case st.inCommands():
+		out["status"] = "installed"
+		out["location"] = "commands"
+		fmt.Fprintf(a.Stderr, "suga: installed (hooks.commands in %s)\n", st.path)
+	case st.inLegacy():
+		out["status"] = "installed"
+		out["location"] = "command"
+		out["note"] = "legacy single hooks.command; to migrate: `" + sugaUnsetCommand + "`, then add the entry to hooks.commands (needs " + sugaRequires + ")"
+		fmt.Fprintf(a.Stderr, "suga: installed (legacy hooks.command in %s)\n  note: %s\n", st.path, out["note"])
+	case st.commandsEmpty():
+		out["status"] = "not installed"
+		out["commands"] = []string{sugaSetCommand}
+		out["note"] = sugaNote
+		fmt.Fprintf(a.Stderr, "suga: not installed; nothing was written (requires %s; hooks.command is left alone). Run:\n  %s\n  note: %s\n", sugaRequires, sugaSetCommand, sugaNote)
+	default:
+		out["status"] = "not installed"
+		out["snippet"] = sugaSnippet
+		out["note"] = "hooks.commands already has content (or could not be parsed); a `set` would replace it. Add the snippet under `hooks.commands:` in config.yaml, or run `suga config get hooks.commands`, append the entry and `set` the whole value; " + sugaNote
+		fmt.Fprintf(a.Stderr, "suga: not installed; nothing was written (requires %s). hooks.commands is not empty, so no set command is given. Add under hooks.commands in %s:\n%s\n  note: %s\n", sugaRequires, st.path, indentLines(sugaSnippet, "    "), out["note"])
+	}
+}
+
+func (a *App) sugaUninstall(st sugaState, out map[string]any) {
+	var cmds []string
+	switch {
+	case st.inCommands() && len(st.entries) == 1:
+		cmds = append(cmds, sugaUnsetCommands)
+	case st.inCommands():
+		out["snippet"] = sugaSnippet
+		out["note"] = "hooks.commands has other entries: remove the snippet from config.yaml, or `suga config get hooks.commands`, drop our entry and `set` the whole value; " + sugaNote
+	}
+	if st.inLegacy() {
+		cmds = append(cmds, sugaUnsetCommand)
+	}
+	if len(cmds) > 0 {
+		out["commands"] = cmds
+		if _, has := out["note"]; !has {
+			out["note"] = sugaNote
+		}
+	}
+	if len(cmds) == 0 && out["snippet"] == nil {
+		out["status"] = "not installed"
+		fmt.Fprintln(a.Stderr, "suga: not installed; nothing to remove")
+		return
+	}
+	out["status"] = "installed"
+	fmt.Fprintf(a.Stderr, "suga: installed in %s; nothing was changed\n", st.path)
+	for _, c := range cmds {
+		fmt.Fprintf(a.Stderr, "  %s\n", c)
+	}
+	if sn, ok := out["snippet"].(string); ok {
+		fmt.Fprintf(a.Stderr, "  remove from hooks.commands:\n%s\n", indentLines(sn, "    "))
+	}
+	fmt.Fprintf(a.Stderr, "  note: %s\n", out["note"])
+}
+
+func indentLines(s, prefix string) string {
+	return prefix + strings.ReplaceAll(s, "\n", "\n"+prefix)
 }
 
 // ---- check -----------------------------------------------------------------
@@ -356,10 +614,12 @@ func (a *App) hooksCheck(agent, ws string) (int, error) {
 		case "suga":
 			st := a.readSuga()
 			switch {
-			case st.ours():
-				report.add(name, checkOK, "installed (hooks.command in "+st.path+")", "")
-			case st.set:
-				report.add(name, checkWarn, "hooks.command is set to "+st.value+" (conflict; single command supported)", "")
+			case st.inCommands():
+				report.add(name, checkOK, "installed (hooks.commands in "+st.path+")", "")
+			case st.inLegacy():
+				report.add(name, checkOK, "installed (legacy hooks.command in "+st.path+"; can migrate to hooks.commands, "+sugaRequires+")", "")
+			case st.entriesUnparsed:
+				report.add(name, missingStatus, "not installed (hooks.commands in "+st.path+" could not be parsed)", "idevstd hooks install --agent suga")
 			default:
 				report.add(name, missingStatus, "not installed", "idevstd hooks install --agent suga")
 			}

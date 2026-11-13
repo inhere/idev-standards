@@ -127,39 +127,184 @@ func TestHooksCodexDefaultWritesNothingAndProjectMerges(t *testing.T) {
 	}
 }
 
-func TestHooksSugaPrintsCommandsDetectsConflictAndWritesNothing(t *testing.T) {
+const (
+	sugaOursFlow  = "hooks:\n  commands: [{command: [idevstd, script, continuation_hook, --agent, suga], timeout_ms: 10000}]\n"
+	sugaOursBlock = "hooks:\n  command: [gofer, hook, generic, --agent, suga]\n  commands:\n    - command: [gofer, other]\n    - command:\n        - idevstd\n        - script\n        - continuation_hook\n        - --agent\n        - suga\n      timeout_ms: 10000\n"
+)
+
+// sugaCase writes content (nil = no file) to a config, runs `hooks <action>
+// --agent suga` and asserts the file bytes never change.
+func sugaCase(t *testing.T, content *string, action string) (map[string]any, string) {
+	t.Helper()
 	h, ws := hooksHarness(t)
 	cfg := filepath.Join(t.TempDir(), "suga.yaml")
+	if content != nil {
+		os.WriteFile(cfg, []byte(*content), 0o644)
+	}
 	h.app.Getenv = func(k string) string {
 		if k == "SUGA_CONFIG" {
 			return cfg
 		}
 		return ""
 	}
-	run := func(args ...string) int {
-		h.stderr.Reset()
-		return h.app.Main(append([]string{"hooks"}, append(args, "--agent", "suga", "--workspace", ws)...))
+	if code := h.app.Main([]string{"hooks", action, "--agent", "suga", "--workspace", ws}); code != 0 {
+		t.Fatalf("%s exit %d: %s", action, code, h.stderr.String())
 	}
-	if run("install") != 0 || !strings.Contains(h.stderr.String(), sugaSetCommand) || !strings.Contains(h.stderr.String(), "outside suga") {
-		t.Fatalf("unset: %s", h.stderr.String())
+	data, err := os.ReadFile(cfg)
+	if content == nil {
+		if err == nil {
+			t.Fatalf("config was created: %s", data)
+		}
+	} else if string(data) != *content {
+		t.Fatalf("config changed: %q", data)
 	}
-	os.WriteFile(cfg, []byte("model: x\nhooks:\n  command: [\"gofer\", \"hook\"]\n  timeout_ms: 5\n"), 0o644)
-	run("install")
-	if !strings.Contains(h.stderr.String(), `["gofer", "hook"]`) || strings.Contains(h.stderr.String(), "suga config set") {
-		t.Fatalf("conflict: %s", h.stderr.String())
+	var out map[string]any
+	if err := json.Unmarshal(h.stdout.Bytes(), &out); err != nil {
+		t.Fatalf("stdout %s: %v", h.stdout.String(), err)
 	}
-	run("uninstall")
-	if strings.Contains(h.stderr.String(), "config unset") {
-		t.Fatalf("not ours: %s", h.stderr.String())
+	if out["requires"] != "suga >= 0.56.0" {
+		t.Fatalf("requires: %v", out)
 	}
-	os.WriteFile(cfg, []byte("hooks:\n  command:\n    - idevstd\n    - script\n    - continuation_hook\n    - --agent\n    - suga\n"), 0o644)
-	run("install")
-	if !strings.Contains(h.stderr.String(), "installed") {
-		t.Fatalf("ours: %s", h.stderr.String())
+	return out, h.stderr.String()
+}
+
+func sugaCmds(out map[string]any) []string {
+	var r []string
+	if l, ok := out["commands"].([]any); ok {
+		for _, c := range l {
+			r = append(r, c.(string))
+		}
 	}
-	run("uninstall")
-	if !strings.Contains(h.stderr.String(), sugaUnsetCommand) {
-		t.Fatalf("uninstall ours: %s", h.stderr.String())
+	return r
+}
+
+func strp(s string) *string { return &s }
+
+func TestHooksSugaInstallCases(t *testing.T) {
+	wantSet := "suga config set hooks.commands '[{command: [idevstd, script, continuation_hook, --agent, suga], timeout_ms: 10000}]'"
+	for name, content := range map[string]*string{
+		"unset":      nil,
+		"empty":      strp("model: x\n"),
+		"legacy":     strp("model: x\nhooks:\n  command: [\"gofer\", \"hook\", \"generic\", \"--agent\", \"suga\"]\n  timeout_ms: 5\n"),
+		"empty list": strp("hooks:\n  commands: []\n"),
+	} {
+		out, stderr := sugaCase(t, content, "install")
+		cmds := sugaCmds(out)
+		if out["status"] != "not installed" || len(cmds) != 1 || cmds[0] != wantSet || out["note"] == nil || !strings.Contains(stderr, "outside suga") {
+			t.Fatalf("%s: %v / %s", name, out, stderr)
+		}
+		if strings.Contains(wantSet, "hooks.command ") || out["snippet"] != nil {
+			t.Fatalf("%s: %v", name, out)
+		}
+	}
+	if _, stderr := sugaCase(t, strp("hooks:\n  command: [gofer, hook]\n"), "install"); strings.Contains(stderr, "conflict") {
+		t.Fatalf("conflict reported: %s", stderr)
+	}
+}
+
+func TestHooksSugaInstallOtherEntriesGivesSnippetOnly(t *testing.T) {
+	for name, content := range map[string]string{
+		"flow":  "hooks:\n  commands: [{command: [gofer, other], timeout_ms: 5}]\n",
+		"block": "hooks:\n  commands:\n    - command: [gofer, other]\n",
+		"weird": "hooks:\n  commands: !!custom [x]\n",
+		"bad":   "hooks:\n  commands:\n    - just a string: [\n    - [x]\n",
+	} {
+		out, stderr := sugaCase(t, strp(content), "install")
+		if out["status"] != "not installed" || len(sugaCmds(out)) != 0 || out["snippet"] == nil || out["note"] == nil {
+			t.Fatalf("%s: %v", name, out)
+		}
+		if strings.Contains(stderr, "suga config set") || !strings.Contains(stderr, "continuation_hook") {
+			t.Fatalf("%s: %s", name, stderr)
+		}
+	}
+}
+
+func TestHooksSugaInstallDetectsOursInEitherPlace(t *testing.T) {
+	for name, content := range map[string]string{"flow": sugaOursFlow, "block": sugaOursBlock} {
+		out, _ := sugaCase(t, strp(content), "install")
+		if out["status"] != "installed" || out["location"] != "commands" || out["snippet"] != nil || len(sugaCmds(out)) != 0 {
+			t.Fatalf("%s: %v", name, out)
+		}
+	}
+	legacy := "hooks:\n  command:\n    - idevstd\n    - script\n    - continuation_hook\n    - --agent\n    - suga\n"
+	out, _ := sugaCase(t, &legacy, "install")
+	if out["status"] != "installed" || out["location"] != "command" || !strings.Contains(out["note"].(string), "migrate") {
+		t.Fatalf("legacy: %v", out)
+	}
+}
+
+func TestHooksSugaUninstallCases(t *testing.T) {
+	// only entry in commands
+	out, _ := sugaCase(t, strp(sugaOursFlow), "uninstall")
+	if out["status"] != "installed" || strings.Join(sugaCmds(out), "|") != sugaUnsetCommands {
+		t.Fatalf("sole: %v", out)
+	}
+	// other entries present (and a legacy gofer hook that must stay)
+	out, _ = sugaCase(t, strp(sugaOursBlock), "uninstall")
+	if out["status"] != "installed" || len(sugaCmds(out)) != 0 || out["snippet"] == nil || out["note"] == nil {
+		t.Fatalf("shared: %v", out)
+	}
+	// legacy location
+	out, _ = sugaCase(t, strp("hooks:\n  command: [idevstd, script, continuation_hook, --agent, suga]\n"), "uninstall")
+	if strings.Join(sugaCmds(out), "|") != sugaUnsetCommand {
+		t.Fatalf("legacy: %v", out)
+	}
+	// nothing ours
+	out, stderr := sugaCase(t, strp("hooks:\n  command: [gofer, hook]\n"), "uninstall")
+	if out["status"] != "not installed" || len(sugaCmds(out)) != 0 || strings.Contains(stderr, "config unset") {
+		t.Fatalf("none: %v %s", out, stderr)
+	}
+}
+
+func TestHooksSugaCheckOKWarnFail(t *testing.T) {
+	check := func(content *string, agent string) (int, string) {
+		h, ws := hooksHarness(t)
+		cfg := filepath.Join(t.TempDir(), "suga.yaml")
+		if content != nil {
+			os.WriteFile(cfg, []byte(*content), 0o644)
+		}
+		h.app.Getenv = func(k string) string {
+			if k == "SUGA_CONFIG" {
+				return cfg
+			}
+			return ""
+		}
+		args := []string{"hooks", "check", "--workspace", ws}
+		if agent != "" {
+			args = append(args, "--agent", agent)
+		}
+		code := h.app.Main(args)
+		if content != nil {
+			if data, _ := os.ReadFile(cfg); string(data) != *content {
+				t.Fatalf("config changed")
+			}
+		}
+		return code, h.stderr.String()
+	}
+	for name, content := range map[string]string{
+		"commands": sugaOursFlow,
+		"legacy":   "hooks:\n  command: [idevstd, script, continuation_hook, --agent, suga]\n",
+	} {
+		if code, stderr := check(&content, "suga"); code != 0 || !strings.Contains(stderr, "installed") {
+			t.Fatalf("%s: %d %s", name, code, stderr)
+		}
+	}
+	if code, stderr := check(strp("hooks:\n  command: [gofer, hook]\n"), "suga"); code != route.ExitError || !strings.Contains(stderr, "not installed") {
+		t.Fatalf("FAIL: %d %s", code, stderr)
+	}
+	if code, stderr := check(nil, ""); code != 0 || !strings.Contains(stderr, "WARN") || !strings.Contains(stderr, "hook suga") {
+		t.Fatalf("WARN: %d %s", code, stderr)
+	}
+}
+
+func TestParseSugaHooksCommandsShapes(t *testing.T) {
+	es, bad := parseSugaHooksCommands("hooks:\n  commands: [{command: [a, b], timeout_ms: 7}, {command: [\"c\"]}]\n")
+	if bad || len(es) != 2 || strings.Join(es[0].tokens, " ") != "a b" || es[0].timeoutMS != 7 || es[1].tokens[0] != "c" {
+		t.Fatalf("flow: %v %v", es, bad)
+	}
+	es, bad = parseSugaHooksCommands("hooks:\n  commands:\n    - timeout_ms: 3\n      command: [x]\n    - command: [y]\n")
+	if bad || len(es) != 2 || es[0].timeoutMS != 3 || es[0].tokens[0] != "x" || es[1].tokens[0] != "y" {
+		t.Fatalf("block: %v %v", es, bad)
 	}
 }
 
