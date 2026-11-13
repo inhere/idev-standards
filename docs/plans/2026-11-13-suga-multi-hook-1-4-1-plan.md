@@ -1,7 +1,7 @@
 <!-- template_id: plan; template_version: 1.3.1 -->
 # suga 多命令 hook 适配（1.4.1） 实施计划
 
-> 状态：Draft 0.1 / 已批准执行（2026-11-13 用户：“批准 1.4.1 计划 0.1，真实 suga 验证做，推送等发布一起”；只授权 A1–A3 本地实施与提交、A3 只写 tmp 的主机验证）
+> 状态：Draft 0.1 / COMPLETE（F 波次 2026-11-13 用户经 web 授权“授权发布 1.4.1：…安装 idevstd 0.7.1；upgrade 6 个工作区…；push main 和 tag v1.4.1”，主机阶段走 hold 审批 job；2026-11-13 用户：“批准 1.4.1 计划 0.1，真实 suga 验证做，推送等发布一起”；只授权 A1–A3 本地实施与提交、A3 只写 tmp 的主机验证）
 
 ## 修订记录
 
@@ -170,3 +170,17 @@ F4 完成后写完成总结（≤8 行），并把 A3 结果告知 suga 会话�
 | A3 | —（`tmp/e12/`） | 脚本级：首次 Stop 与推进后均输出 block、退出 0，未推进时 `NO_PROGRESS`（`tmp/e12/script-level.txt`）。主机直接以 suga 实发的 Stop 载荷调用 `idevstd script continuation_hook --agent suga` 输出 block。真实 suga 0.56.0（非 TTY stdin，`SUGA_CONFIG` 指向 `tmp/` 副本，凭据为 `${ENV}` 引用不随副本复制）：第 1 条记录器收到 Interrupt 后的 Stop，第 2 条（续跑 hook）未收到 Stop，未续跑，且 suga 未退出至 job 超时；suga 会话确认为 suga 缺陷（非 TTY stdin 下误发 Interrupt 冻结后续条目，与 `suga-b8ag` 同根），根因为管道 CRLF 行未提交、EOF 打断 Stop。suga 0.56.1 重跑通过（`tmp/e12/suga-e2e-0561.txt`）：两条 hook 都收到 Stop；第 1 次 Stop 续跑 hook 返回 block，suga 带 reason 续跑一轮；第 2 次 Stop（`stop_hook_active=true`）为 `NO_PROGRESS` 停止；`:quit` 正常退出 |
 
 Corrective（A2 后）：实测 `suga config get hooks.commands` 输出带 `hooks.commands = ` 前缀和一行 `source = …`，install.md 补一句只取 `=` 右侧列表。
+
+| F 波次 | 提交 | 结果 |
+|---|---|---|
+| F1 | `7adfc47`（tag `v1.4.1`）、`146a58e` | prepare 16 处 1.4.0→1.4.1；idevstd 0.7.1 三平台构建，`embedded=1.4.1@7adfc474` |
+| F2 | `7088a1a`；审批 job | publish doctor PASS；adopt BOUND/VERIFIED/PASS；refresh-cache Codex 与两个 shim VERIFIED；promote-stable 1.4.0→1.4.1 |
+| F3 | — | idevstd 0.7.1 装入主机 Windows 与容器 Linux |
+| F4 | 审批 job | 6 个工作区 UPGRADED 并 OK 在 1.4.1；push 退出 0，远端 main `7088a1a`、tag `v1.4.1` 与本地一致 |
+
+完成总结：
+- 主旨：`idevstd hooks install --agent suga` 改用 suga `hooks.commands`，续跑 hook 与 gofer hook 共存。
+- 最终状态：COMPLETE；1.4.1 为 stable，6 个工作区在 1.4.1，idevstd 0.7.1 已安装，远端已同步。
+- 自主决策：不可解析的 `hooks.commands` 只给片段不猜测；补写 `config get` 输出形状。
+- 验证：真实 suga 续跑先因 suga 缺陷失败，suga 0.56.1 修复后重跑通过。
+- 提交：`dc4bbc0` 到 `7088a1a` 共 11 个，另加本总结；剩余：GitHub Release 未授权，工作区安装 hook 各自授权。
