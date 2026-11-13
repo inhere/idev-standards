@@ -162,7 +162,7 @@ SUPMODE 运行中 Agent 想结束本轮但计划未完成时，Stop hook（`idev
 |---|---|---|
 | Claude | `idevstd hooks install --agent claude [--yes]` | 合并写入 `<ws>/.claude/settings.json`，保留已有 Stop hook；无 `--yes` 时先预览，交互确认后写入 |
 | Codex | `idevstd hooks install --agent codex` | 续跑 hook 由 IDEV-STD Codex 插件携带（release `refresh-cache` 安装），该命令不写文件；加 `--project` 才写 `<ws>/.codex/hooks.json` |
-| suga | `idevstd hooks install --agent suga` | 只打印 `suga config set …` 命令，不写配置 |
+| suga | `idevstd hooks install --agent suga` | 只打印 `suga config set hooks.commands …` 命令（或要追加的 YAML 片段），不写配置；需要 suga >= 0.56.0 |
 
 示例（Claude，`<ws>` 为工作区根）。先预览，stderr 三行：
 
@@ -218,7 +218,19 @@ idevstd hooks uninstall --agent <a> [--yes] [--project]
 
 **Codex 注意**：首次需在交互式 Codex 会话里确认一次 hook 信任。在 codex-cli 0.167.2 上核实：输出 `block` 且退出 0 会续跑，退出 2 不会；`codex exec`（非交互）不运行任何 hook，所以续跑只在交互会话生效。插件 `hooks.json` 把记录的 agent 标为 `claude`（即使由 Codex 加载），只影响记录里的 agent 标签。
 
-**suga 注意**：hook 只在 `suga chat` 中运行。suga 只有一个全局 `hooks.command`，位于 `SUGA_CONFIG` 或 `SUGA_HOME/config.yaml`（默认 `~/.suga`）。该键受保护，idevstd 打印的 `suga config set …` 命令必须由本人在 suga 之外的终端运行。若 `hooks.command` 已被其他工具占用，idevstd 只警告、不给覆盖命令（`check` 报 WARN）；多命令支持待 suga 侧实现。
+**suga 注意**：hook 只在 `suga chat` 中运行，需要 suga >= 0.56.0（更早版本不认 `hooks.commands`）。续跑 hook 登记到 `hooks.commands`（条目列表，每条 `command` 加可选 `timeout_ms`），与原有的 `hooks.command`（例如 gofer hook）共存，Stop 时任一条返回 block 即续跑；idevstd 不会碰 `hooks.command`。配置位于 `SUGA_CONFIG` 或 `SUGA_HOME/config.yaml`（默认 `~/.suga`）。`hooks.commands` 受保护，idevstd 只打印命令，必须由本人在 suga 之外的终端运行：
+
+- `hooks.commands` 为空：打印 `suga config set hooks.commands '[{command: [idevstd, script, continuation_hook, --agent, suga], timeout_ms: 10000}]'`。
+- `hooks.commands` 已有其他条目（或写法无法解析）：不给会整体覆盖的 `set`，改为输出要追加的片段（`snippet`）：
+
+  ```yaml
+  - command: [idevstd, script, continuation_hook, --agent, suga]
+    timeout_ms: 10000
+  ```
+
+  请编辑 config.yaml 把它加到 `hooks.commands:` 下，或先 `suga config get hooks.commands` 取出现值，追加后整体 `set`。
+- `check`：`hooks.commands` 或旧的 `hooks.command` 中任一处有续跑 hook 即报已安装（旧位置另提示可迁移）；两处都没有，单独检查报 FAIL，全量检查报 WARN。
+- `uninstall`：只有本条时给 `suga config unset hooks.commands`；还有其他条目时给要删除的片段与编辑提示；在旧 `hooks.command` 中则给 `suga config unset hooks.command`。
 
 排障：没有续跑时设置 `IDEV_SUPMODE_DEBUG=1` 重启会话，停止码会写到 stderr。常见码：`NO_PROGRESS`（state 与上次提醒相同，Supervisor 尚未推进）、`COOLDOWN`（`IDEV_SUPMODE_COOLDOWN_SEC`，默认 30）、`MAX_CONTINUATIONS`（连续提醒达到 state 的 `max_continuations`，默认 8；人工发起的轮次或 `IDEV_SUPMODE_COUNT_WINDOW_SEC`（默认 3600）后重新计数）。路径可用 `IDEV_SUPMODE_STATE_FILE`、`IDEV_SUPMODE_COOLDOWN_FILE` 覆盖。契约见 `docs/design/supmode-continuation-hooks-contract.md`。
 
