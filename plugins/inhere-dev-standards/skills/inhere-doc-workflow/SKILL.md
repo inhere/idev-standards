@@ -74,6 +74,8 @@ idevstd script git_candidate_revision --git-root <absolute-repo> --subject-path 
 
 没有 `idevstd` 时回退为直接运行 `python <plugin-root>/scripts/git_candidate_revision.py`（参数相同）。
 
+在工作区 manifest 声明了 `path_placeholders` 的目录内，输出的 `git_root` 为 `<WP>/...` 形式（`--git-root` 也可写占位符）；其他位置输出绝对路径。
+
 使用输出的 candidate 四字段，不手填 hash，不为无语义变化的身份修正升级版本或重复索取批准（SR1412）。
 approval evidence 仍来自用户，命令成功不产生批准。历史无版本文档继续走原有只读兼容证明。
 

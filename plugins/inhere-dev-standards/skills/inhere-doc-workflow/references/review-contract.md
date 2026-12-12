@@ -28,6 +28,7 @@
 - 覆盖缺口和限制。
 - 结论：仅在没有阻断发现时为 `PASS`，否则为 `BLOCKED`。
 - 剩余风险和必需后续。
+- 引用仓库内文档时写成相对链接（validator：`DOC_REF_NOT_LINKED`）。
 
 普通评审不记录 candidate、criteria、package、section 或 artifact 的通用文件摘要。候选变化时创建
 新 revision/commit并评审 changed/dependent scope；旧报告保持指向旧 candidate，不回填或联锁更新。

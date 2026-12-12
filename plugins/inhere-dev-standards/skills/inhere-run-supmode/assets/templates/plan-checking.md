@@ -5,7 +5,7 @@
 - 当前明确执行请求: {{true_or_false}}
 - 批准证据: {{approval_evidence}}
 - 计划候选: {{plan_candidate_json}}
-<!-- 计划候选只能是 git_candidate_revision.py CLI 输出 candidate 的四字段对象（git_root、commit、subject_path、document_revision），不得增删字段（如 subject_blob_oid 会得到 CANDIDATE_INVALID）；git_root 为绝对路径。 -->
+<!-- 计划候选只能是 git_candidate_revision.py CLI 输出 candidate 的四字段对象（git_root、commit、subject_path、document_revision），不得增删字段（如 subject_blob_oid 会得到 CANDIDATE_INVALID）；git_root 为绝对路径或 manifest 声明的占位符。 -->
 - 运行 ID: {{run_id}}
 - 规范指纹: {{fingerprint}}
 - 仓库/工作树状态: {{state}}

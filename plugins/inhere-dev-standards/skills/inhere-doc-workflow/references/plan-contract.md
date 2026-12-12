@@ -32,6 +32,7 @@
 - 完成 Gate 和剩余工作处理。非 SUPMODE 的 Full 计划进入 `COMPLETE` 时在 progress 写 ≤8 行完成总结：
   主旨、最终状态、自主决策、commit 数与区间、耗时（首末 commit）、剩余项；不替代 retrospective
   提示，SUPMODE 由 completion-report 承载。
+- 引用仓库内文档时写成相对链接（validator：`DOC_REF_NOT_LINKED`）。
 
 避免“完成实施”或“充分测试”等模糊任务。关键代码/协议形态能消除实施歧义时应纳入，但不得重复 design。
 任务新增或改变会被其他任务/模块调用的函数、CLI、配置键或数据格式时，写出签名、返回格式、错误类型
