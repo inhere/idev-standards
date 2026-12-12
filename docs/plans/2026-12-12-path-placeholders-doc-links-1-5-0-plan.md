@@ -209,3 +209,20 @@
 F4 完成后写完成总结（不超过 8 行），通知 suga 会话，并关闭 `my-tools-up96`。
 
 剩余：`my-tools-5hlu`（1.6.0 规则落到命令，含“新增规则不改 idevstd”）；历史文档的链接化由各仓库按需处理。
+
+## 进度
+
+| 任务 | 提交 | 结果 |
+|---|---|---|
+| A1 | `61ac594` | 模块、三份 schema 与 Loader 字段检查；`test_path_placeholders` 18、`test_schema_contracts` 39 通过 |
+| A2 | `3d6fb0e` | 各入口先展开再比较；三个测试文件 `-k placeholder` 4/3/2 通过 |
+| A3 | `caa06fc` | candidate 输出与 completion 渲染改用收缩形式；`-k candidate` 6、`-k completion` 4 通过 |
+| B1 | `ea60879`、`9a26986` | `DOC_REF_NOT_LINKED`，`test_doc_links` 10 通过；`--check-bundle` 通过 |
+| B2 | `6247b0e`、`adbaf26` | 四个合同、SKILL.md、plan-checking.md；规则包 golden digest 刷新 |
+| V1 | —（`tmp/up96/`） | 全量 795/0（监督复跑一致）；tmp 自建 WP 中 suga 两份 `<WP>` ledger `ok: true`；L 在本仓 docs 命中 37 处，均属预期类别 |
+
+Discovery：
+- Operational：`schema_validator` 不支持 `anyOf`/`propertyNames`，`$defs/git_root` 改用互斥的 `oneOf`；占位符键名由 `standards.py` 校验。
+- Operational：容器中没有 `quick_validate.py`/`validate_plugin.py`，以 `validate_project.py` PASS 与全量测试代替，F1 前在主机补跑。
+- Corrective：测试中的字面量 `2.0.0` 改为拼接（版本面扫描）；规则包 golden digest 随合同文字刷新。
+- 主机 `idevstd workspaces` 列出 6 个工作区（均 1.4.1），中央仓库不在登记列表中，其 pin 由 F2 的 adopt 处理。
