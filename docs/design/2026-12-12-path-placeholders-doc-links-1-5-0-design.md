@@ -1,7 +1,7 @@
 <!-- template_id: design; template_version: 1.2.0 -->
 # 工作区路径占位符与文档引用链接检查（1.5.0） 设计
 
-> 状态：Draft 0.2 / 待人工计划批准（0.1 第 1 轮合并轴评审 BLOCKED：R1-01、R1-02；0.2 按评审修订，待闭合确认）
+> 状态：Draft 0.2 / 待人工计划批准（0.1 第 1 轮合并轴评审 BLOCKED：R1-01、R1-02；0.2 闭合确认 PASS，R2-01/R2-03 为措辞纠正，R2-02 转入计划）
 
 ## 修订记录
 
@@ -48,7 +48,7 @@ suga、xhen 是公开 GitHub 仓库，用户要求文档里不出现本机工作
 - 展开入口（全部在比较之前展开，manifest 查找起点写在括号里）：
   - `skills/inhere-doc-workflow/scripts/validate_document.py`：companion 文件（artifact 所在目录）；
   - `scripts/git_candidate_revision.py`：读入的 candidate（candidate 所在文件的目录；CLI 参数用 cwd）；
-  - `skills/inhere-run-supmode/scripts/validate_preflight.py`：读入的 artifact（artifact 所在目录）、preflight 正文「计划候选」字段（preflight 文档所在目录）、`--expected-plan-git-root`（cwd）；
+  - `skills/inhere-run-supmode/scripts/validate_preflight.py`：读入的 artifact（artifact 所在目录）、preflight 正文「Plan and revision」字段（preflight 文档所在目录）、`--expected-plan-git-root`（cwd）；
   - `skills/inhere-run-supmode/scripts/supmode_reliability.py`：读入的 artifact 与 artifact set（artifact 所在目录）、`--expected-plan-git-root`（cwd）；
 - 收缩：`git_candidate_revision.py` 生成 candidate 时，以及 `supmode_reliability.py` 渲染 completion markdown 的 `{{plan_git_root}}` 时；
 - `validate_document.py` 的 `--kind` 检查增加文档引用链接（L）；
@@ -124,7 +124,7 @@ git_candidate_revision ─────────────────┘（
 ## 安全、数据、运维与回滚
 
 - 安全：D2 防止通过占位符把校验指向 manifest 目录以外；值不能写绝对路径，避免 manifest 泄露本机路径。
-- 数据：已有 ledger 不变；schema 只放宽 `git_root`。
+- 数据：已有 ledger 不变；schema 只放宽根路径字段（`git_root`、`source_root`）。
 - 运维：WP 的 `standards.json` 须在同一个提交里升 pin 到 1.5.0 并加 `path_placeholders`，顺序见 D4。其他工作区不加该字段，不受影响。
 - L 对已有文档的影响：只在重新运行 `validate_document --kind` 时报错。历史文档不会被自动重验；需要重验的旧文档由作者按替换文本修复。
 - 回滚：pin 退回 1.4.1 前须先删掉 `path_placeholders`，并把 ledger 换回绝对路径（或接受这些 ledger 在 1.4.1 下校验失败）。
