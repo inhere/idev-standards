@@ -719,6 +719,7 @@ def discover_candidate(git_root: str, subject_path: str, kind: str, commit: str 
             return {"ok": False, "cause_code": proof.code, "repair_hint": REPAIR_HINTS.get(proof.code, proof.code)}
         if not authority.finish():
             return {"ok": False, "cause_code": "GIT_IO"}
+        candidate["git_root"] = path_placeholders.contract_root(candidate["git_root"])
         return {"ok": True, "candidate": candidate, "subject_blob_oid": proof.subject_blob_oid}
     except (OSError, ValueError):
         return {"ok": False, "cause_code": "ROOT_INVALID"}

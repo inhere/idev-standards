@@ -644,6 +644,23 @@ class SupmodeGitNativeReliabilityTests(unittest.TestCase):
         self.assertEqual(1, code)
         self.assertEqual(["PATH_PLACEHOLDER_UNDECLARED"], json.loads(stream.getvalue())["errors"])
 
+    def test_placeholder_completion_markdown_uses_contracted_root(self) -> None:
+        _, absolute = self._placeholder_workspace()
+        completion = copy.deepcopy(next(
+            artifact
+            for artifact, expected in materialize_artifact_cases(self.supervisor)
+            if not expected and artifact["record_type"] == "completion_report"
+        ))
+        template = TEMPLATE_PATH.read_text(encoding="utf-8")
+        completion["plan_candidate"] = dict(absolute)
+        rendered = self.producer.render_completion_markdown(completion, template)
+        self.assertIn("- Plan candidate: <CAND> @ ", rendered)
+        self.assertNotIn(absolute["git_root"], rendered)
+        # Outside a declaring workspace the absolute root is kept.
+        completion["plan_candidate"] = dict(PLAN_CANDIDATE)
+        rendered = self.producer.render_completion_markdown(completion, template)
+        self.assertIn(f"- Plan candidate: {PLAN_CANDIDATE['git_root']} @ ", rendered)
+
     def test_v1_is_frozen_evidence_and_routes_to_legacy_runtime(self) -> None:
         v1_schema = load_json(V1_SCHEMA_PATH)
         self.assertEqual(

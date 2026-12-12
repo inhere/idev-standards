@@ -262,7 +262,7 @@ def render_completion_markdown(report: Mapping[str, Any], template: str) -> str:
     if not isinstance(candidate, Mapping):
         raise ReliabilityError("COMPLETION_REPORT_INVALID", "plan candidate is invalid")
     replacements = {
-        "{{plan_git_root}}": str(candidate.get("git_root", "")),
+        "{{plan_git_root}}": path_placeholders.contract_root(str(candidate.get("git_root", ""))),
         "{{plan_commit}}": str(candidate.get("commit", "")),
         "{{plan_subject_path}}": str(candidate.get("subject_path", "")),
         "{{plan_document_revision}}": str(candidate.get("document_revision", "")),

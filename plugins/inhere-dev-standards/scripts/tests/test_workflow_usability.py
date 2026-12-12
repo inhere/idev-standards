@@ -107,6 +107,24 @@ class WorkflowUsabilityTests(unittest.TestCase):
     def run_candidate_cli(self, git_root):
         return subprocess.run([sys.executable, str(PLUGIN / 'scripts/git_candidate_revision.py'), '--git-root', git_root, '--subject-path', 'plan.md', '--kind', 'plan'], capture_output=True, text=True, encoding='utf-8', cwd=self.root)
 
+    def test_candidate_placeholder_output_is_contracted_inside_workspace(self):
+        self.write_manifest({'WP': '.'})
+        self.commit()
+        for git_root in (str(self.root), '<WP>'):
+            with self.subTest(git_root=git_root):
+                result = self.run_candidate_cli(git_root)
+                self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+                data = json.loads(result.stdout)
+                self.assertEqual('<WP>', data['candidate']['git_root'])
+                self.assertEqual(self.git('rev-parse', 'HEAD'), data['candidate']['commit'])
+
+    def test_candidate_placeholder_stays_absolute_without_declaration(self):
+        self.write_manifest(None)
+        self.commit()
+        result = self.run_candidate_cli(str(self.root))
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertEqual(str(self.root.resolve()), json.loads(result.stdout)['candidate']['git_root'])
+
     def test_candidate_placeholder_cli_reports_undeclared(self):
         self.write_manifest({'WP': '.'})
         self.commit()
