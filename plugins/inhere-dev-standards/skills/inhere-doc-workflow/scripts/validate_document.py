@@ -8,6 +8,7 @@ import base64
 import hashlib
 import json
 import os
+import posixpath
 import re
 import subprocess
 import sys
@@ -1239,6 +1240,93 @@ def _validate_plan_parts(path: Path, text: str) -> list[str]:
     return errors
 
 
+DOC_LINK_KINDS = {"design", "plan", "review", "runbook"}
+_DOC_REF_RE = re.compile(r"[A-Za-z0-9_.-][A-Za-z0-9_./-]*\.md")
+_INLINE_SPAN_RE = re.compile(r"`([^`\n]+)`")
+_LINK_TEXT_RE = re.compile(r"\[[^\]\n]*\](?=[(\[])")
+
+
+def _tracked_markdown(directory: Path) -> tuple[str, set[str]] | None:
+    """Return (git root, tracked repo-relative .md paths) or None outside a repository."""
+    try:
+        top = subprocess.run(
+            ["git", "-C", str(directory), "rev-parse", "--show-toplevel"],
+            capture_output=True, text=True, encoding="utf-8", timeout=10, check=False,
+        )
+        if top.returncode != 0 or not top.stdout.strip():
+            return None
+        root = top.stdout.strip()
+        listed = subprocess.run(
+            ["git", "-C", root, "ls-files", "-z", "--", "*.md"],
+            capture_output=True, text=True, encoding="utf-8", timeout=30, check=False,
+        )
+    except (OSError, subprocess.SubprocessError, UnicodeError):
+        return None
+    if listed.returncode != 0:
+        return None
+    return root, {item for item in listed.stdout.split("\0") if item}
+
+
+def _doc_link_lines(text: str):
+    """Yield (line number, line) outside fenced blocks and the revision-history section."""
+    fence: str | None = None
+    skip_level: int | None = None
+    for number, line in enumerate(text.splitlines(), 1):
+        stripped = line.strip()
+        if fence is None and (stripped.startswith("```") or stripped.startswith("~~~")):
+            fence = stripped[:3]
+            continue
+        if fence is not None:
+            if stripped.startswith(fence):
+                fence = None
+            continue
+        heading = re.match(r"^(#{1,6})\s+(.+?)\s*$", line)
+        if heading:
+            level = len(heading.group(1))
+            if skip_level is not None and level <= skip_level:
+                skip_level = None
+            if skip_level is None and any(
+                _heading_matches(heading.group(2).strip().lower(), alias)
+                for alias in REQUIRED_ALIASES["revision history"]
+            ):
+                skip_level = level
+            continue
+        if skip_level is None:
+            yield number, line
+
+
+def _check_doc_links(path: Path, text: str) -> list[str]:
+    """Report inline-code references to tracked .md files that should be relative links."""
+    path = path.resolve()
+    tracked = _tracked_markdown(path.parent)
+    if tracked is None:
+        return []
+    root, files = tracked
+    try:
+        doc_dir = posixpath.dirname(path.relative_to(Path(root).resolve()).as_posix())
+    except ValueError:
+        return []
+    errors: list[str] = []
+    for number, line in _doc_link_lines(text):
+        link_ranges = [match.span() for match in _LINK_TEXT_RE.finditer(line)]
+        for match in _INLINE_SPAN_RE.finditer(line):
+            if any(start <= match.start() and match.end() <= end for start, end in link_ranges):
+                continue
+            span = match.group(1)
+            if _DOC_REF_RE.fullmatch(span) is None:
+                continue
+            bases = [doc_dir] if "/" not in span else [doc_dir, ""]
+            for base in bases:
+                target = posixpath.normpath(posixpath.join(base, span))
+                if target == ".." or target.startswith("../"):
+                    continue
+                if target in files:
+                    relative = posixpath.relpath(target, doc_dir or ".")
+                    errors.append(f"DOC_REF_NOT_LINKED: {number}: `{span}` → [{span}]({relative})")
+                    break
+    return errors
+
+
 def validate(path: Path, kind: str, allow_placeholders: bool) -> list[str]:
     errors: list[str] = []
     if not path.is_file():
@@ -1280,6 +1368,8 @@ def validate(path: Path, kind: str, allow_placeholders: bool) -> list[str]:
         errors.append("REVIEW_VERDICT_MISSING")
     if kind == "split-index" and not re.search(r"\[[^]]+\]\([^)]+\)", text):
         errors.append("CHILD_LINK_MISSING")
+    if kind in DOC_LINK_KINDS:
+        errors.extend(_check_doc_links(path, text))
     if not allow_placeholders and re.search(r"\{\{[^{}]+\}\}", _without_code(text)):
         errors.append("UNRESOLVED_PLACEHOLDER")
     return errors
