@@ -1,12 +1,13 @@
 <!-- template_id: design; template_version: 1.2.0 -->
 # 工作区路径占位符与文档引用链接检查（1.5.0） 设计
 
-> 状态：Draft 0.1 / 待人工计划批准
+> 状态：Draft 0.2 / 待人工计划批准（0.1 第 1 轮合并轴评审 BLOCKED：R1-01、R1-02；0.2 按评审修订，待闭合确认）
 
 ## 修订记录
 
 | 版本 | 日期 | 作者 | 摘要 |
 |---|---|---|---|
+| 0.2 | 2026-12-12 | Claude | 第 1 轮评审：`source_root` 一并展开（R1-01）；列全展开入口、比较在展开后做（R1-02）；收缩从 git_root 向上查找（R1-03）；补规则文字范围（R1-04）；D4 操作顺序（R1-05）；L 只认已跟踪文件、裸文件名只按文档目录解析、跳过修订记录表、链接文字整段判断（R1-06/R1-07）；L 在 bundle 校验下也执行（R1-08）；生成报告用收缩形式（R1-09） |
 | 0.1 | 2026-12-12 | Claude | 初稿 |
 
 > 仅语义变化递增版本；纯 identity/provenance/元数据纠正沿用原版本，并在 Git/进度记录中留痕。
@@ -34,23 +35,28 @@ suga、xhen 是公开 GitHub 仓库，用户要求文档里不出现本机工作
 
 - 占位符：形如 `<NAME>` 的路径前缀，`NAME` 只允许 `[A-Z][A-Z0-9_]*`。
 - 工作区 manifest：`standards.json`（`workspace-manifest/v1`）。从 artifact 所在目录向上查找，取最近的一份；查找规则与 Locator 相同。
-- 文档引用：行内代码 span 的内容是一个以 `.md` 结尾的相对路径，且该文件在仓库中存在。
+- 根路径字段：artifact 中键为 `git_root` 或 `source_root` 的字段，两者在 schema 里共用 `$defs/git_root`。
+- 文档引用：行内代码 span 的内容是一个以 `.md` 结尾的相对路径，且该文件已被 Git 跟踪。
 
 ## 范围与非目标
 
 范围（均在 `plugins/inhere-dev-standards/` 下）：
 - `schemas/workspace-manifest.schema.json`：新增可选的 `path_placeholders`；
 - `skills/inhere-load-standards/scripts/standards.py`：manifest 允许的字段集合加入 `path_placeholders`，并校验其取值；
-- `schemas/document-workflow-artifacts-v2.schema.json`、`schemas/supmode-reliability-artifacts-v2.schema.json`：`$defs/git_root` 同时接受占位符形式；
+- `schemas/document-workflow-artifacts-v2.schema.json`、`schemas/supmode-reliability-artifacts-v2.schema.json`：`$defs/git_root` 同时接受占位符形式（同时作用于 `git_root` 和 `source_root`）；
 - 新模块 `scripts/path_placeholders.py`：查找 manifest 并展开占位符；
-- `skills/inhere-doc-workflow/scripts/validate_document.py`：companion 读入后先展开；`--kind` 检查增加文档引用链接（L）；
-- `scripts/git_candidate_revision.py`：读 candidate 时展开；生成 candidate 时，如果路径位于已声明的占位符目录下，则收缩为占位符形式；
-- `skills/inhere-run-supmode/scripts/validate_preflight.py`：读入 artifact 后先展开；
-- 规则文字：`inhere-doc-workflow` 的 design/plan/review/runbook 合同各加一行“仓库内文档用相对链接”，并说明这一条由 validator 检查；
+- 展开入口（全部在比较之前展开，manifest 查找起点写在括号里）：
+  - `skills/inhere-doc-workflow/scripts/validate_document.py`：companion 文件（artifact 所在目录）；
+  - `scripts/git_candidate_revision.py`：读入的 candidate（candidate 所在文件的目录；CLI 参数用 cwd）；
+  - `skills/inhere-run-supmode/scripts/validate_preflight.py`：读入的 artifact（artifact 所在目录）、preflight 正文「计划候选」字段（preflight 文档所在目录）、`--expected-plan-git-root`（cwd）；
+  - `skills/inhere-run-supmode/scripts/supmode_reliability.py`：读入的 artifact 与 artifact set（artifact 所在目录）、`--expected-plan-git-root`（cwd）；
+- 收缩：`git_candidate_revision.py` 生成 candidate 时，以及 `supmode_reliability.py` 渲染 completion markdown 的 `{{plan_git_root}}` 时；
+- `validate_document.py` 的 `--kind` 检查增加文档引用链接（L）；
+- 规则文字：`inhere-doc-workflow` 的 design/plan/review/runbook 合同各加一行“仓库内文档用相对链接”，并说明这一条由 validator 检查；`inhere-doc-workflow/SKILL.md` 的 candidate CLI 说明、`inhere-run-supmode/assets/templates/plan-checking.md` 第 8 行“git_root 为绝对路径”改为允许占位符；
 - 测试与 fixture。
 
 非目标：
-- 不支持在 `git_root` 以外的字段使用占位符。suga 只在 `git_root` 用了占位符，其他路径字段本来就是仓库相对路径；
+- 不支持在根路径字段以外的字段使用占位符。suga 只在 `git_root` 用了占位符，其他路径字段本来就是仓库相对路径；
 - 不允许 `path_placeholders` 的值写绝对路径，也不按平台分别配置；
 - L 不检查链接是否指向已存在的文件，也不检查 `.md` 以外的文件和目录（deferred）；
 - 不批量改写历史文档；
@@ -58,8 +64,11 @@ suga、xhen 是公开 GitHub 仓库，用户要求文档里不出现本机工作
 
 ## 已确认事实与规范
 
-- `document-workflow-artifacts-v2.schema.json` 的 `$defs/git_root` pattern 为 `^(?:[A-Za-z]:[/\\]|/)[^\r\n]+$`，被 plan_candidate、git_candidate、`GIT_PATH_AT_COMMIT` 和 workspace_baseline 引用。
-- `validate_document.py`、`git_candidate_revision.py` 和 `validate_preflight.py` 都直接对 `git_root` 调用 `Path(...).resolve()` 或 `git -C`。
+- `document-workflow-artifacts-v2.schema.json` 的 `$defs/git_root` pattern 为 `^(?:[A-Za-z]:[/\\]|/)[^\r\n]+$`，被 plan_candidate、git_candidate、`GIT_PATH_AT_COMMIT`、workspace_baseline 的 `git_root` 以及 filesystem report declaration / snapshot receipt 的 `source_root`（第 226、244 行）引用。
+- `validate_document.py`、`git_candidate_revision.py` 和 `validate_preflight.py` 都直接对 `git_root` 调用 `Path(...).resolve()` 或 `git -C`；`source_root` 在 `validate_document.py` 第 343–346、396–398 行与其他路径做等值比较。
+- `validate_preflight.py` 第 467 行用 dict 严格比较 artifact 的 `plan_candidate` 与 preflight 正文解析出的 candidate；`validate_preflight.py` 第 1048–1059 行和 `supmode_reliability.py` 第 382–391 行用 `--expected-plan-git-root` 组成期望 candidate 做比较。
+- 没有对 artifact 原文做 hash；现有 sha256 都作用于外部文件或 excerpt。
+- `standards.py` 的 pin 命令（约第 2950 行）先用当前 runtime 校验 manifest，再写入新 pin，并保留已有字段。
 - `standards.py` 第 767–771 行只允许 manifest 使用固定的 7 个字段，出现未知字段即报 `WORKSPACE_MANIFEST_INVALID`。因此 1.4.1 的 Loader 读到含 `path_placeholders` 的 manifest 会失败。
 - Go 侧（`internal/route`、`internal/cli`）只按需读取 `standards_release` 等字段，不拒收未知字段。
 - suga 仓库没有自己的 `standards.json`，管它的是 WP 根那份（pin 1.4.1）。
@@ -95,35 +104,38 @@ git_candidate_revision ─────────────────┘（
 ## 关键流程
 
 展开（`expand`）：
-1. 递归遍历 artifact，只处理键为 `git_root` 且值以 `<` 开头的字符串；
-2. 从 artifact 文件所在目录向上查找 `standards.json`。找不到时报 `PATH_PLACEHOLDER_NO_MANIFEST`；
+1. 递归遍历 artifact，只处理根路径字段（`git_root`、`source_root`）中以 `<` 开头的字符串；CLI 参数和 preflight 正文字段单独调用同一函数；
+2. 从入口对应的起点（见「范围」）向上查找 `standards.json`。找不到时报 `PATH_PLACEHOLDER_NO_MANIFEST`；
 3. 在 `path_placeholders` 中查 `NAME`，未声明时报 `PATH_PLACEHOLDER_UNDECLARED: <NAME>`；
 4. 结果为 `manifest 目录 / 值 / 子路径`，经 resolve 后必须位于 manifest 目录之内，否则报 `PATH_PLACEHOLDER_INVALID`；
 5. 用绝对路径替换原值后继续 schema 校验。错误统一以 `ARTIFACT_*` 同级的错误码输出，不再落到 `oneOf matched 0 branches`。
 
-收缩（`contract`，仅 candidate 输出）：manifest 声明的某个占位符目录是 `git_root` 的祖先时，输出 `<NAME>/相对路径`。多个占位符都匹配时取最长的；manifest 未声明时保持现有的绝对路径输出。
+收缩（`contract`，用于 candidate 输出和 completion markdown 渲染）：从 `git_root` 自身向上查找 manifest；其声明的某个占位符目录是 `git_root` 的祖先时，输出 `<NAME>/相对路径`。多个占位符都匹配时取最长的；没有 manifest 或未声明时保持绝对路径。因此同一 CLI 在 WP 内外输出形式不同，这是预期行为；相关测试的临时仓库须放在没有 manifest 的目录下。
 
 文档引用（L）：
-1. 跳过围栏代码块，逐行找出行内代码 span；
+1. 跳过围栏代码块和「修订记录」一节，逐行找出行内代码 span；整个链接文字 `[...]` 范围内的 span 不查；
 2. span 内容匹配 `^[A-Za-z0-9_.-][A-Za-z0-9_./-]*\.md$`，且不含 `..` 越出仓库根；
-3. 依次相对于文档所在目录和文档所在的 Git 根解析，任一处存在即命中；
-4. 命中时报 `DOC_REF_NOT_LINKED: <行号>: <span> → [<span>](<相对文档的路径>)`。已经写在链接文字里的 span（`[`x.md`](...)`）不报。
+3. 含 `/` 的路径依次相对于文档所在目录和 Git 根解析；裸文件名（不含 `/`）只相对于文档所在目录解析，避免 `README.md`、`AGENTS.md`、`MEMORY.md` 这类用作概念名的写法误报；
+4. 只认 `git ls-files` 中已跟踪的文件。计划里待新建的文件建成并提交后，重验旧计划会报错，这种漂移可以接受，按替换文本修即可；
+5. 命中时报 `DOC_REF_NOT_LINKED: <行号>: <span> → [<span>](<相对文档的路径>)`；
+6. 「文件 / owner」清单中 `.md` 写成链接、源码文件保留行内代码，混列是允许的形式；
+7. 模板 bundle 校验（`allow_placeholders`）下同样执行，并加模板回归用例。
 
 ## 安全、数据、运维与回滚
 
 - 安全：D2 防止通过占位符把校验指向 manifest 目录以外；值不能写绝对路径，避免 manifest 泄露本机路径。
 - 数据：已有 ledger 不变；schema 只放宽 `git_root`。
-- 运维：WP 的 `standards.json` 须在同一个提交里升 pin 到 1.5.0 并加 `path_placeholders`（D4）。其他工作区不加该字段，不受影响。
+- 运维：WP 的 `standards.json` 须在同一个提交里升 pin 到 1.5.0 并加 `path_placeholders`，顺序见 D4。其他工作区不加该字段，不受影响。
 - L 对已有文档的影响：只在重新运行 `validate_document --kind` 时报错。历史文档不会被自动重验；需要重验的旧文档由作者按替换文本修复。
 - 回滚：pin 退回 1.4.1 前须先删掉 `path_placeholders`，并把 ledger 换回绝对路径（或接受这些 ledger 在 1.4.1 下校验失败）。
 
 ## 决策
 
-- D1：只有 `git_root` 支持占位符。`<NAME>` 和 `<NAME>/子路径` 两种形式都可以，原有绝对路径继续有效。
+- D1：只有根路径字段（`git_root`、`source_root`）支持占位符，二者共用同一 schema 定义和展开逻辑。`<NAME>` 和 `<NAME>/子路径` 两种形式都可以，原有绝对路径继续有效。
 - D2：`path_placeholders` 的值只允许相对 manifest 所在目录的路径（`.` 表示 manifest 目录本身），展开结果不得越出该目录。
-- D3：在读入后、schema 校验前统一展开，schema 的 `git_root` 同时接受占位符形式。这样直接用 schema 校验的工具也不会误报；不展开就无法通过后续 git 检查。
-- D4：1.4.1 Loader 会拒收新字段，所以加 `path_placeholders` 与把 pin 升到 1.5.0 必须放在同一个提交里。
-- D5：L 报错误而不是警告，因为用户要求的就是强制执行。只对“仓库中存在的 `.md` 文件”报错，以控制误报。
+- D3：在每个入口读入后、schema 校验和任何比较之前统一展开，schema 的 `$defs/git_root` 同时接受占位符形式。这样直接用 schema 校验的工具也不会误报；不展开就无法通过后续 git 检查。生成给人看的输出（candidate、completion markdown）用收缩形式，避免展开后的绝对路径重新进入公开仓库。
+- D4：1.4.1 Loader 会拒收新字段，所以加 `path_placeholders` 与把 pin 升到 1.5.0 必须放在同一个提交里。顺序：先用 1.5.0 runtime 执行 pin `--apply`，再手工加 `path_placeholders`；顺序反了 1.4.1 runtime 会在 pin 前的校验里拒收。
+- D5：L 报错误而不是警告，因为用户要求的就是强制执行。只对已跟踪的 `.md` 文件报错，裸文件名只按文档目录解析，以控制误报。
 - D6：1.5.0 为 minor 版本：manifest 和 artifact schema 各新增一个可选形式，没有破坏性改动。
 
 ## 待确认事项
