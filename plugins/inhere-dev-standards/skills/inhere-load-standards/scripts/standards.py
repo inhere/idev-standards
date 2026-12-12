@@ -766,6 +766,7 @@ def validate_workspace_manifest(manifest: dict[str, Any], root: Path = PLUGIN_RO
         raise StandardsError("WORKSPACE_MANIFEST_INVALID", str(exc)) from exc
     allowed = {
         "$schema", "profiles", "local_context", "exceptions", "standards_release", "standards_revision", "rule_pack",
+        "path_placeholders",
     }
     if set(manifest) - allowed or manifest.get("$schema") != "inhere-dev-standards://workspace-manifest/v1":
         raise StandardsError("WORKSPACE_MANIFEST_INVALID", "manifest has an incompatible schema or unknown fields")
@@ -793,6 +794,19 @@ def validate_workspace_manifest(manifest: dict[str, Any], root: Path = PLUGIN_RO
         not isinstance(release, str) or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", release)
     ):
         raise StandardsError("WORKSPACE_MANIFEST_INVALID", "standards_release must be a semantic version")
+    placeholders = manifest.get("path_placeholders")
+    if placeholders is not None:
+        if not isinstance(placeholders, dict):
+            raise StandardsError("WORKSPACE_MANIFEST_INVALID", "path_placeholders must be an object")
+        for key, value in placeholders.items():
+            if not re.fullmatch(r"[A-Z][A-Z0-9_]*", key):
+                raise StandardsError("WORKSPACE_MANIFEST_INVALID", f"path_placeholders key {key!r} is invalid")
+            if (not isinstance(value, str) or not value or ":" in value or "\\" in value
+                    or value.startswith("/")):
+                raise StandardsError(
+                    "WORKSPACE_MANIFEST_INVALID",
+                    f"path_placeholders[{key}] must be a non-empty relative path without ':'",
+                )
 
 
 _LAST_GIT_IDENTITY_ERROR: str | None = None

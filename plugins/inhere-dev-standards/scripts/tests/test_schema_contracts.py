@@ -335,6 +335,17 @@ class SchemaContractTests(unittest.TestCase):
         with self.assertRaises(SchemaValidationError):
             self.validate_workflow_artifact_schema(older, "review_ledger_2_1")
 
+    def test_git_root_accepts_absolute_and_placeholder_forms_only(self) -> None:
+        for name in ("document-workflow-artifacts-v2", "supmode-reliability-artifacts-v2"):
+            schema_path = PLUGIN_ROOT / "schemas" / f"{name}.schema.json"
+            definition = json.loads(schema_path.read_text(encoding="utf-8"))["$defs"]["git_root"]
+            for good in ("C:/idev/x", "/work/x", "<WP>", "<WP>/inhere-tools/suga", "<A_1>/x"):
+                with self.subTest(name=name, good=good):
+                    schema_validator._validate(good, definition, "$", schema_path)
+            for bad in ("relative/x", "<wp>/x", "<WP", "<WP>x", "", "~/x"):
+                with self.subTest(name=name, bad=bad), self.assertRaises(SchemaValidationError):
+                    schema_validator._validate(bad, definition, "$", schema_path)
+
     def test_review_ledger_2_1_schema_accepts_all_external_input_variants(self) -> None:
         schema_path = PLUGIN_ROOT / "schemas" / "document-workflow-artifacts-v2.schema.json"
         digest = "sha256:" + "d" * 64
