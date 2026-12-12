@@ -64,7 +64,7 @@
       "warnings",
       "workspace_root"
     ],
-    "payload_sha256": "19f6bdbdb62b70a6436cafc7f23a656ea368da29dc251d5f987a82d1735e543a",
+    "payload_sha256": "3978a11980ff25b1c910797a3030a078e0b8e40135767e207279b4ee4d920cfc",
     "probe_keys": [
       "action",
       "binding_status",
@@ -114,7 +114,7 @@
       {
         "kind": "skill",
         "path": "skills/inhere-doc-workflow/SKILL.md",
-        "sha256": "sha256:07b890dad958614261d1309bf0a2cce76a523a9d0ae0f4b9e4d23436931224ba"
+        "sha256": "sha256:6504e9775a967d35f540045f7d21681c49964ebb55ba8ab3dd16c06a69786393"
       },
       {
         "kind": "skill",
@@ -134,7 +134,7 @@
       {
         "kind": "skill",
         "path": "skills/inhere-doc-workflow/references/design-contract.md",
-        "sha256": "sha256:3bfe8cfb3010965c8fd5b426ec79a77780ffe4b3dd3866479f6095ca579fdcb5"
+        "sha256": "sha256:1e47e9071f35668848a12bbe686bdd1754a3a0e988745a97d9710b376f696e37"
       },
       {
         "kind": "skill",
@@ -476,7 +476,7 @@
       "warnings",
       "workspace_root"
     ],
-    "payload_sha256": "0bff72f46d5b580a4b0e784d9625b8a63b1bce4b40ea6a98be2a2b6697ca0b09",
+    "payload_sha256": "696d5ada12b994fb073850ee660854078fec57195c2c11fe6e3d5d489e897765",
     "probe_keys": [
       "action",
       "binding_status",
@@ -521,7 +521,7 @@
       {
         "kind": "skill",
         "path": "skills/inhere-doc-workflow/SKILL.md",
-        "sha256": "sha256:07b890dad958614261d1309bf0a2cce76a523a9d0ae0f4b9e4d23436931224ba"
+        "sha256": "sha256:6504e9775a967d35f540045f7d21681c49964ebb55ba8ab3dd16c06a69786393"
       },
       {
         "kind": "skill",
@@ -541,7 +541,7 @@
       {
         "kind": "skill",
         "path": "skills/inhere-doc-workflow/references/design-contract.md",
-        "sha256": "sha256:3bfe8cfb3010965c8fd5b426ec79a77780ffe4b3dd3866479f6095ca579fdcb5"
+        "sha256": "sha256:1e47e9071f35668848a12bbe686bdd1754a3a0e988745a97d9710b376f696e37"
       },
       {
         "kind": "skill",
