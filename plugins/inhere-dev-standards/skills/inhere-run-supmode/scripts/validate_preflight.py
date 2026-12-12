@@ -21,6 +21,7 @@ if str(PLUGIN_SCRIPTS) not in sys.path:
 
 import schema_validator
 import git_candidate_revision
+import path_placeholders
 from schema_validator import SchemaValidationError
 
 if Path(git_candidate_revision.__file__).resolve() != (PLUGIN_SCRIPTS / "git_candidate_revision.py").resolve():
@@ -917,6 +918,11 @@ def validate_preflight(
             errors.append(f"REQUIRED_FIELD_MISSING: {field}")
     try:
         plan_candidate = _strict_json_loads(fields.get("Plan and revision", ""))
+        if isinstance(plan_candidate, dict):
+            plan_candidate = path_placeholders.expand_artifact(plan_candidate, path.resolve().parent)
+    except path_placeholders.PlaceholderError as exc:
+        errors.append(str(exc))
+        plan_candidate = None
     except (json.JSONDecodeError, ValueError):
         plan_candidate = None
     errors.extend(_validate_git_plan_candidate_v2(plan_candidate))
@@ -1046,6 +1052,8 @@ def main() -> int:
     elif args.reliability_artifact:
         try:
             artifact = _strict_json_loads(args.reliability_artifact.read_text(encoding="utf-8"))
+            if isinstance(artifact, dict):
+                artifact = path_placeholders.expand_artifact(artifact, args.reliability_artifact.resolve().parent)
             expected_candidate_values = (
                 args.expected_plan_git_root,
                 args.expected_plan_commit,
@@ -1055,7 +1063,7 @@ def main() -> int:
             expected_candidate = None
             if all(expected_candidate_values):
                 expected_candidate = {
-                    "git_root": args.expected_plan_git_root,
+                    "git_root": path_placeholders.expand_root(args.expected_plan_git_root, Path.cwd()),
                     "commit": args.expected_plan_commit,
                     "subject_path": args.expected_plan_subject_path,
                     "document_revision": args.expected_plan_document_revision,
@@ -1066,6 +1074,8 @@ def main() -> int:
                 expected_run_id=args.expected_run_id,
                 now=args.now,
             ) if isinstance(artifact, dict) else ["ARTIFACT_NOT_OBJECT"]
+        except path_placeholders.PlaceholderError as exc:
+            errors = [str(exc)]
         except (OSError, UnicodeError, json.JSONDecodeError, ValueError) as exc:
             errors = [f"RELIABILITY_ARTIFACT_INVALID: {exc}"]
     elif args.preflight:
@@ -1080,7 +1090,9 @@ def main() -> int:
                 ):
                     errors = ["RELIABILITY_ARTIFACT_SET_INVALID"]
                 else:
-                    reliability_artifacts = loaded_set
+                    reliability_artifacts = path_placeholders.expand_artifact(
+                        loaded_set, args.reliability_artifact_set.resolve().parent
+                    )
                     errors = validate_preflight(
                         args.preflight.resolve(),
                         args.expected_fingerprint,
@@ -1088,6 +1100,8 @@ def main() -> int:
                         reliability_artifacts,
                         args.now,
                     )
+            except path_placeholders.PlaceholderError as exc:
+                errors = [str(exc)]
             except (OSError, UnicodeError, json.JSONDecodeError, ValueError) as exc:
                 errors = [f"RELIABILITY_ARTIFACT_SET_INVALID: {exc}"]
         else:
@@ -1107,6 +1121,8 @@ def main() -> int:
         try:
             fields = _singleton_fields(args.preflight.read_text(encoding="utf-8"), [])
             candidate = _strict_json_loads(fields.get("Plan and revision", "null"))
+            if isinstance(candidate, dict):
+                candidate = path_placeholders.expand_artifact(candidate, args.preflight.resolve().parent)
             diagnostic = git_candidate_revision.candidate_diagnostic(candidate, {"plan"}, PLUGIN_ROOT)
             if diagnostic["cause_code"] != "OK":
                 result["diagnostics"] = [diagnostic]

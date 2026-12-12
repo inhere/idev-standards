@@ -22,6 +22,7 @@ if str(PLUGIN_SCRIPTS) not in sys.path:
 
 import schema_validator
 import git_candidate_revision
+import path_placeholders
 from schema_validator import SchemaValidationError
 
 if Path(git_candidate_revision.__file__).resolve() != (PLUGIN_SCRIPTS / "git_candidate_revision.py").resolve():
@@ -1326,7 +1327,12 @@ def main() -> int:
     elif args.companion:
         try:
             artifact = _strict_json_loads(args.companion.read_text(encoding="utf-8"))
+            if isinstance(artifact, dict):
+                artifact = path_placeholders.expand_artifact(artifact, args.companion.resolve().parent)
             errors = validate_default_companion_artifact(artifact) if isinstance(artifact, dict) else ["ARTIFACT_NOT_OBJECT"]
+        except path_placeholders.PlaceholderError as exc:
+            artifact = None
+            errors = [str(exc)]
         except (OSError, UnicodeError, ValueError) as exc:
             errors = [f"COMPANION_INVALID: {exc}"]
     elif args.document and args.kind:

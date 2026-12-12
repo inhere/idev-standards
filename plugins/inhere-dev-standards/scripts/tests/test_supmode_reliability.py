@@ -4,6 +4,7 @@ import copy
 import hashlib
 import importlib.util
 import json
+import os
 import subprocess
 import tempfile
 import unittest
@@ -592,6 +593,56 @@ class SupmodeGitNativeReliabilityTests(unittest.TestCase):
                 ]))
             self.assertEqual(completion, load_json(report_path))
             self.assertNotIn("Canonical artifact SHA-256", markdown_path.read_text(encoding="utf-8"))
+
+    def _placeholder_workspace(self) -> tuple[Path, dict[str, str]]:
+        absolute = create_plan_candidate("placeholder fixture")
+        root = Path(absolute["git_root"])
+        (root / "standards.json").write_text(json.dumps({
+            "$schema": "inhere-dev-standards://workspace-manifest/v1", "profiles": ["go-tools"],
+            "local_context": [], "exceptions": [], "path_placeholders": {"CAND": "."},
+        }), encoding="utf-8")
+        return root, absolute
+
+    def test_placeholder_artifact_and_expected_root_match_absolute(self) -> None:
+        root, absolute = self._placeholder_workspace()
+        policy = copy.deepcopy(materialize_artifact_cases(self.preparation)[0][0])
+        policy["plan_candidate"] = dict(absolute)
+        outputs = {}
+        previous = os.getcwd()
+        self.addCleanup(os.chdir, previous)
+        os.chdir(root)
+        for name, git_root in (("abs", absolute["git_root"]), ("ph", "<CAND>")):
+            artifact = copy.deepcopy(policy)
+            artifact["plan_candidate"]["git_root"] = git_root
+            path = root / f"policy-{name}.json"
+            path.write_text(json.dumps(artifact), encoding="utf-8")
+            for expected_name, expected_root in (("abs", absolute["git_root"]), ("ph", "<CAND>")):
+                stream = StringIO()
+                with redirect_stdout(stream):
+                    code = self.producer.main([
+                        "validate-artifact", "--input", str(path), "--type", "action_policy",
+                        "--expected-plan-git-root", expected_root,
+                        "--expected-plan-commit", absolute["commit"],
+                        "--expected-plan-subject-path", absolute["subject_path"],
+                        "--expected-plan-document-revision", absolute["document_revision"],
+                        "--expected-run-id", "run-1",
+                    ])
+                outputs[(name, expected_name)] = (code, json.loads(stream.getvalue()))
+        for key, value in outputs.items():
+            self.assertEqual(outputs[("abs", "abs")], value, key)
+        self.assertEqual(0, outputs[("abs", "abs")][0], outputs[("abs", "abs")])
+
+    def test_placeholder_validate_artifact_reports_undeclared(self) -> None:
+        root, absolute = self._placeholder_workspace()
+        policy = copy.deepcopy(materialize_artifact_cases(self.preparation)[0][0])
+        policy["plan_candidate"] = dict(absolute, git_root="<NOPE>")
+        path = root / "undeclared.json"
+        path.write_text(json.dumps(policy), encoding="utf-8")
+        stream = StringIO()
+        with redirect_stdout(stream):
+            code = self.producer.main(["validate-artifact", "--input", str(path)])
+        self.assertEqual(1, code)
+        self.assertEqual(["PATH_PLACEHOLDER_UNDECLARED"], json.loads(stream.getvalue())["errors"])
 
     def test_v1_is_frozen_evidence_and_routes_to_legacy_runtime(self) -> None:
         v1_schema = load_json(V1_SCHEMA_PATH)

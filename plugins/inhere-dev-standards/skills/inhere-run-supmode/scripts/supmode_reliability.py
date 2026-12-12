@@ -12,6 +12,12 @@ import sys
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
+PLUGIN_SCRIPTS = Path(__file__).resolve().parents[3] / "scripts"
+if str(PLUGIN_SCRIPTS) not in sys.path:
+    sys.path.insert(0, str(PLUGIN_SCRIPTS))
+
+import path_placeholders
+
 
 V2_SCHEMA_VERSION = "2.0.0"
 V2_SUPMODE_RECORD_TYPES = {
@@ -381,6 +387,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         artifact = strict_json_loads(args.input.read_bytes())
         if not isinstance(artifact, dict):
             raise ReliabilityError("ARTIFACT_NOT_OBJECT", "input must be a JSON object")
+        artifact = path_placeholders.expand_artifact(artifact, args.input.resolve().parent)
         candidate_values = (
             args.expected_plan_git_root,
             args.expected_plan_commit,
@@ -388,7 +395,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             args.expected_plan_document_revision,
         )
         expected_candidate = {
-            "git_root": args.expected_plan_git_root,
+            "git_root": path_placeholders.expand_root(args.expected_plan_git_root, Path.cwd()),
             "commit": args.expected_plan_commit,
             "subject_path": args.expected_plan_subject_path,
             "document_revision": args.expected_plan_document_revision,
@@ -403,8 +410,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             errors.append("ARTIFACT_TYPE_MISMATCH")
         print(json.dumps({"ok": not errors, "errors": sorted(set(errors))}, ensure_ascii=False))
         return 0 if not errors else 1
-    except (OSError, UnicodeError, json.JSONDecodeError, ReliabilityError, TypeError) as exc:
-        code = exc.code if isinstance(exc, ReliabilityError) else "ARTIFACT_IO_ERROR"
+    except (
+        OSError, UnicodeError, json.JSONDecodeError, ReliabilityError, path_placeholders.PlaceholderError, TypeError,
+    ) as exc:
+        code = exc.code if isinstance(exc, (ReliabilityError, path_placeholders.PlaceholderError)) else "ARTIFACT_IO_ERROR"
         print(json.dumps({"ok": False, "errors": [code], "message": str(exc)}, ensure_ascii=False))
         return 1
 

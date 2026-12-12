@@ -14,6 +14,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable
 
+import path_placeholders
+
 
 REGISTRY_CONTRACT = "inhere-dev-standards://git-candidate-revision-compatibility/v1"
 HISTORICAL_REGISTRY_RELEASE = "0.11.1"
@@ -27,6 +29,7 @@ PROOF_CODES = {
     "CANDIDATE_INVALID",
     "SUBJECT_PATH_INVALID",
     "ROOT_INVALID",
+    "PATH_PLACEHOLDER_INVALID",
     "COMMIT_NOT_FOUND",
     "SUBJECT_NOT_FOUND",
     "DOCUMENT_KIND_INVALID",
@@ -482,7 +485,8 @@ REPAIR_HINTS = {
     "SUBJECT_BLOB_MISMATCH": "重新读取批准的提交与文档 blob，禁止用当前工作树替换历史证据。",
     "COMMIT_NOT_FOUND": "从目标仓库 git rev-parse HEAD 读取完整提交号，不猜测 hash。",
     "SUBJECT_NOT_FOUND": "确认文件已提交且路径相对于目标 Git 根；已有本地提交授权时精确提交后重取 candidate。",
-    "ROOT_INVALID": "传入该文档所属独立仓库的绝对 Git 根。",
+    "ROOT_INVALID": "传入该文档所属独立仓库的绝对 Git 根；`<WP>` 这类占位符须先展开为绝对路径。",
+    "PATH_PLACEHOLDER_INVALID": "校验函数只接收绝对 Git 根；`<NAME>` 占位符须先用 path_placeholders 展开。",
     "SUBJECT_PATH_INVALID": "使用 Git 根下的相对文件路径，不使用绝对路径或父目录跳转。",
     "CANDIDATE_INVALID": "使用 candidate CLI 生成 git_root、commit、subject_path、document_revision 四字段对象。",
 }
@@ -547,6 +551,8 @@ def _validate_candidate_with_authority(
             for value in (git_root, commit, subject_path, supplied_revision)
         ):
             return _proof("CANDIDATE_INVALID")
+        if git_root.startswith("<"):
+            return _proof("PATH_PLACEHOLDER_INVALID")
         if not _is_repo_relative_path(subject_path):
             return _proof("SUBJECT_PATH_INVALID")
         canonical_revision = _canonical_revision(supplied_revision)
@@ -725,7 +731,12 @@ def main() -> int:
     parser.add_argument("--kind", choices=("design", "plan"), required=True)
     parser.add_argument("--commit", default="HEAD")
     args = parser.parse_args()
-    result = discover_candidate(args.git_root, args.subject_path, args.kind, args.commit)
+    try:
+        git_root = path_placeholders.expand_root(args.git_root, Path.cwd())
+    except path_placeholders.PlaceholderError as exc:
+        print(json.dumps({"ok": False, "cause_code": exc.code, "message": exc.message}, ensure_ascii=False, indent=2))
+        return 1
+    result = discover_candidate(git_root, args.subject_path, args.kind, args.commit)
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0 if result["ok"] else 1
 

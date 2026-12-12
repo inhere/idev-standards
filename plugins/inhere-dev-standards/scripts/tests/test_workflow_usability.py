@@ -98,5 +98,65 @@ class WorkflowUsabilityTests(unittest.TestCase):
         self.assertNotIn('candidate', json.loads(result.stdout))
 
 
+    def write_manifest(self, placeholders):
+        data = {'$schema': 'inhere-dev-standards://workspace-manifest/v1', 'profiles': ['go-tools'], 'local_context': [], 'exceptions': []}
+        if placeholders is not None:
+            data['path_placeholders'] = placeholders
+        (self.root / 'standards.json').write_text(json.dumps(data), encoding='utf-8')
+
+    def run_candidate_cli(self, git_root):
+        return subprocess.run([sys.executable, str(PLUGIN / 'scripts/git_candidate_revision.py'), '--git-root', git_root, '--subject-path', 'plan.md', '--kind', 'plan'], capture_output=True, text=True, encoding='utf-8', cwd=self.root)
+
+    def test_candidate_placeholder_cli_reports_undeclared(self):
+        self.write_manifest({'WP': '.'})
+        self.commit()
+        result = self.run_candidate_cli('<NOPE>')
+        self.assertNotEqual(0, result.returncode)
+        self.assertEqual('PATH_PLACEHOLDER_UNDECLARED', json.loads(result.stdout)['cause_code'])
+
+    def test_candidate_placeholder_rejected_by_validator_function(self):
+        self.commit()
+        value = dict(git_root='<WP>', commit=self.git('rev-parse', 'HEAD'), subject_path='plan.md', document_revision='0.1')
+        proof = candidate.validate_candidate(value, {'plan'}, PLUGIN)
+        self.assertFalse(proof.ok)
+        self.assertEqual('PATH_PLACEHOLDER_INVALID', proof.code)
+
+    def test_companion_placeholder_matches_absolute(self):
+        self.write_manifest({'WP': '.'})
+        self.commit()
+        base = dict(artifact_type='git_candidate', schema_version='2.0.0', commit=self.git('rev-parse', 'HEAD'), subject_path='plan.md', document_revision='0.1')
+        outputs = {}
+        for name, git_root in (('abs', str(self.root)), ('placeholder', '<WP>')):
+            artifact = self.root / f'{name}.json'
+            artifact.write_text(json.dumps(dict(base, git_root=git_root)), encoding='utf-8')
+            result = subprocess.run([sys.executable, str(PLUGIN / 'skills/inhere-doc-workflow/scripts/validate_document.py'), '--companion', str(artifact)], capture_output=True, text=True, encoding='utf-8', cwd=self.root)
+            outputs[name] = json.loads(result.stdout)
+        self.assertTrue(outputs['abs']['ok'], outputs['abs'])
+        self.assertEqual(outputs['abs'], outputs['placeholder'])
+
+    def test_companion_placeholder_errors_are_specific(self):
+        self.commit()
+        base = dict(artifact_type='git_candidate', schema_version='2.0.0', commit=self.git('rev-parse', 'HEAD'), subject_path='plan.md', document_revision='0.1', git_root='<WP>')
+        artifact = self.root / 'artifact.json'
+        artifact.write_text(json.dumps(base), encoding='utf-8')
+        script = str(PLUGIN / 'skills/inhere-doc-workflow/scripts/validate_document.py')
+
+        def errors():
+            result = subprocess.run([sys.executable, script, '--companion', str(artifact)], capture_output=True, text=True, encoding='utf-8', cwd=self.root)
+            return json.loads(result.stdout)['errors']
+
+        self.write_manifest(None)
+        self.assertTrue(errors()[0].startswith('PATH_PLACEHOLDER_UNDECLARED'), errors())
+        self.write_manifest({'WP': '/abs'})
+        self.assertTrue(errors()[0].startswith('PATH_PLACEHOLDER_INVALID'), errors())
+        bare_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(bare_dir.cleanup)
+        bare = Path(bare_dir.name)
+        loose = bare / 'artifact.json'
+        loose.write_text(json.dumps(base), encoding='utf-8')
+        result = subprocess.run([sys.executable, script, '--companion', str(loose)], capture_output=True, text=True, encoding='utf-8', cwd=bare)
+        self.assertTrue(json.loads(result.stdout)['errors'][0].startswith('PATH_PLACEHOLDER_NO_MANIFEST'), result.stdout)
+
+
 if __name__ == '__main__':
     unittest.main()

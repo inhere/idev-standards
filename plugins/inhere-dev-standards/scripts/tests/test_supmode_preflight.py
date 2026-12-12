@@ -159,6 +159,85 @@ class SupmodePreflightTests(unittest.TestCase):
             self.assertEqual(0, completed.returncode, completed.stdout + completed.stderr)
             self.assertTrue(json.loads(completed.stdout)["ok"])
 
+    def _placeholder_workspace(self) -> tuple[Path, dict[str, str], dict[str, str]]:
+        """A plan repository that is also a workspace declaring <CAND>."""
+        absolute = create_plan_candidate("placeholder fixture")
+        root = Path(absolute["git_root"])
+        (root / "standards.json").write_text(json.dumps({
+            "$schema": "inhere-dev-standards://workspace-manifest/v1", "profiles": ["go-tools"],
+            "local_context": [], "exceptions": [], "path_placeholders": {"CAND": "."},
+        }), encoding="utf-8")
+        return root, absolute, {**absolute, "git_root": "<CAND>"}
+
+    def _placeholder_content_and_artifacts(
+        self, absolute: dict[str, str], field: dict[str, str], artifact_candidate: dict[str, str]
+    ) -> tuple[str, list[dict[str, object]]]:
+        text = (PLUGIN_ROOT / "scripts/tests/fixtures/planning-reliability/preparation-cases.json").read_text(encoding="utf-8")
+        artifacts = copy.deepcopy(json.loads(substitute_plan_candidate(text, absolute))["v2_set_cases"][0]["artifacts"])
+        for item in artifacts:
+            item["plan_candidate"] = dict(artifact_candidate)
+        content = (
+            artifact("20", "continue")
+            .replace("Preparation record: NOT_REQUIRED", "Preparation record: preparation-1@1")
+            .replace("Readiness record: NOT_REQUIRED", "Readiness record: readiness-1@1")
+            .replace("Execution authority record: NOT_REQUIRED", "Execution authority record: authority-1@1")
+            .replace(
+                json.dumps(PLAN_CANDIDATE, ensure_ascii=False, separators=(",", ":")),
+                json.dumps(field, ensure_ascii=False, separators=(",", ":")),
+            )
+        )
+        return content, artifacts
+
+    def _run(self, *args: str, cwd: Path | None = None) -> dict[str, object]:
+        completed = subprocess.run(
+            [sys.executable, str(SCRIPT), *args], text=True, encoding="utf-8", capture_output=True,
+            check=False, cwd=cwd,
+        )
+        return json.loads(completed.stdout)
+
+    def test_placeholder_field_and_artifact_set_are_compared_after_expansion(self) -> None:
+        root, absolute, shrunk = self._placeholder_workspace()
+        for field_name, field in (("abs", absolute), ("ph", shrunk)):
+            for set_name, candidate in (("abs", absolute), ("ph", shrunk)):
+                with self.subTest(field=field_name, artifact_set=set_name):
+                    content, artifacts = self._placeholder_content_and_artifacts(absolute, field, candidate)
+                    preflight_path = root / f"pf-{field_name}-{set_name}.md"
+                    set_path = root / f"set-{field_name}-{set_name}.json"
+                    preflight_path.write_text(content, encoding="utf-8")
+                    set_path.write_text(json.dumps(artifacts), encoding="utf-8")
+                    result = self._run(
+                        str(preflight_path), "--expected-fingerprint", "sha256:test",
+                        "--reliability-artifact-set", str(set_path), "--now", "2030-08-05T01:00:00Z",
+                    )
+                    self.assertNotIn("PLAN_CANDIDATE_DRIFT", " ".join(result["errors"]))
+                    self.assertEqual([], result["errors"], result)
+
+    def test_placeholder_expected_plan_git_root_matches_absolute(self) -> None:
+        root, absolute, shrunk = self._placeholder_workspace()
+        _, artifacts = self._placeholder_content_and_artifacts(absolute, absolute, shrunk)
+        path = root / "record.json"
+        path.write_text(json.dumps(artifacts[0]), encoding="utf-8")
+        results = []
+        for git_root in (absolute["git_root"], "<CAND>"):
+            results.append(self._run(
+                "--reliability-artifact", str(path), "--expected-run-id", "run-1",
+                "--expected-plan-git-root", git_root, "--expected-plan-commit", absolute["commit"],
+                "--expected-plan-subject-path", absolute["subject_path"],
+                "--expected-plan-document-revision", absolute["document_revision"],
+                "--now", "2030-08-05T01:00:00Z", cwd=root,
+            ))
+        self.assertEqual(results[0], results[1])
+        self.assertNotIn("PLAN_CANDIDATE_DRIFT", " ".join(results[1]["errors"]))
+        self.assertNotIn("ARTIFACT_SCHEMA_V2_INVALID", " ".join(results[1]["errors"]))
+
+    def test_placeholder_errors_are_reported_by_code(self) -> None:
+        root, absolute, shrunk = self._placeholder_workspace()
+        _, artifacts = self._placeholder_content_and_artifacts(absolute, absolute, dict(shrunk, git_root="<OTHER>/x"))
+        path = root / "undeclared.json"
+        path.write_text(json.dumps(artifacts[0]), encoding="utf-8")
+        result = self._run("--reliability-artifact", str(path), "--expected-run-id", "run-1")
+        self.assertTrue(result["errors"][0].startswith("PATH_PLACEHOLDER_UNDECLARED"), result)
+
     def test_context_equal_40_can_continue(self) -> None:
         self.assertEqual([], self._validate(artifact("40", "continue")))
 
