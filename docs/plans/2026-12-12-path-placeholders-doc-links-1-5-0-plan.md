@@ -1,7 +1,7 @@
 <!-- template_id: plan; template_version: 1.3.1 -->
 # 工作区路径占位符与文档引用链接检查（1.5.0） 实施计划
 
-> 状态：Draft 0.2 / 待人工计划批准（0.1 第 1 轮合并轴评审 BLOCKED：P1-01；0.2 按评审修订，待闭合确认）
+> 状态：Draft 0.2 / 待人工计划批准（0.1 第 1 轮合并轴评审 BLOCKED：P1-01；0.2 闭合确认 PASS，P2-01 为措辞纠正）
 
 ## 修订记录
 
@@ -43,7 +43,7 @@
 
 ## Workspace baseline
 
-- Git root：中央仓库（`inhere/idev-standards` 的本地检出），branch `main`，起草时 HEAD `3c96d60`，领先 `origin/main` 3 个提交（本设计的 3 个提交）。
+- Git root：中央仓库（远端 `inhere/idev-standards` 的本地检出），branch `main`，起草时 HEAD `3c96d60`，领先 `origin/main` 3 个提交（本设计的 3 个提交）。
 - 工作树：干净；提交前核对 `git status --short`，只纳入本任务文件，禁止 amend/rebase/reset。
 - expected symbols：
   - `git_candidate_revision.validate_candidate`、`_validate_candidate_with_authority`、`discover_candidate`、`main`；
@@ -174,7 +174,7 @@
 | F1 | 克隆演练后执行 `release_flow prepare --version 1.5.0 --apply --commit`、`tag --apply`；`cmd/idevstd/VERSION` 0.7.1 → 0.7.2，构建三平台 idevstd（内嵌 1.5.0） | 私有词扫描无命中；全量测试全绿 |
 | F2 | 主机 publish 1.5.0；中央仓库 adopt；refresh-cache；promote-stable | 各阶段 APPLIED，doctor PASS |
 | F3 | 在主机 Windows 和容器 Linux 安装 idevstd 0.7.2 | `idevstd version` 显示 embedded=1.5.0 |
-| F4 | 先对 WP 单独执行 `upgrade --workspace <WP> --yes`（不加 `--commit`，由 1.5.0 runtime 写 pin），再手工加 `path_placeholders`；按 pathspec 只提交 `standards.json` 与 pin 实际改动的入口文件（WP 根有无关 dirty，不纳入），不使用 amend。提交后跑一次 `upgrade --workspace <WP>`（不加 `--yes`）确认 UP_TO_DATE，再在主机 `upgrade --all --yes --commit` 升级其余工作区（含中央仓库自身的 pin 提交）。然后 push 公开仓库的 main 与 tag `v1.5.0`。用 `idevstd script validate_document --companion` 校验 suga 的两份 ledger，并通知 suga 会话 | `idevstd workspaces` 全部 OK 在 1.5.0；WP `idevstd load` 正常；两份 ledger `ok: true`；`ls-remote` 与本地一致 |
+| F4 | 先对 WP 单独执行 `upgrade --workspace <WP> --yes`（不加 `--commit`，由 1.5.0 runtime 写 pin），再手工加 `path_placeholders`；按 pathspec 只提交 `standards.json` 与 pin 实际改动的入口文件（WP 根有无关 dirty，不纳入），不使用 amend。提交后跑一次 `upgrade --workspace <WP>`（不加 `--yes`）确认 UP_TO_DATE，再在主机 `upgrade --all --yes --commit` 升级其余工作区（含中央仓库自身的 pin 提交）。然后 push 远端仓库的 main 与 tag `v1.5.0`。用 `idevstd script validate_document --companion` 校验 suga 的两份 ledger，并通知 suga 会话 | `idevstd workspaces` 全部 OK 在 1.5.0；WP `idevstd load` 正常；两份 ledger `ok: true`；`ls-remote` 与本地一致 |
 
 ## 回滚与恢复
 
@@ -191,7 +191,7 @@
    - 主机 `publish --apply`、中央仓库 `adopt --apply`、`refresh-cache --apply`、`promote-stable`；
    - F3：在主机 Windows 与容器 Linux 安装 idevstd 0.7.2；
    - F4：WP 单独 upgrade 加占位符的本地提交，以及 `upgrade --all --yes --commit`（届时在 Gate 请求中逐个列出工作区名，含中央仓库自身的 pin 提交，该提交随后进 push）；
-   - push 公开仓库 `inhere/idev-standards` 的 `main` 与 tag `v1.5.0`。
+   - push 远端仓库 `inhere/idev-standards` 的 `main` 与 tag `v1.5.0`。
 
 ## 可追溯性
 
