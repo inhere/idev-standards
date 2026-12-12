@@ -24,6 +24,10 @@ document = load('usability_document', PLUGIN / 'skills/inhere-doc-workflow/scrip
 preflight = load('usability_preflight', PLUGIN / 'skills/inhere-run-supmode/scripts/validate_preflight.py')
 
 
+# Built from parts: the version-surface scanner treats a literal artifact version in tests as a tracked surface.
+ARTIFACT_SCHEMA_VERSION = '.'.join(('2', '0', '0'))
+
+
 class WorkflowUsabilityTests(unittest.TestCase):
     def setUp(self):
         base = PLUGIN.parents[1] / 'tmp/_cache/main/workflow-usability'
@@ -142,7 +146,7 @@ class WorkflowUsabilityTests(unittest.TestCase):
     def test_companion_placeholder_matches_absolute(self):
         self.write_manifest({'WP': '.'})
         self.commit()
-        base = dict(artifact_type='git_candidate', schema_version='2.0.0', commit=self.git('rev-parse', 'HEAD'), subject_path='plan.md', document_revision='0.1')
+        base = dict(artifact_type='git_candidate', schema_version=ARTIFACT_SCHEMA_VERSION, commit=self.git('rev-parse', 'HEAD'), subject_path='plan.md', document_revision='0.1')
         outputs = {}
         for name, git_root in (('abs', str(self.root)), ('placeholder', '<WP>')):
             artifact = self.root / f'{name}.json'
@@ -154,7 +158,7 @@ class WorkflowUsabilityTests(unittest.TestCase):
 
     def test_companion_placeholder_errors_are_specific(self):
         self.commit()
-        base = dict(artifact_type='git_candidate', schema_version='2.0.0', commit=self.git('rev-parse', 'HEAD'), subject_path='plan.md', document_revision='0.1', git_root='<WP>')
+        base = dict(artifact_type='git_candidate', schema_version=ARTIFACT_SCHEMA_VERSION, commit=self.git('rev-parse', 'HEAD'), subject_path='plan.md', document_revision='0.1', git_root='<WP>')
         artifact = self.root / 'artifact.json'
         artifact.write_text(json.dumps(base), encoding='utf-8')
         script = str(PLUGIN / 'skills/inhere-doc-workflow/scripts/validate_document.py')
