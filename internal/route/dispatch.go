@@ -47,6 +47,7 @@ var ScriptPaths = map[string]string{
 	"git_candidate_revision":     "scripts/git_candidate_revision.py",
 	"validate_project":           "scripts/validate_project.py",
 	"release_flow":               "scripts/release_flow.py",
+	"rule_lint":                  "scripts/rule_lint.py",
 	"validate_document":          "skills/inhere-doc-workflow/scripts/validate_document.py",
 }
 

@@ -523,3 +523,28 @@ func TestScriptPathMapping(t *testing.T) {
 		t.Fatalf("exec %q want %q", joined(h.execs[0]), want)
 	}
 }
+
+func TestLintForwardsArgsVerbatimAndPassesExit(t *testing.T) {
+	h := newHarness(t)
+	h.exit = 1
+	script := route.PluginScriptPath(h.pluginRoot(), "rule_lint")
+	os.WriteFile(script, []byte("#"), 0o644)
+	args := []string{"--workspace", h.ws, "--staged", "--json", "--rule", "GR104"}
+	if code := h.app.Main(append([]string{"lint"}, args...)); code != 1 {
+		t.Fatalf("lint exit must pass through, got %d %s", code, h.stdout.String())
+	}
+	want := "python3 " + script + " " + strings.Join(args, " ")
+	if len(h.execs) != 1 || joined(h.execs[0]) != want {
+		t.Fatalf("exec %v want %q", h.execs, want)
+	}
+}
+
+func TestLintRuntimeWithoutScriptIsUnsupported(t *testing.T) {
+	h := newHarness(t)
+	if code := h.app.Main([]string{"lint", "--staged"}); code != route.ExitError || h.errorCode(t) != "LINT_RUNTIME_UNSUPPORTED" {
+		t.Fatalf("want LINT_RUNTIME_UNSUPPORTED, got %d %s", code, h.stdout.String())
+	}
+	if !strings.Contains(h.stdout.String(), "把 pin 升到 1.6.0 或更高") || len(h.execs) != 0 {
+		t.Fatalf("message/exec wrong: %s %v", h.stdout.String(), h.execs)
+	}
+}

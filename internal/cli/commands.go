@@ -188,6 +188,8 @@ func (a *App) dispatch(cmd string, o options) (int, error) {
 		return a.trusted(o)
 	case cmd == "script":
 		return a.script(o)
+	case cmd == "lint":
+		return a.lint(o)
 	case loaderCommands[cmd]:
 		return a.loader(cmd, o)
 	default:
@@ -374,6 +376,27 @@ func (a *App) script(o options) (int, error) {
 		return exit, err
 	}
 	return a.execTarget(p, route.PluginScriptPath(sel.PluginRoot, name), forward), nil
+}
+
+// lint forwards to the selected release's rule_lint.py with the caller's
+// arguments untouched; the script's exit code (0 clean, 1 error findings,
+// 2 config/tool error) is passed through. A runtime without the script is
+// reported as LINT_RUNTIME_UNSUPPORTED so hooks can tell it from a lint run.
+func (a *App) lint(o options) (int, error) {
+	if o.sawRelease {
+		_, err := a.plan("lint", o)
+		return 0, err
+	}
+	p, sel, exit, err := a.selected("lint", o, "universal")
+	if err != nil || sel == nil {
+		return exit, err
+	}
+	script := route.PluginScriptPath(sel.PluginRoot, "rule_lint")
+	if st, sErr := os.Stat(script); sErr != nil || st.IsDir() {
+		return 0, &route.Error{Code: "LINT_RUNTIME_UNSUPPORTED",
+			Message: fmt.Sprintf("工作区 pin 的 runtime %s 不含 lint；把 pin 升到 1.6.0 或更高", p.release)}
+	}
+	return a.execTarget(p, script, o.rest), nil
 }
 
 // splitScriptArgs separates `[routing flags] <name> [verbatim args]`.
@@ -681,6 +704,7 @@ Loader subcommands (passed verbatim to the pinned release's standards.py):
 Other subcommands:
   trusted [-- <launcher args>]   dispatch via the release Locator exec-trusted
   script <name> [args...]        run a tracked Plugin script (whitelisted)
+  lint [args...]                 run the selected release's rule_lint.py (exit 0 clean, 1 errors, 2 tool error)
   locate                         print the Locator runtime-selection JSON
   releases                       list strict-SemVer releases under the root
   which                          print the routing plan without executing
