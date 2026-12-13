@@ -33,3 +33,5 @@ description: 强制：工作区可见 standards.json 时，本 Skill 须在回�
 - Claude tracked `trusted_launcher.py`：[Trusted Launcher 合同](references/trusted-launcher-contract.md)
 
 按需 reference 缺失即停；`STANDARDS_RELEASE_REQUIRED` 等错误 fail closed；Trusted 仅认 verify_trusted_launcher_evidence.py 成功，禁止静默回退；不晋级、安装、改 Git 或扩权。
+
+提交前运行 `idevstd lint --staged`（装了 hook 时自动运行），Agent 不得使用 `--no-verify` 跳过。

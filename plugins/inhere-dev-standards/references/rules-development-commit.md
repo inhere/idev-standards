@@ -4,9 +4,13 @@
 
 使用 Git worktree 开发时，在对应项目 `.worktrees` 目录创建分支；合并回主目录后清理开发分支，并提醒完成合并。
 
-## SR1206 Commit 风格
+## SR1206 Commit 风格（lint：error）
 
 Git 提交信息使用 `feat:`、`fix:`、`docs:`、`test:`、`refactor:` 等前缀，可按模块增加 scope。
+
+```json idevstd-check
+{"kind":"commit_message","params":{"regex":"^[a-z]+(\\([^)]+\\))?!?: \\S"},"level":"error","fix":"首行改为 type(scope): 说明","examples":{"fail":[{"message":"update stuff"}],"pass":[{"message":"feat(x): add y"}]}}
+```
 
 ## SR1211.1 原子提交的校验与 lifecycle 排除
 

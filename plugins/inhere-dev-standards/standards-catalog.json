@@ -363,6 +363,30 @@
     }
   ],
   "rule_policies": {
+    "GR104": {
+      "override_types": [
+        "scope_exclude",
+        "parameter_override"
+      ],
+      "parameters": {
+        "max": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "GR107": {
+      "override_types": [
+        "scope_exclude"
+      ],
+      "parameters": {}
+    },
+    "GR109": {
+      "override_types": [
+        "scope_exclude"
+      ],
+      "parameters": {}
+    },
     "SR1204": {
       "override_types": [
         "scope_exclude"

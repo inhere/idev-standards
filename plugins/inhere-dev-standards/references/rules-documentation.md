@@ -8,13 +8,21 @@
 
 设计文档避免繁琐描述和重复赘述，围绕核心需求表达。
 
-## SR1103 修订记录
+## SR1103 修订记录（lint：warn）
 
 方案文档顶部维护修订记录，至少包含版本、日期、修改人和调整说明；重大决策必须留痕。
 只有文档语义发生变化时才新增版本：语义包括目标、范围、决策、流程、约束、验收或其他会改变读者
 理解/执行结果的内容。纯 identity、provenance 或其他元数据纠正（例如 candidate/path/commit、作者、
 日期、状态标识或格式性字段的校正）不新增版本、不重开修订轮次；在原版本对应的 Git 变更或进度记录中
 保留可追溯说明即可。若一次修改同时包含语义变化与 identity 纠正，版本只因前者递增，摘要仅描述语义变化。
+
+```json idevstd-check
+{"kind":"command","files":["**/docs/design/*.md"],"params":{"argv":["skills/inhere-doc-workflow/scripts/validate_document.py","--kind","design","{file}"],"output_regex":"^\\s*\"(?P<message>[A-Z][A-Z_]+[^\"]*)\",?$"},"level":"warn","fix":"按 validator 提示修正文档"}
+```
+
+```json idevstd-check
+{"kind":"command","files":["**/docs/plans/*.md"],"params":{"argv":["skills/inhere-doc-workflow/scripts/validate_document.py","--kind","plan","{file}"],"output_regex":"^\\s*\"(?P<message>[A-Z][A-Z_]+[^\"]*)\",?$"},"level":"warn","fix":"按 validator 提示修正文档"}
+```
 
 ## SR1104 后端详细方案骨架
 

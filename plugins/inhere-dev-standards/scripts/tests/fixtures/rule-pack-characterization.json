@@ -64,7 +64,7 @@
       "warnings",
       "workspace_root"
     ],
-    "payload_sha256": "3978a11980ff25b1c910797a3030a078e0b8e40135767e207279b4ee4d920cfc",
+    "payload_sha256": "5197d88d85430d6aa13e3d4163d096d037329897c84d24fca7b70c07a9ceef00",
     "probe_keys": [
       "action",
       "binding_status",
@@ -84,7 +84,7 @@
       {
         "kind": "rule",
         "path": "references/rules-documentation.md",
-        "sha256": "sha256:cfb0560049980a5ea1d66a66f37438b19245bd17a1c582e8c72a9ef92d5bb22e"
+        "sha256": "sha256:4b2e443b11f4ac681d04e8c247a914b749f1aeae5b9941c9c9ab8c2a1e723a62"
       },
       {
         "kind": "rule",
@@ -104,7 +104,7 @@
       {
         "kind": "rule",
         "path": "references/rules-go.md",
-        "sha256": "sha256:eb58a4675316a3df58d3c5d55e237f7f0ffc4315dd811393a227b73a9950c7a4"
+        "sha256": "sha256:035c1db17d38c194d05da108c15f6275b53ffa617374a2af561f29c3e49fd07e"
       },
       {
         "kind": "local_context",
@@ -114,7 +114,7 @@
       {
         "kind": "skill",
         "path": "skills/inhere-doc-workflow/SKILL.md",
-        "sha256": "sha256:6504e9775a967d35f540045f7d21681c49964ebb55ba8ab3dd16c06a69786393"
+        "sha256": "sha256:d4dd116de134985228afe1a6938cc76fdb742fe4a74ff131815a437555fceee8"
       },
       {
         "kind": "skill",
@@ -332,7 +332,7 @@
       "warnings",
       "workspace_root"
     ],
-    "payload_sha256": "36a26bcebecf713bc288ebec12f3bdd4bea9a2c8c211b5aee6e5ffaabaab3e59",
+    "payload_sha256": "fdf93d52780d3c92b80bd88f6893b763ac36f85fa64c7df480083adeca8e0cd0",
     "probe_keys": [
       "action",
       "binding_status",
@@ -372,7 +372,7 @@
       {
         "kind": "rule",
         "path": "references/rules-development-commit.md",
-        "sha256": "sha256:ab931dd88169d3cfafda02a50aceaa6046c916604a559b15763d7d0b8ae33c5a"
+        "sha256": "sha256:a0fa5377255ed27c37b054bb0274e09dcf061962d688452ce2d631567582ccc6"
       },
       {
         "kind": "rule",
@@ -387,7 +387,7 @@
       {
         "kind": "rule",
         "path": "references/rules-go.md",
-        "sha256": "sha256:eb58a4675316a3df58d3c5d55e237f7f0ffc4315dd811393a227b73a9950c7a4"
+        "sha256": "sha256:035c1db17d38c194d05da108c15f6275b53ffa617374a2af561f29c3e49fd07e"
       },
       {
         "kind": "local_context",
@@ -476,7 +476,7 @@
       "warnings",
       "workspace_root"
     ],
-    "payload_sha256": "696d5ada12b994fb073850ee660854078fec57195c2c11fe6e3d5d489e897765",
+    "payload_sha256": "286e56610bb19e8a225622e333edaf967c47874984eaadff05c9aeb7cbd3e396",
     "probe_keys": [
       "action",
       "binding_status",
@@ -496,7 +496,7 @@
       {
         "kind": "rule",
         "path": "references/rules-documentation.md",
-        "sha256": "sha256:cfb0560049980a5ea1d66a66f37438b19245bd17a1c582e8c72a9ef92d5bb22e"
+        "sha256": "sha256:4b2e443b11f4ac681d04e8c247a914b749f1aeae5b9941c9c9ab8c2a1e723a62"
       },
       {
         "kind": "rule",
@@ -521,7 +521,7 @@
       {
         "kind": "skill",
         "path": "skills/inhere-doc-workflow/SKILL.md",
-        "sha256": "sha256:6504e9775a967d35f540045f7d21681c49964ebb55ba8ab3dd16c06a69786393"
+        "sha256": "sha256:d4dd116de134985228afe1a6938cc76fdb742fe4a74ff131815a437555fceee8"
       },
       {
         "kind": "skill",
@@ -739,7 +739,7 @@
       "warnings",
       "workspace_root"
     ],
-    "payload_sha256": "aee67135e1daae2ef2daec87fe61edcf7499abaa108c69a633994a7b168a80a3",
+    "payload_sha256": "198f3ff7a0279bc38925901241dfaac3a10f9a4209a29b21adedd60869f8d166",
     "probe_keys": [
       "action",
       "binding_status",
@@ -779,7 +779,7 @@
       {
         "kind": "rule",
         "path": "references/rules-development-commit.md",
-        "sha256": "sha256:ab931dd88169d3cfafda02a50aceaa6046c916604a559b15763d7d0b8ae33c5a"
+        "sha256": "sha256:a0fa5377255ed27c37b054bb0274e09dcf061962d688452ce2d631567582ccc6"
       },
       {
         "kind": "rule",

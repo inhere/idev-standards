@@ -88,3 +88,5 @@ idevstd script validate_document --kind <design|plan|review|runbook> <document-p
 没有 `idevstd` 时回退为直接运行 `python <plugin-root>/skills/inhere-doc-workflow/scripts/validate_document.py`（参数相同）。
 
 拆分文档使用 `--kind split-index` 验证索引（分卷计划用 `--kind plan` 验证主计划、`--kind plan-part` 验证子计划），并按类型验证每个子文档。解决所有报告错误后才能称文档完成。报告路由路径、所选合同/模板版本、验证结果，以及仍待处理的人工计划 Gate。
+
+提交前运行 `idevstd lint --staged`（装了 hook 时自动运行），Agent 不得使用 `--no-verify` 跳过。
