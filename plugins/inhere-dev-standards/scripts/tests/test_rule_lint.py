@@ -118,7 +118,7 @@ class ParseTests(LintCase):
     def test_parse_runs_under_isolated_python(self) -> None:
         self.setup_rules("## LR001 a\n" + block(
             {"kind": "max_lines", "files": ["*"], "level": "warn", "params": {"max": 3}}))
-        done = subprocess.run([sys.executable, "-I", str(SCRIPT), "--workspace", str(self.ws), "--list", "--json"],
+        done = subprocess.run([sys.executable, "-I", str(SCRIPT), "--workspace", str(self.ws), "--list", "--json", "--rule", "LR001"],
                               cwd=self.root, env=clean_env(), capture_output=True, text=True)
         self.assertEqual(0, done.returncode, done.stderr)
         self.assertEqual("LR001", json.loads(done.stdout)["rules"][0]["rule_id"])
@@ -243,27 +243,29 @@ class KindsTests(LintCase):
         self.assertEqual([("b.txt", 0)], [(f["path"], f["line"]) for f in data["findings"]])
 
     def test_kinds_commit_message_and_only_commit_arguments(self) -> None:
+        # Central rules (e.g. SR1206) carry check blocks too; look only at this test's rules.
+        only = ("--rule", "LR001", "--rule", "LR002")
         commit = {"kind": "commit_message", "level": "error", "params": {"regex": r"^[a-z]+(\([^)]+\))?!?: \S"}}
         self.setup_rules(rule("LR001", commit) + rule("LR002", max_lines(1)))
         repo = self.init_repo()
         self.write("a.txt", "1\n2\n3\n")
         msg = self.write("msg.txt", "bad subject\n\n# comment\n# ------------------------ >8 ------------------------\nfeat: x\n")
-        code, data = self.run_lint("--commit-msg-file", str(msg))
+        code, data = self.run_lint(*only, "--commit-msg-file", str(msg))
         self.assertEqual((1, ["LR001"]), (code, [f["rule_id"] for f in data["findings"]]))  # no file checks ran
         msg.write_text("# c\nfeat(core): ok\n# ------------------------ >8 ------------------------\nzzz\n", encoding="utf-8")
-        self.assertEqual(0, self.run_lint("--commit-msg-file", str(msg))[0])
+        self.assertEqual(0, self.run_lint(*only, "--commit-msg-file", str(msg))[0])
         for text in ('Merge branch "x"', 'Revert "feat: x"', "fixup! feat: x", "squash! y"):
             msg.write_text(text + "\n", encoding="utf-8")
-            self.assertEqual(0, self.run_lint("--commit-msg-file", str(msg))[0], text)
+            self.assertEqual(0, self.run_lint(*only, "--commit-msg-file", str(msg))[0], text)
         git(repo, "add", "-A")
         git(repo, "commit", "-q", "-m", "feat: fine")
         self.write("b.txt", "x")
         git(repo, "add", "-A")
         git(repo, "commit", "-q", "-m", "no prefix")
-        code, data = self.run_lint("--commits", "HEAD~1..HEAD")
+        code, data = self.run_lint(*only, "--commits", "HEAD~1..HEAD")
         self.assertEqual((1, 1), (code, len(data["findings"])))
         # Range arguments and a scope together run both families.
-        code, data = self.run_lint("--commits", "HEAD~1..HEAD", "--all")
+        code, data = self.run_lint(*only, "--commits", "HEAD~1..HEAD", "--all")
         self.assertEqual({"LR001", "LR002"}, {f["rule_id"] for f in data["findings"]})
 
     def test_kinds_rule_filter(self) -> None:
@@ -500,7 +502,7 @@ class SelfTestTests(LintCase):
 
     def test_selftest_passes_without_a_git_repository_and_cleans_up(self) -> None:
         self.setup_rules(rule("LR001", self.sample()))
-        code, data = self.selftest()
+        code, data = self.selftest("--rule", "LR001")  # central rules carry examples too
         self.assertEqual((0, 1, 2), (code, data["checks"], data["examples"]))
         self.assertEqual([], self.leftovers())
         self.assertFalse((self.ws / ".git").exists())
