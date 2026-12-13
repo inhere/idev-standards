@@ -284,7 +284,7 @@
 - 文件: 只写本仓 `tmp/lint-1-6/`（不提交）
 - 动作:
   - 在干净 HEAD 上跑 `python3 scripts/run_tests.py` 与 `go test ./...`；
-  - 用工作树引擎对本仓 `--all` 与 WP 根仓库 `--all` 跑一遍，结果存档；
+  - 用工作树引擎对本仓与 WP 根仓库各跑一次 `--all`，结果存档。两者的 manifest 都 pin 了 1.5.0 的 release 与 revision，工作树 runtime 的 pin 一致性检查会拒绝，所以在 `tmp/lint-1-6/` 下 `git clone` 两个仓库，删除克隆中 `standards.json` 的 `standards_release` 与 `standards_revision`（现有测试的 manifest 同样不 pin），WP 克隆再加上 F5 将要提交的 `local_rules` 与规则文件，然后在克隆上运行；
   - Windows 主机上的 hook 真实提交放到 F3 之后执行（见 F3）：发布前没有可被 pin 的 1.6.0 runtime，临时仓库无法绑定到工作树版本。V1 阶段该项记为 `UNVERIFIED_REAL_ENV`。
 - 验证: 全量 0 失败；两份存档中 `error` 级发现为 0 或均已在进度中说明处理方式。
 - 完成标准: S1、S2、S4–S6 有可复查的存档；S3 的容器侧由 C2 用例覆盖，Windows 侧待 F3。
