@@ -23,7 +23,7 @@
 
 ## 背景与目标
 
-suga、xhen 是公开 GitHub 仓库，用户要求文档里不出现本机工作区路径。suga 会话把 `docs/review/` 下 ledger 的 230 处 `git_root` 从 `/d/work/inhere/my-tools-dev/...` 改成 `<WP>/...` 后，`validate_document --companion` 全部报 `ARTIFACT_SCHEMA_V2_INVALID`；换回绝对路径即通过（issue `my-tools-up96`）。
+suga、xhen 是公开 GitHub 仓库，用户要求文档里不出现本机工作区路径。suga 会话把 `docs/review/` 下 ledger 的 230 处 `git_root` 从 本机工作区绝对路径 改成 `<WP>/...` 后，`validate_document --companion` 全部报 `ARTIFACT_SCHEMA_V2_INVALID`；换回绝对路径即通过（issue `my-tools-up96`）。
 
 用户的另一处反馈：生成的设计、计划文档里，大量对仓库内文档的引用写成了行内代码，无法点击跳转。例如 suga 的 design/plan 里写成行内代码的 `.md` 路径有 599 处，写成链接的只有 20 处。
 
