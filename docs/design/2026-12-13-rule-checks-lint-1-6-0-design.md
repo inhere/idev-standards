@@ -1,13 +1,14 @@
 <!-- template_id: design; template_version: 1.2.0 -->
 # 规则落到命令：声明式规则检查与 idevstd lint（1.6.0） 设计
 
-> 状态：Draft 0.1 / 待人工计划批准
+> 状态：Draft 0.2 / 待人工计划批准
 
 ## 修订记录
 
 | 版本 | 日期 | 作者 | 摘要 |
 |---|---|---|---|
 | 0.1 | 2026-12-13 | Claude | 初稿（发散模式，含候选方向与待确认事项） |
+| 0.2 | 2026-12-13 | Claude | 补充“本地规则（local_rules）”一节：文件位置、加载、编号、豁免、嵌套仓库与新增规则流程 |
 
 > 仅语义变化递增版本；纯 identity/provenance/元数据纠正沿用原版本，并在 Git/进度记录中留痕。
 
@@ -99,7 +100,7 @@ idevstd lint [--changed | --staged | 路径…] ──► 引擎：按 kind 执�
    - ★ A：检查块嵌在规则正文后面（`` ```json idevstd-check ``）。规则文字与检查一起评审、一起发版；删除规则时检查也随之删除，不会漂移。
    - B：集中写在一个 `checks.json` 里，用规则编号关联。查找方便，但规则和检查会分开演化。
 2. 新增规则的路径（对应 G4）
-   - 工作区本地：在 manifest 中新增 `local_rules: ["docs/rules/local-rules.md"]`。文件写法与中央规则相同，编号前缀为 `LR`；Loader 把它当规则文字加载，lint 读取其中的检查块。不发任何版本，改文件即生效。★
+   - 工作区本地：在 manifest 中新增 `local_rules`，指向工作区内的规则文件，编号前缀为 `LR`。不发任何版本，改文件即生效。细节见下文“本地规则（local_rules）”。★
    - 规则包：在包内规则后加检查块，经包的 tag 和 publish、工作区 `pack update` 生效，不需要为核心发版。
    - 中央规则：随核心发版。
 3. 检查种类（引擎内置，首版只做 5 种）★
@@ -112,6 +113,77 @@ idevstd lint [--changed | --staged | 路径…] ──► 引擎：按 kind 执�
 5. 引擎位置：放在 runtime 的 `scripts/rule_lint.py`（标准库实现），由 `idevstd lint` 转发给 `idevstd script rule_lint`。模块选择复用 Loader 的 profile 与 `load_for` 逻辑，但不按任务类型过滤：lint 检查所有已绑定的规则。★
 
 代码组织：引擎与 `validate_document.py`、`git_candidate_revision.py` 并列，放在 `plugins/inhere-dev-standards/scripts/`；Go 侧只在 `internal/cli` 增加 `lint` 子命令转发与 `hooks install --git`。参照 1.4.1 的 hooks 实现方式。
+
+## 本地规则（local_rules）
+
+已核实的现状（`standards.py`）：
+- `local_context` 的每个文件经 `safe_join` 限定在工作区内，缺失时报 `WORKSPACE_MANIFEST_INVALID`；整文件作为资源投递给每个任务，并计入工作区指纹。
+- 规则编号由 `RULE_ID_PATTERN = (?:SR|GR|JR|FR|PR)\d+(?:\.\d+)?` 识别，目前没有 `LR`。
+- `apply_exceptions` 只允许 catalog `rule_policies` 中为该规则声明过的 `override_types`；没有 policy 的规则不能加豁免。
+
+### 声明与文件位置
+
+```json
+"local_rules": ["docs/rules/local-rules.md"]
+```
+
+- 值为工作区相对路径数组，元素唯一、非空；路径校验与 `local_context` 相同（`safe_join`，文件必须存在）。
+- 建议默认位置为 `docs/rules/local-rules.md`，一个文件起步；规则多了再按主题拆成多个文件。
+- `idevstd init` 不自动创建该文件；runtime 提供 `templates/local-rules.md` 样例（含一条带检查块和一条纯文字的示例规则）。
+
+### 文件写法
+
+与规则包规则文件相同：每条规则一个二级标题 `## LR001 标题`，下面写正文，可选地跟一个 `` ```json idevstd-check `` 块。
+
+~~~~markdown
+# 本工作区规则
+
+## LR001 测试断言不用已弃用的 testutil/assert
+
+单元测试导入 `github.com/gookit/goutil/x/assert`，不再导入 `testutil/assert`。
+```json idevstd-check
+{"kind":"forbid_pattern","files":["**/*_test.go"],
+ "params":{"regex":"\"github.com/gookit/goutil/testutil/assert\"","scope":"line"},
+ "level":"warn","fix":"改为 github.com/gookit/goutil/x/assert",
+ "examples":{"fail":[{"path":"a_test.go","content":"import \"github.com/gookit/goutil/testutil/assert\""}],
+             "pass":[{"path":"a_test.go","content":"import \"github.com/gookit/goutil/x/assert\""}]}}
+```
+~~~~
+
+- 编号：`LR` 加数字（允许 `LR001.1` 子条），在所有本地规则文件中唯一。本地文件里出现非 `LR` 编号，或中央 / 规则包里出现 `LR` 编号，都报 `LOCAL_RULES_INVALID`。
+- 不带检查块的纯文字规则同样允许，用来写不适合放进 `workspace.md` 的本地约定，并获得可引用的编号。
+- 检查块里的 `files` glob 相对于 manifest 所在目录。
+
+### 加载
+
+- Loader：`RULE_ID_PATTERN` 增加 `LR`；用 `extract_rules` 解析本地规则文件，以 `local:<相对路径>` 为来源模块并入 `all_rules`，所以会出现在 `effective_rules` 中，豁免也能引用到。
+- 投递：每个任务都投递，不按任务过滤，资源类型为 `local_rule`，计入工作区指纹。所以编辑文件后，下次 `load` 得到 DELTA，`resolve --response verify` 报不一致，不需要额外的缓存失效机制。
+- 冲突：本地规则不能放宽中央或规则包规则，冲突时以核心为准；投递时附带一行说明，与 `pack_notice` 的处理相同。放宽只能走 `exceptions`。
+- 检查块不投递给模型：渲染资源时把检查块替换为标记 `（lint：warn）` 或 `（lint：error）`，资源哈希按渲染后的字节计算。中央和规则包规则也照此处理，避免 `examples` 占用上下文。计划阶段要核实这对 Trusted Launcher bundle 的哈希约定有没有影响。
+- lint：`rule_lint.py` 读取同一组文件里的检查块，不经过任务过滤。
+
+### 豁免
+
+- 本地规则默认允许 `scope_exclude` 与 `parameter_override`（工作区自己负责）；`parameter_override` 的键必须是该检查块 `params` 中已有的键。
+- 中央规则加上检查块时，需要在 catalog `rule_policies` 中同时声明允许的豁免类型（例如 GR104 允许 `scope_exclude`），否则工作区无法对其加豁免。
+
+### 嵌套仓库
+
+WP 根下有很多独立 git 仓库。规则的生效范围沿用 Loader 的绑定规则：
+- 没有自己 `standards.json` 的子仓库向上找到 WP manifest，使用 WP 的本地规则；
+- 有自己 manifest 的子仓库只用自己的规则。
+
+pre-commit hook 按仓库安装；hook 把暂存文件路径换算为相对 manifest 目录的路径后再匹配 glob。
+
+### 新增或修改一条本地规则
+
+1. 用 `idevstd lint --list` 查看已用编号，在 `docs/rules/local-rules.md` 末尾写 `## LR00N 标题` 和正文。
+2. 需要程序检查时，加检查块：选 kind，写 `files` 与 `params`，至少一个 `fail` 例子和一个 `pass` 例子，`level` 先用 `warn`。
+3. `idevstd lint --self-test`：校验检查块 schema 并逐例验证。
+4. `idevstd lint --rule LR00N --all`：查看现有代码命中情况，修复存量问题或在 manifest 中加豁免。
+5. 提交。下次 `load` 时规则生效，pre-commit 开始检查；观察一段时间、误报可以接受后，把 `level` 改为 `error`。
+
+修改或删除规则也只是编辑这个文件，不涉及 idevstd 发版。首版不提供 `idevstd lint new` 脚手架，用样例模板代替（SR1405.1）。
 
 ## 关键流程
 
@@ -150,7 +222,7 @@ idevstd lint [--changed | --staged | 路径…] ──► 引擎：按 kind 执�
 建议结论（待用户确认 Q1–Q5 后定稿）：
 - D1：检查块嵌在规则正文后（方向 1A）。
 - D2：首版只做 5 种检查，`examples` 自测为必需项：没有 `fail` 例子的检查块报 `LINT_CHECK_UNTESTED`。
-- D3：新增 manifest 字段 `local_rules`，本地规则编号为 `LR<数字>`。
+- D3：新增 manifest 字段 `local_rules`，本地规则编号为 `LR<数字>`；每个任务都投递，计入指纹，默认允许两类豁免（详见“本地规则（local_rules）”）。
 - D4：豁免只走 manifest 的 `exceptions`，不支持行内注释豁免，避免 Agent 自行添加豁免。
 - D5：默认触发点为 git pre-commit（T1）；T3 和 T4 deferred。
 - D6：新检查默认为 `warn`，观察后由规则作者改为 `error`。GR104、SR1206 这类确定性检查可以直接用 `error`。
