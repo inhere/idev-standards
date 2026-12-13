@@ -1,12 +1,13 @@
 <!-- template_id: plan; template_version: 1.3.1 -->
 # 规则落到命令：声明式规则检查与 idevstd lint（1.6.0） 实施计划
 
-> 状态：Draft 0.2 / 待人工计划批准
+> 状态：Draft 0.3 / 待人工计划批准
 
 ## 修订记录
 
 | 版本 | 日期 | 作者 | 摘要 |
 |---|---|---|---|
+| 0.3 | 2026-12-13 | Claude | 闭合确认纠正：B3 完成标准改在去 pin 克隆上运行（N-01）；`consumer_mode` 只作用于规则包（N-02）；未捕获异常统一退出码 2（N-03）；`output_regex` 无匹配时回退为末行（S-1）；F3 写出临时仓库 manifest 全文（S-3） |
 | 0.2 | 2026-12-13 | Claude | 第 1 轮评审：SR1103 改为逐文件执行 `{file}` 并定为 `warn`（P1-01、P1-04）；Windows hook 真实提交移到 F3 之后、临时仓库自带 manifest（P1-02）；hook 只在退出码 1 时阻断（P1-03）；WP 装 hook 单列 Gate 并写明影响（P1-04）；前置统计补 SR1103、SR2002、WP 提交信息（P1-05）；契约版本不升列为偏离（P1-06）；`command` 读工作树列为偏离（P1-07）；补全 I1 签名与 `mutating=False`（P1-08）；检查块解析只在 Loader 一处、schema 按 `kind` 分支（P1-09）；中央或规则包出现 LR 编号报错（P1-10）；正则按规则分进程（P1-11）；只给提交参数时只跑提交检查（P1-12）；hook 目录取绝对路径并补子模块用例（P1-13）；自测直接枚举例子文件并进全量测试（P1-14）；投递分支显式处理（P1-15）；`-I` 下自行设置导入路径（P1-16）；SR2002 定为 `warn`（P1-17）；规则包 `main` 推送、policy 带 `parameters`（P1-18）；补全可追溯表（P1-19）；GR107 改为 `**/cmd/*/main.go`、150 行 |
 | 0.1 | 2026-12-13 | Claude | 初稿 |
 
@@ -70,7 +71,7 @@
   - 资源类型 `local_rule`，路径与 `local_context` 相同（绝对路径），计入 `workspace_fingerprint_paths`；`_required_resource` 的错误码映射与 `_semantic_resource_payloads` 都加与 `local_context` 同样的显式分支；投递时附带一行说明“本地规则：与核心规则冲突时以核心为准。”（同 `pack_notice` 的写法，资源类型 `local_notice`）；
   - 输出新增可选字段 `local_rule_files`；`agent-resolution-output.schema.json` 的 kind 枚举（约 143 行）加 `local_rule`，`trusted-launcher-bundle.schema.json` 的 role 枚举加 `local_rule`；`context-delivery-output` 不枚举资源类型，不改。
   - 契约版本号不升（偏离设计“提升对应契约版本号”）：现状 `resolver-output/v1` 已带可选的 `pack_rule_files`、`agent-resolution-output/v2` 已为 `pack_rule` 单设分支，同一契约内加可选字段与枚举项的形态与之相符；升版本会牵动所有消费方与夹具，超出本版范围。列入人工 Gate 第 1 项的偏离披露。
-- I3 lint 的规则来源：`standards.collect_lint_sources(workspace) -> dict`，返回 `bound`、`workspace_root`（manifest 目录）、`rule_files: [{path, origin: core|pack|local, base_dir}]`、`effective_rules`（按编号索引）、`warnings`。选择模块时 `classes` 取全部非内部任务类；`_load_rule_pack` 与 `apply_exceptions` 都传 `mutating=False`；`consumer_mode=True`；pin 一致性检查照常执行（当前 runtime 与 pin 不符时抛 `SESSION_FINGERPRINT_CHANGED`）；unbound 时走 `default_release`、只返回基线模块。复用 I1 与 I2，不复制选择逻辑。
+- I3 lint 的规则来源：`standards.collect_lint_sources(workspace) -> dict`，返回 `bound`、`workspace_root`（manifest 目录）、`rule_files: [{path, origin: core|pack|local, base_dir}]`、`effective_rules`（按编号索引）、`warnings`。选择模块时 `classes` 取全部非内部任务类；`_load_rule_pack` 与 `apply_exceptions` 都传 `mutating=False`；`consumer_mode=True` 只传给 `_load_rule_pack`，不对核心调用 `_require_runtime_release`（lint 不做核心 runtime 身份检查，源码检出上也能运行）；pin 一致性检查照常执行（当前 runtime 与 pin 不符时抛 `SESSION_FINGERPRINT_CHANGED`）；unbound 时走 `default_release`、只返回基线模块。复用 I1 与 I2，不复制选择逻辑。
 - I4 引擎 `plugins/inhere-dev-standards/scripts/rule_lint.py`（标准库），CLI：
 
   ```text
@@ -82,7 +83,7 @@
   ```
 
   - 范围参数与提交参数至少给一个。只给提交参数时只跑 `commit_message` 检查（commit-msg hook 的用法）；只给范围参数时不跑提交检查。`--commit-msg-file` 读取时去掉以 `#` 开头的行和 `# ------------------------ >8 ------------------------` 之后的内容（`git commit -v`）。
-  - 退出码：0 无 `error` 发现；1 有 `error` 发现；2 配置或用法错误（`LINT_CHECK_INVALID`、`LINT_CHECK_UNTESTED`（自测时）、Loader 的 `StandardsError`）。
+  - 退出码：0 无 `error` 发现；1 有 `error` 发现；2 配置或用法错误（`LINT_CHECK_INVALID`、`LINT_CHECK_UNTESTED`（自测时）、Loader 的 `StandardsError`）。`main` 捕获所有未预期异常，打印 `LINT_INTERNAL_ERROR` 后以 2 退出，避免 Python 默认的退出码 1 被 hook 当成发现。
   - `--json` 输出：`{"ok": bool, "findings": [{"rule_id", "level", "path", "line", "message", "fix"}], "diagnostics": [{"code", "level", "message"}]}`；人读输出每条一行 `LEVEL RULE path:line message（修复：fix）`，末尾一行计数。`LINT_*` 诊断的文案归引擎所有。
   - 检查块解析：复用 I2 的 `extract_rule_checks`（非法时报 `LINT_CHECK_INVALID`）；一条规则的多个检查块各自独立执行（SR1103 要分别检查 design 与 plan）。
   - `rule-check.schema.json`：顶层按 `kind` 的 `const` 做 `oneOf`，每个分支固定该 kind 的 `params` 形状，避免 `params` 级 `oneOf` 在 `{"regex": …}` 上同时命中两支。
@@ -94,7 +95,7 @@
     - `forbid_pattern`：`params.regex`、`params.scope`（`line`|`file`），`line` 每个命中行一条，`file` 报第一个命中位置；
     - `require_pattern`：`params.regex`，只支持 `scope=file`，整文件无命中时报一条（行号 0）；
     - `commit_message`：`params.regex` 对首行 `re.search`；以 `Merge `、`Revert "`、`fixup! `、`squash! ` 开头的信息跳过；
-    - `command`：`params.argv`（字符串数组）。`{files}` 展开为全部匹配路径、执行一次；`{file}` 对每个匹配路径各执行一次。路径以仓库根为基准（`cwd` 是仓库根）。无匹配时不执行。退出码 1 视为发现：有 `params.output_regex`（命名组 `path`、`line`、`message`）时按行解析，缺 `path` 组时取当次的 `{file}`；无 `output_regex` 时报一条、消息取输出末行。其他非零退出码报 `LINT_COMMAND_FAILED`（`warn`），不算发现。
+    - `command`：`params.argv`（字符串数组）。`{files}` 展开为全部匹配路径、执行一次；`{file}` 对每个匹配路径各执行一次。路径以仓库根为基准（`cwd` 是仓库根）。无匹配时不执行。退出码 1 视为发现：有 `params.output_regex`（命名组 `path`、`line`、`message`）时按行解析，缺 `path` 组时取当次的 `{file}`；无 `output_regex`，或有 `output_regex` 但一行都没匹配上时，报一条、消息取输出末行。其他非零退出码报 `LINT_COMMAND_FAILED`（`warn`），不算发现。
   - 正则执行：每条带正则的检查块一个子进程，经 `subprocess` 运行 `python -I rule_lint.py --regex-worker`（stdin 传该检查块与文件内容的 JSON），每个子进程超时默认 10 秒（`--timeout`）。超时时终止该子进程，报 `LINT_CHECK_TIMEOUT`，消息含规则编号，级别取该检查块的 `level`。单文件超过 1 MiB 或任一行超过 10000 字符时跳过该文件，报 `warn`。
   - 豁免：从 `effective_rules` 取 `excluded_scopes`（命中路径的发现丢弃）与 `parameters`（执行前覆盖 `params` 同名键）；过期例外由 I3 的 warnings 识别，lint 不应用它并报 `LINT_EXCEPTION_EXPIRED`（`warn`）。
   - 标记：规则标题含 `（lint：error）` 或 `（lint：warn）` 时，必须与其所有检查块中最高的 `level` 一致，否则报 `LINT_MARKER_MISMATCH`（`warn`）；有检查块但没有标记同样报。
@@ -228,7 +229,7 @@
   - 四种检查的命中与不命中；merge 信息跳过；`--commit-msg-file` 去掉注释行与 scissors 段；只给提交参数时不跑文件检查；
   - `scope_exclude` 丢弃发现、`parameter_override` 改阈值、过期例外不生效并报 `LINT_EXCEPTION_EXPIRED`；
   - 标记不一致报 `LINT_MARKER_MISMATCH`；
-  - 退出码 0/1/2 与 JSON 字段。
+  - 退出码 0/1/2 与 JSON 字段；注入一个未预期异常时退出码为 2 并输出 `LINT_INTERNAL_ERROR`。
 - 完成标准: 用例通过。
 - 依赖: B1
 
@@ -244,7 +245,7 @@
   - `{files}` 与 `{file}` 展开、无匹配时不执行；退出码 1 按 `output_regex` 解析、缺 `path` 组时取 `{file}`；退出码 2 报 `LINT_COMMAND_FAILED`；
   - 自测：`fail` 例子不产生发现时报错，`pass` 例子产生发现时报错，缺 `fail` 报 `LINT_CHECK_UNTESTED`，`command` 免例子，例子路径越界拒绝，临时目录在 `tmp/idev-std/lint-selftest/` 下（不是 git 仓库也能运行）并在结束后删除；
   - 一个用例对 plugin `references/` 执行自测并要求全部通过（D1 之前该目录没有检查块，用例为空通过）。
-- 完成标准: 用例通过；`python3 plugins/inhere-dev-standards/scripts/rule_lint.py --all` 在本仓运行不报 2。
+- 完成标准: 用例通过；在 `tmp/lint-1-6/` 下本仓的去 pin 克隆（做法同 V1）上运行 `rule_lint.py --all` 不报 2。
 - 依赖: B2
 
 ### C1 lint 转发
@@ -296,7 +297,7 @@
 |---|---|---|
 | F1 | 克隆演练后执行 `release_flow prepare --version 1.6.0 --apply --commit`、`tag --apply`；`cmd/idevstd/VERSION` 0.7.2 → 0.8.0，构建三平台 idevstd（内嵌 1.6.0） | 私有词扫描无命中；全量测试全绿 |
 | F2 | 主机 publish 1.6.0；中央仓库 adopt；refresh-cache（主机与容器 shim）；promote-stable | 各阶段 APPLIED，doctor PASS |
-| F3 | 在主机 Windows 与容器 Linux 安装 idevstd 0.8.0；然后提交一个只写本仓 `tmp/` 的主机 job：在 `tmp/lint-1-6/hookrepo` 中 `git init`，写入自己的 `standards.json`（pin 1.6.0、profile `go-tools`，使它不向上绑定到本仓），`hooks install --git` 后分别提交超过 1000 行的 `.go` 文件、合规文件、不合规提交信息，再在 PATH 中去掉 idevstd 提交一次 | `idevstd version` 显示 embedded=1.6.0；pin 1.5.0 的工作区运行 `idevstd lint` 报 `LINT_RUNTIME_UNSUPPORTED`；四次提交依次为阻断、通过、阻断、放行并提示 |
+| F3 | 在主机 Windows 与容器 Linux 安装 idevstd 0.8.0；然后提交一个只写本仓 `tmp/` 的主机 job：在 `tmp/lint-1-6/hookrepo` 中 `git init`，写入自己的 `standards.json`（全文为 `{"$schema": "inhere-dev-standards://workspace-manifest/v1", "standards_release": "1.6.0", "profiles": ["go-tools"], "local_context": [], "exceptions": []}`，使它不向上绑定到本仓），`hooks install --git` 后分别提交超过 1000 行的 `.go` 文件、合规文件、不合规提交信息，再在 PATH 中去掉 idevstd 提交一次 | `idevstd version` 显示 embedded=1.6.0；pin 1.5.0 的工作区运行 `idevstd lint` 报 `LINT_RUNTIME_UNSUPPORTED`；四次提交依次为阻断、通过、阻断、放行并提示 |
 | F4 | inhere 规则包打 tag `v0.2.0`，推送远端 `inhere/inhere-dev-rules` 的 `main` 与 tag；WP 执行 `pack update --all` | WP `load` 投递 SR2002 新文字；`ls-remote` 与本地一致 |
 | F5 | WP 先单独 `upgrade --workspace <WP> --yes` 到 1.6.0，再加 `local_rules` 与 `docs/rules/local-rules.md`（一条 `warn` 级 LR 规则：文档引用不写本机工作区绝对路径，`exclude` 掉规则文件自身），按 pathspec 提交这些文件；在本仓执行 `hooks install --git`；WP 根仓库的 hook 仅在人工 Gate 第 2 项单独点名时安装；主机 `upgrade --all --yes --commit` 升级其余工作区；push 本仓 `main` 与 tag `v1.6.0` | `idevstd workspaces` 全部 OK 在 1.6.0；WP `idevstd lint --all` 退出码 0 且列出 LR001 的 `warn`；本仓提交一次时 hook 运行；`ls-remote` 与本地一致 |
 
@@ -310,7 +311,7 @@
 
 ## 人工 Gate
 
-1. 批准本计划：只授权 A、B、C、D 波次在本仓与 inhere 规则包仓库内的本地实施与本地提交，以及 V1 只写 `tmp/` 的验证。本计划相对已批准设计有三处偏离，随本项一并批准：
+1. 批准本计划：只授权 A、B、C、D 波次在本仓与 inhere 规则包仓库内的本地实施与本地提交，以及 V1 只写 `tmp/` 的验证。本计划相对已批准设计有四处偏离，随本项一并批准：
    - 契约版本号不升（I2，P1-06）；
    - `command` 检查读工作树而非暂存区（I5，P1-07）；
    - hook 只在退出码 1 时阻断，lint 自身故障放行并提示（I7，P1-03）；
