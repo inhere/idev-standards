@@ -347,8 +347,8 @@ def build_scope(args: argparse.Namespace, start: Path, workspace: Path) -> Scope
             path = Path(item).resolve()
             if path.is_dir():
                 for current, dirs, files in os.walk(path):
-                    dirs[:] = [d for d in dirs if d != ".git"]
-                    for name in files:
+                    dirs[:] = sorted(d for d in dirs if d != ".git")  # stable order for {files}
+                    for name in sorted(files):
                         scope.add(Path(current) / name)
             else:
                 scope.add(path)
