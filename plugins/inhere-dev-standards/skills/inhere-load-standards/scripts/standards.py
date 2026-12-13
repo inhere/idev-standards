@@ -553,6 +553,16 @@ def _rule_sort_key(rule_id: str) -> tuple[str, int, tuple[int, ...]]:
     return match.group(1), int(match.group(2)), tuple(int(v) for v in match.group(3).split(".") if v)
 
 
+def _merge_local_rules(all_rules: dict[str, str], files: list[LocalRuleFile]) -> dict[str, str]:
+    """Add local rules to ``all_rules`` (rule id -> origin); a clash with a core or pack rule is invalid."""
+    for file in files:
+        for item in file.rules:
+            if item["rule_id"] in all_rules:
+                raise StandardsError("LOCAL_RULES_INVALID", f"local rule {item['rule_id']} collides with a core or pack rule")
+        all_rules = {**all_rules, **{item["rule_id"]: f"local:{file.relative}" for item in file.rules}}
+    return all_rules
+
+
 def resolve_standards_root(explicit: str | None = None) -> Path:
     environment = os.environ.get("INHERE_DEV_STANDARDS_ROOT")
     if explicit:
@@ -2179,11 +2189,7 @@ def _build_resolution_snapshot(
     )
     local_rule_files = _load_local_rules(workspace_root, manifest)
     local_policies = _local_rule_policies(local_rule_files)
-    for file in local_rule_files:
-        for item in file.rules:
-            if item["rule_id"] in all_rules:
-                raise StandardsError("LOCAL_RULES_INVALID", f"local rule {item['rule_id']} collides with a core or pack rule")
-        all_rules = {**all_rules, **{item["rule_id"]: f"local:{file.relative}" for item in file.rules}}
+    all_rules = _merge_local_rules(all_rules, local_rule_files)
     if any(rule_id.startswith("LR") for rule_id in catalog.get("rule_policies", {})):
         raise StandardsError("CATALOG_INVALID", "catalog rule_policies must not define LR rules")
     current_release = catalog["plugin_version"]
@@ -2547,13 +2553,7 @@ def collect_lint_sources(
         )
         local_files = _load_local_rules(workspace_root, manifest)
         policies = {**catalog.get("rule_policies", {}), **_local_rule_policies(local_files)}
-        for file in local_files:
-            for item in file.rules:
-                if item["rule_id"] in all_rules:
-                    raise StandardsError(
-                        "LOCAL_RULES_INVALID", f"local rule {item['rule_id']} collides with a core or pack rule"
-                    )
-            all_rules = {**all_rules, **{item["rule_id"]: f"local:{file.relative}" for item in file.rules}}
+        all_rules = _merge_local_rules(all_rules, local_files)
         revision = _git_identity(root)[0] if manifest.get("standards_revision") is not None else ""
         _check_manifest_pins(manifest, catalog["plugin_version"], revision)
         rule_files: list[dict[str, str]] = []
