@@ -170,8 +170,8 @@ idevstd lint [--changed | --staged | 路径…] ──► 引擎：按 kind 执�
 
 ### 豁免
 
-- lint 复用 Loader 的 `apply_exceptions` 结果，不另写一套豁免逻辑。
-- 本地规则：Loader 为每条 LR 规则合成 policy，允许 `scope_exclude` 与 `parameter_override`。参数类型从检查块 `params` 的值推导（数字、字符串、布尔），`parameter_override` 只能覆盖已有的键。没有检查块的 LR 规则只允许 `scope_exclude`。
+- lint 以非 mutating 模式调用 Loader 的 `apply_exceptions`，复用它的结果，不另写一套豁免逻辑（mutating 模式遇到过期例外会直接报错，与 lint 只报警告的语义不符）。
+- 本地规则：Loader 为每条 LR 规则合成 policy，允许 `scope_exclude` 与 `parameter_override`。参数类型从检查块 `params` 的值推导（数字、字符串、布尔），`parameter_override` 只能覆盖已有的键。没有检查块的 LR 规则只允许 `scope_exclude`。为此 Loader 要解析 LR 文件中的检查块（只取 `params` 及其类型，是“`load` 不解析检查块”的唯一例外），检查块 JSON 或 schema 非法时报 `LOCAL_RULES_INVALID`。
 - `parameter_override` 只在整条规则级生效，schema 不允许它带 `scope`，本版不扩 schema。要对某个目录放宽，用 `scope_exclude` 排除该目录。
 - 过期例外：Loader 的语义不变。lint 中过期例外不生效（发现照常报出），并另报 `LINT_EXCEPTION_EXPIRED`（`warn`）。
 - 中央规则加上检查块时，需要在 catalog `rule_policies` 中同时声明允许的豁免类型（例如 GR104 允许 `scope_exclude`），否则工作区无法对其加豁免。
@@ -239,7 +239,7 @@ pre-commit hook 按仓库安装；hook 把暂存文件路径换算为相对 mani
 
 - 安全：
   - 前 4 种检查只读文件和 git 数据，不执行代码。`command` 会执行声明的命令，与运行项目测试同级。通用限制：参数列表执行、不经 shell、工作目录固定为仓库根、有超时。
-  - 中央和规则包的 `command`：`argv[0]` 只能是 runtime 或包内脚本的相对路径，由 lint 用当前 Python 解释器执行。不开放“已安装工具名”：`go run`、`go generate` 之类的参数一样能执行任意代码，工具名白名单只是名义上的边界（R1-09，比 Q2 原建议更严）。需要调用 go、golangci-lint 时，由包内脚本包一层，脚本随包评审。
+  - 中央和规则包的 `command`：`argv[0]` 只能是 runtime 或包内脚本的相对路径，用 `safe_join` 校验，禁止绝对路径、`..` 和经符号链接逃出目录；由 lint 用当前 Python 解释器执行。不开放“已安装工具名”：`go run`、`go generate` 之类的参数一样能执行任意代码，工具名白名单只是名义上的边界（R1-09，比 Q2 原建议更严）。需要调用 go、golangci-lint 时，由包内脚本包一层，脚本随包评审。
   - 本地规则的 `command` 可以执行任意命令，但默认不运行：要求显式开启，方式是 `hooks install --git --allow-local-commands`（写进 hook 的命令行），或手动运行时加 `--allow-local-commands`。未开启时这类检查报一条 `warn`，说明已跳过。这样克隆一个自带 `standards.json` 的第三方仓库，并不会在提交时执行它声明的命令。
   - 正则检查在子进程中执行、整体限时，并有文件大小与行长上限（见“关键流程”第 4 步）。
   - 中央规则里的 `examples` 属于 `references/` 内容，发版前同样要通过 `scan_private_terms.py`。
@@ -276,6 +276,6 @@ pre-commit hook 按仓库安装；hook 把暂存文件路径换算为相对 mani
 
 ## 结论与人工计划 Gate
 
-第 1 轮合并轴评审（0.2）：FAIL。blocker 为 R1-01、R1-02，另有 major R1-03 至 R1-11、minor R1-12 至 R1-16；0.3 已逐条修订。R1-16 建议收缩范围：其中渲染改造已推迟（D9）；validator 接入保留，因为在收紧后的 `command` 下它只是调用 runtime 内脚本，改动很小。修订后需要一轮闭合确认。
+第 1 轮合并轴评审（0.2）：FAIL。blocker 为 R1-01、R1-02，另有 major R1-03 至 R1-11、minor R1-12 至 R1-16；0.3 已逐条修订。R1-16 建议收缩范围：其中渲染改造已推迟（D9）；validator 接入保留，因为在收紧后的 `command` 下它只是调用 runtime 内脚本，改动很小。0.3 闭合确认：PASS-with-fixes，R1-01 至 R1-16 全部关闭；N1（标题标记不影响解析）无需改动，N2（LR 检查块由 Loader 解析、lint 用非 mutating 模式）与 N3（`command` 路径用 `safe_join` 校验）已作为措辞补充写入本版。
 
 本设计在闭合确认通过、用户批准后进入规划；批准设计不授权实施。
