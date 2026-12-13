@@ -531,6 +531,20 @@ class SelfTestTests(LintCase):
                 self.assertEqual((2, "LINT_CHECK_INVALID"), (code, data["diagnostics"][0]["code"]))
         self.assertFalse((self.ws.parent / "x.txt").exists())
 
+    def test_selftest_example_params_lower_a_threshold(self) -> None:
+        big = {"kind": "max_lines", "files": ["**/main.go"], "level": "warn", "params": {"max": 1000},
+               "examples": {"fail": [{"path": "cmd/a/main.go", "content": "1\n2\n3\n", "params": {"max": 2}}],
+                            "pass": [{"path": "cmd/a/main.go", "content": "1\n2\n", "params": {"max": 2}}]}}
+        self.setup_rules(rule("LR001", big))
+        self.assertEqual(0, self.selftest()[0])
+        for over in ({"max": "2"}, {"other": 2}):
+            with self.subTest(over=over):
+                bad = json.loads(json.dumps(big))
+                bad["examples"]["fail"][0]["params"] = over
+                self.setup_rules(rule("LR001", bad))
+                code, data = self.selftest()
+                self.assertEqual((2, "LINT_CHECK_INVALID"), (code, data["diagnostics"][0]["code"]))
+
     def test_selftest_commit_examples_and_file_option(self) -> None:
         commit = {"kind": "commit_message", "level": "error", "params": {"regex": "^feat"},
                   "examples": {"fail": [{"message": "oops"}], "pass": [{"message": "feat: x"}]}}

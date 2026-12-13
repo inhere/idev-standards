@@ -577,6 +577,14 @@ def _check_example(rule: Rule, check: dict[str, Any], example: dict[str, Any], e
     """Problems found while running one example; an empty list means the example behaved as declared."""
     std = _std()
     label = f"{rule.rule_id} {'fail' if expect_finding else 'pass'} example"
+    override = example.get("params", {})
+    # An example may lower a parameter (e.g. max_lines max 1000 -> 2) so the rule file stays short;
+    # it may only replace keys the check already has, with a value of the same type.
+    bad = [k for k, v in override.items() if k not in check["params"] or type(v) is not type(check["params"][k])]
+    if bad:
+        return [{"code": "LINT_CHECK_INVALID", "level": "error", "message": f"{label}: params override not allowed: {', '.join(bad)}"}]
+    if override:
+        check = {**check, "params": {**check["params"], **override}}
     single = Rule(rule.rule_id, rule.title, [check], rule.origin, rule.base_dir, rule.file)
     scope = None
     messages = None
