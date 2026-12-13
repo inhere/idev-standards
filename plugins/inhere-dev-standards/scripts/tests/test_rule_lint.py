@@ -348,5 +348,198 @@ class OutputTests(LintCase):
         self.assertEqual("LINT_INTERNAL_ERROR", data["diagnostics"][0]["code"])
 
 
+class TimeoutTests(LintCase):
+    def test_timeout_catastrophic_regex_stops_and_other_rules_run(self) -> None:
+        import time
+        evil = {"kind": "forbid_pattern", "files": ["**/*.txt"], "level": "error", "params": {"regex": "(a+)+$", "scope": "file"}}
+        self.setup_rules(rule("LR001", evil) + rule("LR002", max_lines(1)))
+        self.write("a.txt", "a" * 40 + "!\n2\n")
+        started = time.monotonic()
+        code, data = self.run_lint("--timeout", "2", "a.txt")
+        self.assertLess(time.monotonic() - started, 5 + 3)  # 2 s worker limit plus loader start-up
+        timeouts = [d for d in data["diagnostics"] if d["code"] == "LINT_CHECK_TIMEOUT"]
+        self.assertEqual(1, len(timeouts))
+        self.assertIn("LR001", timeouts[0]["message"])
+        self.assertEqual("error", timeouts[0]["level"])
+        self.assertEqual(["LR002"], [f["rule_id"] for f in data["findings"]])
+        self.assertEqual(1, code)
+
+    def test_timeout_large_file_is_skipped_with_warning(self) -> None:
+        self.setup_rules(rule("LR001", max_lines(1)))
+        self.write("big.txt", "x\n" * (600 * 1024))
+        code, data = self.run_lint("big.txt")
+        self.assertEqual((0, []), (code, data["findings"]))
+        self.assertEqual(["LINT_FILE_SKIPPED"], [d["code"] for d in data["diagnostics"]])
+        self.assertEqual("warn", data["diagnostics"][0]["level"])
+
+
+COMMAND_SCRIPT = """import sys
+from pathlib import Path
+Path("runs.log").open("a").write(" ".join(sys.argv[1:]) + "\\n")
+mode = Path("mode").read_text().strip() if Path("mode").exists() else "path"
+if mode == "plain":
+    print("something is wrong")
+    sys.exit(1)
+if mode == "fail":
+    sys.exit(2)
+for name in sys.argv[1:]:
+    print(f"{name}:3:bad thing")
+sys.exit(1)
+"""
+
+
+class CommandTests(LintCase):
+    def command_rule(self, argv_tail: list[str], **extra) -> str:
+        check = {"kind": "command", "files": ["**/*.txt"], "level": "error",
+                 "params": {"argv": [sys.executable, "check.py", *argv_tail],
+                            "output_regex": r"^(?P<path>[^:]+):(?P<line>\d+):(?P<message>.*)$", **extra}}
+        return rule("LR001", check)
+
+    def prepare(self, argv_tail: list[str], **extra) -> None:
+        self.setup_rules(self.command_rule(argv_tail, **extra))
+        self.write("check.py", COMMAND_SCRIPT)
+        if not (self.ws / ".git").exists():
+            self.init_repo()  # commands run from the repository root, so the workspace needs its own
+
+    def runs(self) -> list[str]:
+        log = self.ws / "runs.log"
+        return log.read_text().splitlines() if log.exists() else []
+
+    def test_command_local_is_skipped_unless_allowed(self) -> None:
+        self.prepare(["{file}"])
+        self.write("a.txt", "x\n")
+        code, data = self.run_lint("a.txt")
+        self.assertEqual((0, ["LINT_COMMAND_SKIPPED"]), (code, [d["code"] for d in data["diagnostics"]]))
+        self.assertEqual([], self.runs())
+        code, data = self.run_lint("--allow-local-commands", "a.txt")
+        self.assertEqual(1, code)
+        self.assertEqual([("a.txt", 3, "bad thing")], [(f["path"], f["line"], f["message"]) for f in data["findings"]])
+
+    def test_command_file_runs_per_file_and_files_runs_once(self) -> None:
+        self.prepare(["{file}"])
+        self.write("a.txt", "x\n")
+        self.write("b.txt", "x\n")
+        self.run_lint("--allow-local-commands", ".")
+        self.assertEqual(["a.txt", "b.txt"], sorted(self.runs()))
+        (self.ws / "runs.log").unlink()
+        self.prepare(["{files}"])
+        code, data = self.run_lint("--allow-local-commands", ".")
+        self.assertEqual(["a.txt b.txt"], self.runs())
+        self.assertEqual(["a.txt", "b.txt"], sorted(f["path"] for f in data["findings"]))
+
+    def test_command_without_matching_files_does_not_run(self) -> None:
+        self.prepare(["{file}"])
+        self.write("a.md", "x\n")
+        self.run_lint("--allow-local-commands", "a.md")
+        self.assertEqual([], self.runs())
+
+    def test_command_exit_codes_and_missing_path_group(self) -> None:
+        self.prepare(["{file}"])
+        self.write("a.txt", "x\n")
+        self.write("mode", "plain")
+        code, data = self.run_lint("--allow-local-commands", "a.txt")
+        self.assertEqual([("a.txt", "something is wrong")], [(f["path"], f["message"]) for f in data["findings"]])
+        self.write("mode", "fail")
+        code, data = self.run_lint("--allow-local-commands", "a.txt")
+        self.assertEqual((0, [], ["LINT_COMMAND_FAILED"]), (code, data["findings"], [d["code"] for d in data["diagnostics"]]))
+        self.write("mode", "path")
+        self.prepare(["{file}"], output_regex=r"^(?P<line>\d+)$")
+        self.write("mode", "plain")
+        code, data = self.run_lint("--allow-local-commands", "a.txt")
+        self.assertEqual("a.txt", data["findings"][0]["path"])
+
+    def test_command_core_argv0_is_confined_to_the_base_dir(self) -> None:
+        base = self.root / "base"
+        base.mkdir()
+        (self.root / "outside.py").write_text("print(1)\n", encoding="utf-8")
+        (base / "ok.py").write_text("import sys\nsys.exit(0)\n", encoding="utf-8")
+        args = lint.build_parser().parse_args(["--timeout", "5"])
+        scope = lint.Scope(self.ws, self.ws)
+        self.write("a.txt", "x\n")
+        scope.add(self.ws / "a.txt")
+        items = [("a.txt", "x\n")]
+
+        def run(argv0: str) -> None:
+            core = lint.Rule("SR1", "t", [], "core", str(base), "f.md")
+            lint.run_command_check(core, {}, {"argv": [argv0, "{file}"]}, items, scope, args, [])
+
+        run("ok.py")  # accepted: relative, inside the base
+        for bad in (str(self.root / "outside.py"), "../outside.py", "sub/../../outside.py"):
+            with self.subTest(argv0=bad), self.assertRaises(lint.LintError):
+                run(bad)
+        try:
+            os.symlink(self.root / "outside.py", base / "link.py")
+        except (OSError, NotImplementedError):
+            return  # symlinks unavailable on this host
+        with self.assertRaises(lint.LintError):
+            run("link.py")
+
+
+class SelfTestTests(LintCase):
+    def selftest(self, *argv: str):
+        return self.run_lint("--self-test", *argv)
+
+    def sample(self, **over) -> dict:
+        check = {"kind": "forbid_pattern", "files": ["**/*.txt"], "level": "warn", "params": {"regex": "TODO", "scope": "line"},
+                 "examples": {"fail": [{"path": "a.txt", "content": "TODO"}], "pass": [{"path": "a.txt", "content": "ok"}]}}
+        check.update(over)
+        return check
+
+    def leftovers(self) -> list[str]:
+        base = self.ws / "tmp" / "idev-std" / "lint-selftest"
+        return [p.name for p in base.iterdir()] if base.exists() else []
+
+    def test_selftest_passes_without_a_git_repository_and_cleans_up(self) -> None:
+        self.setup_rules(rule("LR001", self.sample()))
+        code, data = self.selftest()
+        self.assertEqual((0, 1, 2), (code, data["checks"], data["examples"]))
+        self.assertEqual([], self.leftovers())
+        self.assertFalse((self.ws / ".git").exists())
+
+    def test_selftest_example_behaviour_is_enforced(self) -> None:
+        bad_fail = self.sample(examples={"fail": [{"path": "a.txt", "content": "fine"}]})
+        bad_pass = self.sample(examples={"fail": [{"path": "a.txt", "content": "TODO"}], "pass": [{"path": "a.txt", "content": "TODO"}]})
+        for label, check in (("fail", bad_fail), ("pass", bad_pass)):
+            with self.subTest(label):
+                self.setup_rules(rule("LR001", check))
+                code, data = self.selftest()
+                self.assertEqual((2, ["LINT_EXAMPLE_FAILED"]), (code, [d["code"] for d in data["diagnostics"]]))
+        self.assertEqual([], self.leftovers())
+
+    def test_selftest_missing_fail_example_is_untested_but_command_is_exempt(self) -> None:
+        self.setup_rules(rule("LR001", self.sample(examples={"pass": [{"path": "a.txt", "content": "ok"}]})))
+        code, data = self.selftest()
+        self.assertEqual((2, ["LINT_CHECK_UNTESTED"]), (code, [d["code"] for d in data["diagnostics"]]))
+        command = {"kind": "command", "files": ["*"], "level": "warn", "params": {"argv": ["x.py"]}}
+        self.setup_rules(rule("LR001", command))
+        self.assertEqual(0, self.selftest()[0])
+
+    def test_selftest_unsafe_example_path_is_rejected(self) -> None:
+        for path in ("../x.txt", "/abs/x.txt"):
+            with self.subTest(path=path):
+                self.setup_rules(rule("LR001", self.sample(examples={"fail": [{"path": path, "content": "TODO"}]})))
+                code, data = self.selftest()
+                self.assertEqual((2, "LINT_CHECK_INVALID"), (code, data["diagnostics"][0]["code"]))
+        self.assertFalse((self.ws.parent / "x.txt").exists())
+
+    def test_selftest_commit_examples_and_file_option(self) -> None:
+        commit = {"kind": "commit_message", "level": "error", "params": {"regex": "^feat"},
+                  "examples": {"fail": [{"message": "oops"}], "pass": [{"message": "feat: x"}]}}
+        path = self.write("rules.md", rule("LR001", commit))
+        code, data = self.selftest("--file", str(path))
+        self.assertEqual((0, 2), (code, data["examples"]))
+
+    def test_selftest_file_option_reports_invalid_blocks(self) -> None:
+        path = self.write("rules.md", "## LR001 a\n```json idevstd-check\n{nope\n```\n")
+        code, data = self.selftest("--file", str(path))
+        self.assertEqual((2, "LINT_CHECK_INVALID"), (code, data["diagnostics"][0]["code"]))
+        self.assertIn("LR001", data["diagnostics"][0]["message"])
+
+    def test_selftest_references_pass(self) -> None:
+        self.setup_rules("## LR001 plain\n\nx\n")
+        code, data = self.selftest()
+        self.assertEqual((0, True), (code, data["ok"]), data)
+
+
 if __name__ == "__main__":
     unittest.main()

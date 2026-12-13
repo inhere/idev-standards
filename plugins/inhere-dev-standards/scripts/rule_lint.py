@@ -12,8 +12,10 @@ import argparse
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -420,7 +422,18 @@ def check_max_lines(params: dict[str, Any], items: list[Item]) -> list[dict[str,
 
 def run_regex_check(rule: Rule, check: dict[str, Any], params: dict[str, Any], items: list[Item], args: argparse.Namespace,
                     diagnostics: list[dict[str, str]]) -> list[dict[str, Any]]:
-    return check_regex(check["kind"], params, items)
+    """Run one regex check block in its own ``python -I`` process: Python's ``re`` cannot be interrupted in-process."""
+    payload = json.dumps({"kind": check["kind"], "params": params, "items": items}).encode("utf-8")
+    try:
+        done = subprocess.run([sys.executable, "-I", str(Path(__file__).resolve()), "--regex-worker"],
+                              input=payload, capture_output=True, timeout=args.timeout, check=False)
+    except subprocess.TimeoutExpired:
+        diagnostics.append({"code": "LINT_CHECK_TIMEOUT", "level": check["level"],
+                            "message": f"{rule.rule_id}: regex check exceeded {args.timeout:g}s and was stopped"})
+        return []
+    if done.returncode != 0:
+        raise LintError("LINT_CHECK_INVALID", f"{rule.rule_id}: regex worker failed: {done.stderr.decode('utf-8', 'replace').strip()}")
+    return json.loads(done.stdout.decode("utf-8"))
 
 
 def _matches(check: dict[str, Any], rel: str) -> bool:
@@ -464,8 +477,67 @@ def lint_rules(rules: list[Rule], overrides: dict[str, dict[str, Any]], scope: S
     return findings, diagnostics
 
 
-def run_command_check(rule, check, params, items, scope, args, diagnostics) -> list[dict[str, Any]]:
-    return []
+def run_command_check(rule: Rule, check: dict[str, Any], params: dict[str, Any], items: list[Item], scope: Scope | None,
+                      args: argparse.Namespace, diagnostics: list[dict[str, str]]) -> list[dict[str, Any]]:
+    """Run an argv (never a shell) from the repository root; the working tree is read, not the index."""
+    argv = list(params["argv"])
+    if rule.origin in ("core", "pack"):
+        std = _std()
+        try:
+            executable = std.safe_join(Path(rule.base_dir), argv[0])
+        except std.StandardsError as exc:
+            raise LintError("LINT_CHECK_INVALID", f"{rule.rule_id}: command rejected: {exc}") from exc
+        if not executable.is_file():
+            raise LintError("LINT_CHECK_INVALID", f"{rule.rule_id}: command script not found: {argv[0]}")
+        prefix = [sys.executable, str(executable)]
+    elif args.allow_local_commands:
+        prefix = [argv[0]]
+    else:
+        diagnostics.append({"code": "LINT_COMMAND_SKIPPED", "level": "warn",
+                            "message": f"{rule.rule_id}: local command skipped; pass --allow-local-commands to run it"})
+        return []
+    assert scope is not None
+    by_repo = {scope.files[rel]: rel for rel, _ in items}
+    repo_paths = [scope.files[rel] for rel, _ in items]
+    rest = argv[1:]
+    runs: list[tuple[list[str], str | None]] = []
+    if any("{file}" in part for part in rest):
+        runs = [([part.replace("{file}", path) for part in rest], path) for path in repo_paths]
+    else:
+        expanded: list[str] = []
+        for part in rest:
+            expanded.extend(repo_paths if part == "{files}" else [part])
+        runs = [(expanded, None)]
+    pattern = re.compile(params["output_regex"]) if params.get("output_regex") else None
+    found: list[dict[str, Any]] = []
+    for command_rest, current in runs:
+        try:
+            done = subprocess.run([*prefix, *command_rest], cwd=scope.repo, capture_output=True, text=True,
+                                  encoding="utf-8", errors="replace", timeout=args.timeout, check=False, shell=False)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            diagnostics.append({"code": "LINT_COMMAND_FAILED", "level": "warn", "message": f"{rule.rule_id}: {type(exc).__name__}: {exc}"})
+            continue
+        if done.returncode == 0:
+            continue
+        if done.returncode != 1:
+            diagnostics.append({"code": "LINT_COMMAND_FAILED", "level": "warn",
+                                "message": f"{rule.rule_id}: command exited {done.returncode}: {(done.stderr or done.stdout).strip()[-200:]}"})
+            continue
+        lines = (done.stdout + "\n" + done.stderr).splitlines()
+        fallback = by_repo.get(current, current) if current else "(command)"
+        hits: list[dict[str, Any]] = []
+        for line in lines if pattern else []:
+            match = pattern.search(line)
+            if match:
+                groups = match.groupdict()
+                path = groups.get("path") or current or "(command)"
+                hits.append({"path": by_repo.get(path, path), "line": int(groups.get("line") or 0),
+                             "message": groups.get("message") or line.strip()})
+        if not hits:
+            last = next((line.strip() for line in reversed(lines) if line.strip()), f"command exited 1")
+            hits.append({"path": fallback, "line": 0, "message": last})
+        found.extend(hits)
+    return found
 
 
 def format_human(findings: list[dict[str, Any]], diagnostics: list[dict[str, str]], notes: list[str]) -> list[str]:
@@ -506,7 +578,78 @@ def cmd_lint(args: argparse.Namespace) -> int:
     return 1 if failed else 0
 
 
+EXAMPLE_DIR = Path("tmp") / "idev-std" / "lint-selftest"
+
+
+def _check_example(rule: Rule, check: dict[str, Any], example: dict[str, Any], expect_finding: bool,
+                   work: Path, args: argparse.Namespace) -> list[dict[str, str]]:
+    """Problems found while running one example; an empty list means the example behaved as declared."""
+    std = _std()
+    label = f"{rule.rule_id} {'fail' if expect_finding else 'pass'} example"
+    single = Rule(rule.rule_id, rule.title, [check], rule.origin, rule.base_dir, rule.file)
+    scope = None
+    messages = None
+    if check["kind"] == "commit_message":
+        if "message" not in example:
+            return [{"code": "LINT_CHECK_INVALID", "level": "error", "message": f"{label}: commit_message needs {{message}} examples"}]
+        messages = [("example", example["message"].split("\n")[0])]
+    else:
+        if "path" not in example:
+            return [{"code": "LINT_CHECK_INVALID", "level": "error", "message": f"{label}: file checks need {{path, content}} examples"}]
+        try:
+            relative = std._safe_relative(example["path"])
+        except std.StandardsError as exc:
+            return [{"code": "LINT_CHECK_INVALID", "level": "error", "message": f"{label}: {exc}"}]
+        target = work.joinpath(*relative.parts)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(example["content"], encoding="utf-8")
+        scope = Scope(work, work)
+        scope.add(target)
+    findings, diagnostics = lint_rules([single], {}, scope, messages, args)
+    problems = [d for d in diagnostics if d["code"] in {"LINT_CHECK_TIMEOUT", "LINT_FILE_SKIPPED"}]
+    if expect_finding and not findings:
+        problems.append({"code": "LINT_EXAMPLE_FAILED", "level": "error", "message": f"{label} produced no finding"})
+    if not expect_finding and findings:
+        problems.append({"code": "LINT_EXAMPLE_FAILED", "level": "error",
+                         "message": f"{label} produced a finding: {findings[0]['message']}"})
+    return problems
+
+
+def cmd_self_test(args: argparse.Namespace) -> int:
+    sources = load_sources(args.workspace, args.file or None)
+    base = sources.workspace_root.resolve() / EXAMPLE_DIR
+    base.mkdir(parents=True, exist_ok=True)
+    root = Path(tempfile.mkdtemp(dir=base))  # one random directory per run, always removed
+    problems: list[dict[str, str]] = []
+    checks = examples = 0
+    try:
+        for rule in sources.rules:
+            if args.rule and rule.rule_id not in args.rule:
+                continue
+            for check in rule.checks:
+                if check["kind"] == "command":
+                    continue  # the script behind a command check has its own tests
+                checks += 1
+                spec = check.get("examples", {})
+                if not spec.get("fail"):
+                    problems.append({"code": "LINT_CHECK_UNTESTED", "level": "error",
+                                     "message": f"{rule.rule_id}: {check['kind']} check has no fail example"})
+                for expect, key in ((True, "fail"), (False, "pass")):
+                    for example in spec.get(key, []):
+                        examples += 1
+                        work = Path(tempfile.mkdtemp(dir=root))
+                        problems.extend(_check_example(rule, check, example, expect, work, args))
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    human = [f"{p['level'].upper()} {p['code']} {p['message']}" for p in problems]
+    human.append(f"self-test: {checks} check(s), {examples} example(s), {len(problems)} problem(s)")
+    _emit(args, {"ok": not problems, "findings": [], "diagnostics": problems, "checks": checks, "examples": examples}, human)
+    return 2 if problems else 0
+
+
 def run(args: argparse.Namespace) -> int:
+    if args.self_test:
+        return cmd_self_test(args)
     if args.list:
         return cmd_list(args)
     return cmd_lint(args)
@@ -531,7 +674,11 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def regex_worker() -> int:
-    raise SystemExit(2)
+    """Child process: one check block's regex over its items; stdin and stdout are JSON."""
+    request = json.loads(sys.stdin.buffer.read().decode("utf-8"))
+    found = check_regex(request["kind"], request["params"], [tuple(item) for item in request["items"]])
+    sys.stdout.write(json.dumps(found, ensure_ascii=False))
+    return 0
 
 
 if __name__ == "__main__":
