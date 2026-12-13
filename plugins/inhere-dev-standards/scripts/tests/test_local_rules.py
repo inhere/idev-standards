@@ -123,7 +123,9 @@ class LocalRulesLoadTests(LocalRulesTestCase):
     def test_editing_a_local_rule_file_changes_the_fingerprint(self) -> None:
         self.write_manifest()
         before = self.resolve()["session_fingerprint"]
-        self.rules_path.write_text(RULES + "\n## LR004 新规则\n\n正文。\n", encoding="utf-8")
+        # Body-only edit: rule IDs and effective_rules stay the same, so only the
+        # file hash can move the fingerprint.
+        self.rules_path.write_text(RULES + "\n补充说明。\n", encoding="utf-8")
         self.assertNotEqual(before, self.resolve()["session_fingerprint"])
 
     def test_invalid_declarations(self) -> None:
