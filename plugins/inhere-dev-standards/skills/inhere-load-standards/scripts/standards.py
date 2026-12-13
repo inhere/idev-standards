@@ -1623,7 +1623,8 @@ def _validate_exception_path(value: str) -> None:
 
 
 def apply_exceptions(
-    manifest: dict[str, Any], all_rules: dict[str, str], policies: dict[str, Any], mutating: bool
+    manifest: dict[str, Any], all_rules: dict[str, str], policies: dict[str, Any], mutating: bool,
+    *, skip_expired: bool = False,
 ) -> tuple[list[dict[str, Any]], list[str]]:
     effective = [{
         "rule_id": rule_id, "source_module": module, "status": "active",
@@ -1654,6 +1655,9 @@ def apply_exceptions(
                 if mutating:
                     raise StandardsError("EXCEPTION_NOT_APPLICABLE", f"expired exception: {exception['id']}")
                 warnings.append(f"expired exception: {exception['id']}")
+                if skip_expired:
+                    # Still validated below, but applied to a scratch target (lint never applies it).
+                    target = {"excluded_scopes": [], "parameters": {}, "applied_exception_ids": []}
         if exception["type"] == "scope_exclude":
             scope = exception.get("scope")
             if not isinstance(scope, dict):
@@ -2570,7 +2574,7 @@ def collect_lint_sources(
         for file in local_files:
             rule_files.append({"path": str(file.path), "origin": "local", "base_dir": str(workspace_root)})
             selected.update(item["rule_id"] for item in file.rules)
-        effective, exception_warnings = apply_exceptions(manifest, all_rules, policies, False)
+        effective, exception_warnings = apply_exceptions(manifest, all_rules, policies, False, skip_expired=True)
         warnings.extend(exception_warnings)
         return {
             "bound": not baseline_only,

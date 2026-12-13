@@ -364,6 +364,15 @@ class TimeoutTests(LintCase):
         self.assertEqual(["LR002"], [f["rule_id"] for f in data["findings"]])
         self.assertEqual(1, code)
 
+    def test_timeout_alone_does_not_fail_the_run(self) -> None:
+        # A timeout is a tool problem: even at error level it must not turn into exit 1 (a blocked commit).
+        evil = {"kind": "forbid_pattern", "files": ["**/*.txt"], "level": "error", "params": {"regex": "(a+)+$", "scope": "file"}}
+        self.setup_rules(rule("LR001", evil))
+        self.write("a.txt", "a" * 40 + "!\n")
+        code, data = self.run_lint("--timeout", "2", "a.txt")
+        self.assertEqual(["LINT_CHECK_TIMEOUT"], [d["code"] for d in data["diagnostics"]])
+        self.assertEqual((0, []), (code, data["findings"]))
+
     def test_timeout_large_file_is_skipped_with_warning(self) -> None:
         self.setup_rules(rule("LR001", max_lines(1)))
         self.write("big.txt", "x\n" * (600 * 1024))

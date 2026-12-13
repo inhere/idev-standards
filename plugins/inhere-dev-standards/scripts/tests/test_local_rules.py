@@ -306,6 +306,8 @@ class CollectLintSourcesTests(LocalRulesTestCase):
         )])
         sources = resolver.collect_lint_sources(self.ws, str(PLUGIN_ROOT))
         self.assertIn("expired exception: ex-1", sources["warnings"])
+        self.assertEqual([], sources["effective_rules"]["LR001"]["excluded_scopes"])
+        self.assertEqual([], sources["effective_rules"]["LR001"]["applied_exception_ids"])
         # The same manifest fails for a mutating resolution (checked on apply_exceptions, so a dirty checkout does not interfere).
         manifest = json.loads((self.ws / "standards.json").read_text(encoding="utf-8"))
         self.assertEqual("EXCEPTION_NOT_APPLICABLE", codes(

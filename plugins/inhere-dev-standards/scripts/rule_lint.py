@@ -137,29 +137,19 @@ def load_sources(workspace: str | None, rule_files: list[str] | None = None) -> 
 
 
 def effective_overrides(sources: Sources) -> tuple[dict[str, dict[str, Any]], list[dict[str, str]]]:
-    """Per-rule ``globs`` and ``params`` overrides; an expired exception is reported, never applied."""
+    """Per-rule ``globs`` and ``params`` from the Loader's ``effective_rules``.
+
+    ``collect_lint_sources`` already leaves expired exceptions out; they are only reported here.
+    """
     expired = {w.split(": ", 1)[1] for w in sources.warnings if w.startswith("expired exception: ")}
     diagnostics = [
         {"code": "LINT_EXCEPTION_EXPIRED", "level": "warn", "message": f"exception {ex_id} is past review_after and is not applied"}
         for ex_id in sorted(expired)
     ]
-    exceptions: dict[str, Any] = {}
-    if sources.bound:
-        manifest = json.loads((sources.workspace_root / "standards.json").read_text(encoding="utf-8"))
-        exceptions = {item["id"]: item for item in manifest.get("exceptions", [])}
-    result: dict[str, dict[str, Any]] = {}
-    for rule_id, item in sources.effective.items():
-        globs: list[str] = []
-        params: dict[str, Any] = {}
-        for ex_id in item.get("applied_exception_ids", []):
-            if ex_id in expired or ex_id not in exceptions:
-                continue
-            exception = exceptions[ex_id]
-            if exception["type"] == "scope_exclude":
-                globs.extend(g for g in exception["scope"]["path_globs"] if g not in globs)
-            elif exception["type"] == "parameter_override":
-                params.update(exception["parameters"])
-        result[rule_id] = {"globs": globs, "params": params}
+    result = {
+        rule_id: {"globs": list(item.get("excluded_scopes", [])), "params": dict(item.get("parameters", {}))}
+        for rule_id, item in sources.effective.items()
+    }
     return result, diagnostics
 
 
@@ -572,7 +562,8 @@ def cmd_lint(args: argparse.Namespace) -> int:
     notes: list[str] = []
     if args.staged and any(c["kind"] == "command" for r in rules for c in r.checks):
         notes.append("注：command 检查读取工作树文件，部分暂存时可能与提交内容不一致。")
-    failed = any(f["level"] == "error" for f in findings) or any(d["level"] == "error" for d in diagnostics)
+    # Only error findings fail: a diagnostic (e.g. LINT_CHECK_TIMEOUT) is a tool problem and must not block a commit.
+    failed = any(f["level"] == "error" for f in findings)
     _emit(args, {"ok": not failed, "findings": findings, "diagnostics": diagnostics},
           format_human(findings, diagnostics, notes))
     return 1 if failed else 0
