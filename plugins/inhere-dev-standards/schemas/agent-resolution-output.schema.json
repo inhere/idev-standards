@@ -142,6 +142,7 @@
                 "enum": [
                   "rule",
                   "local_context",
+                  "local_rule",
                   "skill"
                 ]
               },

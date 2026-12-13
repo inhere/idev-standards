@@ -165,6 +165,13 @@
         "type": "string"
       }
     },
+    "local_rule_files": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string"
+      }
+    },
     "local_context_files": {
       "type": "array",
       "uniqueItems": true,

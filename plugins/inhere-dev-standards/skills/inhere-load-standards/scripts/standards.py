@@ -75,6 +75,7 @@ STABLE_ERROR_CODES = {
     "STANDARDS_RUNTIME_VERSION_CONFLICT", "STANDARDS_ENTRYPOINT_MISMATCH",
     "STANDARDS_DISPATCH_LOOP",
     "RULE_PACK_MISSING", "RULE_PACK_IDENTITY_MISMATCH", "RULE_PACK_INVALID", "RULE_PACK_CORE_TOO_OLD",
+    "LOCAL_RULES_INVALID",
 }
 
 CONTEXT_DELIVERY_CONTRACT = "inhere-dev-standards://context-delivery-output/v5"
@@ -122,7 +123,7 @@ RULE_PACK_SPEC_RE = re.compile(r"([a-z][a-z0-9-]*)@(\d+\.\d+\.\d+)")
 # masquerade as a core resource section of the semantic delivery.
 RULE_PACK_FORBIDDEN_MARKER_RE = re.compile(r"IDEV-STD (?:SEMANTIC RESOURCE|ACTIVE RESOURCES)")
 
-RULE_ID_PATTERN = r"(?:SR|GR|JR|FR|PR)\d+(?:\.\d+)?"
+RULE_ID_PATTERN = r"(?:SR|GR|JR|FR|PR|LR)\d+(?:\.\d+)?"
 HEADING_RE = re.compile(
     rf"^\s*(?P<marks>#{{1,6}})\s+(?P<id>{RULE_ID_PATTERN})(?:\s+(?P<title>.*?))?\s*$"
 )
@@ -417,6 +418,122 @@ def extract_rules(text: str) -> list[dict[str, Any]]:
             "recommended_resolution": "pending_cross_source_diff",
         })
     return rules
+
+
+# Only the three-backtick form is a check block: _fenced_lines does not compare
+# fence lengths, so a longer fence would end at the first inner fence line.
+CHECK_FENCE_RE = re.compile(r"^```json[ \t]+idevstd-check[ \t]*$")
+CHECK_CLOSE_RE = re.compile(r"^```[ \t]*$")
+
+
+def extract_rule_checks(text: str) -> list[dict[str, Any]]:
+    """Parse ``idevstd-check`` blocks; the one implementation lint reuses.
+
+    Returns one ``{rule_id, title, checks}`` entry per rule in file order
+    (``checks`` may be empty). A block belongs to the nearest preceding rule
+    start. Invalid JSON or a block that fails ``rule-check.schema.json`` raises
+    ``StandardsError`` with code ``RULE_CHECK_INVALID``; callers pick the code
+    they report.
+    """
+    lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    fenced = _fenced_lines(lines)
+    rules = extract_rules(text)
+    entries = [{"rule_id": item["rule_id"], "title": item["title"], "checks": []} for item in rules]
+    starts = [item["line_start"] - 1 for item in rules]
+    index = 0
+    while index < len(lines):
+        if fenced[index] or not CHECK_FENCE_RE.match(lines[index]):
+            index += 1
+            continue
+        owner = max((i for i, start in enumerate(starts) if start <= index), default=None)
+        if owner is None:
+            raise StandardsError("RULE_CHECK_INVALID", f"line {index + 1}: check block is not under a rule heading")
+        label = f"{entries[owner]['rule_id']} (line {index + 1})"
+        close = next((j for j in range(index + 1, len(lines)) if FENCE_RE.match(lines[j])), None)
+        if close is None or not CHECK_CLOSE_RE.match(lines[close]):
+            raise StandardsError("RULE_CHECK_INVALID", f"{label}: check block is not closed by a plain ``` fence")
+        try:
+            check = json.loads("\n".join(lines[index + 1:close]))
+        except ValueError as exc:
+            raise StandardsError("RULE_CHECK_INVALID", f"{label}: invalid JSON: {exc}") from exc
+        try:
+            validate_instance(check, PLUGIN_ROOT / "schemas" / "rule-check.schema.json", instance_name="rule_check")
+        except SchemaValidationError as exc:
+            raise StandardsError("RULE_CHECK_INVALID", f"{label}: {exc}") from exc
+        entries[owner]["checks"].append(check)
+        index = close + 1
+    return entries
+
+
+@dataclass(frozen=True)
+class LocalRuleFile:
+    """One workspace ``local_rules`` file with its parsed rules and check blocks."""
+
+    relative: str
+    path: Path
+    rules: list[dict[str, Any]]
+    checks: list[dict[str, Any]]
+
+
+def _load_local_rules(workspace_root: Path, manifest: dict[str, Any]) -> list[LocalRuleFile]:
+    files: list[LocalRuleFile] = []
+    seen: dict[str, str] = {}
+    for relative in manifest.get("local_rules", []):
+        path = safe_join(workspace_root, relative, "WORKSPACE_MANIFEST_INVALID")
+        if not path.is_file():
+            raise StandardsError("WORKSPACE_MANIFEST_INVALID", f"local rules file missing: {relative}")
+        text = _read_bytes(path).decode("utf-8-sig")
+        rules = extract_rules(text)
+        for item in rules:
+            rule_id = item["rule_id"]
+            if not rule_id.startswith("LR"):
+                raise StandardsError(
+                    "LOCAL_RULES_INVALID", f"local rules file {relative} may define only LR rules: {rule_id}"
+                )
+            if rule_id in seen:
+                raise StandardsError(
+                    "LOCAL_RULES_INVALID", f"local rule {rule_id} is defined twice ({seen[rule_id]}, {relative})"
+                )
+            seen[rule_id] = relative
+        try:
+            checks = extract_rule_checks(text)
+        except StandardsError as exc:
+            raise StandardsError("LOCAL_RULES_INVALID", f"{relative}: {exc}") from exc
+        files.append(LocalRuleFile(relative, path, rules, checks))
+    return files
+
+
+def _local_rule_policies(files: Sequence[LocalRuleFile]) -> dict[str, dict[str, Any]]:
+    """Synthesize exception policies for LR rules (the catalog never lists them).
+
+    A rule with check blocks accepts ``scope_exclude`` and a ``parameter_override``
+    on the keys of its blocks' ``params``, typed by the value they carry; a
+    key whose blocks disagree on type is not overridable. A rule without
+    check blocks accepts only ``scope_exclude``.
+    """
+    type_names = ((bool, "boolean"), (int, "integer"), (float, "number"), (str, "string"))
+    policies: dict[str, dict[str, Any]] = {}
+    for file in files:
+        for entry in file.checks:
+            if not entry["checks"]:
+                policies[entry["rule_id"]] = {"override_types": ["scope_exclude"], "parameters": {}}
+                continue
+            parameters: dict[str, dict[str, str]] = {}
+            conflicted: set[str] = set()
+            for check in entry["checks"]:
+                for key, value in check["params"].items():
+                    name = next((label for kind, label in type_names if type(value) is kind), None)
+                    if name is None or key in conflicted:
+                        continue
+                    if parameters.get(key, {"type": name})["type"] != name:
+                        parameters.pop(key)
+                        conflicted.add(key)
+                        continue
+                    parameters[key] = {"type": name}
+            policies[entry["rule_id"]] = {
+                "override_types": ["scope_exclude", "parameter_override"], "parameters": parameters,
+            }
+    return policies
 
 
 def candidate_module(rule_id: str) -> str:
@@ -766,7 +883,7 @@ def validate_workspace_manifest(manifest: dict[str, Any], root: Path = PLUGIN_RO
         raise StandardsError("WORKSPACE_MANIFEST_INVALID", str(exc)) from exc
     allowed = {
         "$schema", "profiles", "local_context", "exceptions", "standards_release", "standards_revision", "rule_pack",
-        "path_placeholders",
+        "path_placeholders", "local_rules",
     }
     if set(manifest) - allowed or manifest.get("$schema") != "inhere-dev-standards://workspace-manifest/v1":
         raise StandardsError("WORKSPACE_MANIFEST_INVALID", "manifest has an incompatible schema or unknown fields")
@@ -786,6 +903,13 @@ def validate_workspace_manifest(manifest: dict[str, Any], root: Path = PLUGIN_RO
             )
     if not all(isinstance(item, str) and item for item in local_context) or len(local_context) != len(set(local_context)):
         raise StandardsError("WORKSPACE_MANIFEST_INVALID", "local_context must contain unique non-empty paths")
+    local_rules = manifest.get("local_rules")
+    if local_rules is not None and (
+        not isinstance(local_rules, list)
+        or not all(isinstance(item, str) and item for item in local_rules)
+        or len(local_rules) != len(set(local_rules))
+    ):
+        raise StandardsError("WORKSPACE_MANIFEST_INVALID", "local_rules must contain unique non-empty paths")
     revision = manifest.get("standards_revision")
     if revision is not None and (not isinstance(revision, str) or not revision):
         raise StandardsError("WORKSPACE_MANIFEST_INVALID", "standards_revision must be a non-empty string")
@@ -1087,6 +1211,7 @@ def _required_resource(kind: str, path: str, physical_path: Path) -> dict[str, s
         code = {
             "rule": "REQUIRED_RULE_FILE_MISSING",
             "local_context": "WORKSPACE_MANIFEST_INVALID",
+            "local_rule": "WORKSPACE_MANIFEST_INVALID",
             "skill": "REQUIRED_SKILL_MISSING",
             "template": "REQUIRED_SKILL_MISSING",
             "pack_rule": "RULE_PACK_INVALID",
@@ -1185,6 +1310,14 @@ def _module_rules(root: Path, module_id: str, metadata: dict[str, Any]) -> tuple
     if rules_cache is not None and cache_key in rules_cache:
         return path, rules_cache[cache_key]
     rules = extract_rules(_read_bytes(path).decode("utf-8-sig"))
+    # LR is reserved for workspace local rules; core and pack files (both come
+    # through here) must never define one.
+    local_ids = [item["rule_id"] for item in rules if item["rule_id"].startswith("LR")]
+    if local_ids:
+        raise StandardsError(
+            "LOCAL_RULES_INVALID",
+            f"LR rule IDs are reserved for workspace local rules: {', '.join(local_ids)} in {relative}",
+        )
     namespace = metadata.get("rule_namespace")
     if any(not item["rule_id"].startswith(str(namespace)) for item in rules):
         raise StandardsError("CATALOG_INVALID", f"rule namespace mismatch in module {module_id}")
@@ -1914,6 +2047,21 @@ def _select_modules(
     return modules, all_rules
 
 
+def _check_manifest_pins(manifest: dict[str, Any], current_release: str, revision: str) -> None:
+    release_pin = manifest.get("standards_release")
+    if release_pin is not None and release_pin != current_release:
+        raise StandardsError(
+            "SESSION_FINGERPRINT_CHANGED",
+            f"manifest pins release {release_pin}, current release is {current_release} (revision {revision})",
+        )
+    pin = manifest.get("standards_revision")
+    if pin is not None and pin != revision:
+        raise StandardsError(
+            "SESSION_FINGERPRINT_CHANGED",
+            f"manifest pins revision {pin}, current is {revision} (release {current_release})",
+        )
+
+
 @_with_read_cache
 def _build_resolution_snapshot(
     workspace: str | Path | None,
@@ -2029,19 +2177,17 @@ def _build_resolution_snapshot(
     modules, all_rules = _select_modules(
         catalog, profiles, selected_profiles, classes, rule_pack, baseline_only, all_rules
     )
+    local_rule_files = _load_local_rules(workspace_root, manifest)
+    local_policies = _local_rule_policies(local_rule_files)
+    for file in local_rule_files:
+        for item in file.rules:
+            if item["rule_id"] in all_rules:
+                raise StandardsError("LOCAL_RULES_INVALID", f"local rule {item['rule_id']} collides with a core or pack rule")
+        all_rules = {**all_rules, **{item["rule_id"]: f"local:{file.relative}" for item in file.rules}}
+    if any(rule_id.startswith("LR") for rule_id in catalog.get("rule_policies", {})):
+        raise StandardsError("CATALOG_INVALID", "catalog rule_policies must not define LR rules")
     current_release = catalog["plugin_version"]
-    release_pin = manifest.get("standards_release")
-    if release_pin is not None and release_pin != current_release:
-        raise StandardsError(
-            "SESSION_FINGERPRINT_CHANGED",
-            f"manifest pins release {release_pin}, current release is {current_release} (revision {revision})",
-        )
-    pin = manifest.get("standards_revision")
-    if pin is not None and pin != revision:
-        raise StandardsError(
-            "SESSION_FINGERPRINT_CHANGED",
-            f"manifest pins revision {pin}, current is {revision} (release {current_release})",
-        )
+    _check_manifest_pins(manifest, current_release, revision)
     required_rule_files: list[str] = []
     required_resources: list[dict[str, str]] = []
     semantic_resources: list[dict[str, str]] = []
@@ -2073,10 +2219,13 @@ def _build_resolution_snapshot(
         plugin_fingerprint_paths.append(path)
         for rule in rules:
             selected_rules[rule["rule_id"]] = module_id
+    for file in local_rule_files:
+        for item in file.rules:
+            selected_rules[item["rule_id"]] = f"local:{file.relative}"
     # Exceptions are workspace declarations and remain auditable even when task
     # filtering does not load their source module for this particular request.
     all_effective, exception_warnings = apply_exceptions(
-        manifest, all_rules, catalog.get("rule_policies", {}), mutating
+        manifest, all_rules, {**catalog.get("rule_policies", {}), **local_policies}, mutating
     )
     effective = [item for item in all_effective if item["rule_id"] in selected_rules]
     warnings.extend(exception_warnings)
@@ -2092,6 +2241,14 @@ def _build_resolution_snapshot(
         required_resources.append(resource)
         semantic_resources.append(resource)
         workspace_fingerprint_paths.append(path)
+    local_rule_paths: list[str] = []
+    for file in local_rule_files:
+        # Local rules are delivered for every task, so they bypass module selection.
+        local_rule_paths.append(str(file.path))
+        resource = _required_resource("local_rule", str(file.path), file.path)
+        required_resources.append(resource)
+        semantic_resources.append(resource)
+        workspace_fingerprint_paths.append(file.path)
     skill_files = _required_skill_files(
         root, catalog, required_skills, canonical_tasks, matched_aliases, thinking_mode
     )
@@ -2204,6 +2361,8 @@ def _build_resolution_snapshot(
     if rule_pack is not None:
         full_response["rule_pack"] = dict(fingerprint_payload["rule_pack"])
         full_response["pack_rule_files"] = pack_rule_files
+    if "local_rules" in manifest:
+        full_response["local_rule_files"] = local_rule_paths
     return ResolutionSnapshot(
         full_response=full_response,
         required_resources=tuple(required_resources),
@@ -2350,6 +2509,78 @@ def resolve_workspace_response(
     )
 
 
+def collect_lint_sources(
+    workspace: str | Path | None = None, standards_root: str | None = None
+) -> dict[str, Any]:
+    """Rule files and effective rules for ``idevstd lint``; no task filtering.
+
+    Differences from a ``load`` resolution: every non-internal task class
+    selects modules, nothing is mutating (an expired exception is a warning,
+    never an error), and the core runtime identity is not checked, so a source
+    checkout works. Module selection, rule packs and local rules go through
+    the same code as ``load``. An unbound directory yields baseline modules only.
+    """
+    with _scoped_read_cache():
+        root = resolve_standards_root(standards_root)
+        validated = validate_catalog(root)
+        catalog, profiles, all_rules = validated["catalog"], validated["profiles"], validated["rules"]
+        binding = locate_workspace_binding(workspace)
+        baseline_only = binding["binding_status"] != "BOUND"
+        workspace_root = binding["workspace_root"]
+        warnings: list[str] = list(validated.get("warnings", []))
+        if baseline_only:
+            manifest: dict[str, Any] = {"profiles": [], "local_context": [], "exceptions": []}
+            selected_profiles: list[str] = []
+            classes = [BASELINE_TASK_CLASS]
+        else:
+            manifest = read_json(binding["manifest_path"], "WORKSPACE_MANIFEST_INVALID")
+            validate_workspace_manifest(manifest, root)
+            selected_profiles = manifest["profiles"]
+            classes = [item for item in TASK_CLASS_ORDER if item not in INTERNAL_TASK_CLASSES]
+        rule_pack, pack_warnings = _load_rule_pack(
+            manifest, core=validated, consumer_mode=True, mutating=False,
+            exact_root=bool(standards_root or os.environ.get("INHERE_DEV_STANDARDS_ROOT")),
+        )
+        warnings.extend(pack_warnings)
+        modules, all_rules = _select_modules(
+            catalog, profiles, selected_profiles, classes, rule_pack, baseline_only, all_rules
+        )
+        local_files = _load_local_rules(workspace_root, manifest)
+        policies = {**catalog.get("rule_policies", {}), **_local_rule_policies(local_files)}
+        for file in local_files:
+            for item in file.rules:
+                if item["rule_id"] in all_rules:
+                    raise StandardsError(
+                        "LOCAL_RULES_INVALID", f"local rule {item['rule_id']} collides with a core or pack rule"
+                    )
+            all_rules = {**all_rules, **{item["rule_id"]: f"local:{file.relative}" for item in file.rules}}
+        revision = _git_identity(root)[0] if manifest.get("standards_revision") is not None else ""
+        _check_manifest_pins(manifest, catalog["plugin_version"], revision)
+        rule_files: list[dict[str, str]] = []
+        selected: set[str] = set()
+        for module_id in modules:
+            if module_id.startswith("pack:") and rule_pack is not None:
+                relative, rules = rule_pack.rules[module_id.split("/", 1)[1]]
+                path, base_dir, origin = rule_pack.root / relative, rule_pack.root, "pack"
+            else:
+                path, rules = _module_rules(root, module_id, catalog["modules"][module_id])
+                base_dir, origin = root, "core"
+            rule_files.append({"path": str(path), "origin": origin, "base_dir": str(base_dir)})
+            selected.update(item["rule_id"] for item in rules)
+        for file in local_files:
+            rule_files.append({"path": str(file.path), "origin": "local", "base_dir": str(workspace_root)})
+            selected.update(item["rule_id"] for item in file.rules)
+        effective, exception_warnings = apply_exceptions(manifest, all_rules, policies, False)
+        warnings.extend(exception_warnings)
+        return {
+            "bound": not baseline_only,
+            "workspace_root": str(workspace_root),
+            "rule_files": rule_files,
+            "effective_rules": {item["rule_id"]: item for item in effective if item["rule_id"] in selected},
+            "warnings": warnings,
+        }
+
+
 @_with_read_cache
 def _semantic_resource_payloads(
     snapshot: ResolutionSnapshot, root: Path
@@ -2367,7 +2598,15 @@ def _semantic_resource_payloads(
                     "bytes": len(notice),
                 }, notice))
             physical = pack.root / resource["path"].removeprefix(f"pack/{pack.name}/")
-        elif resource["kind"] == "local_context":
+        elif resource["kind"] in {"local_context", "local_rule"}:
+            if resource["kind"] == "local_rule" and not any(item["kind"] == "local_notice" for item, _ in resources):
+                notice = "本地规则：与核心规则冲突时以核心为准。\n".encode("utf-8")
+                resources.append(({
+                    "kind": "local_notice",
+                    "path": "local/notice",
+                    "sha256": _sha256(notice),
+                    "bytes": len(notice),
+                }, notice))
             physical = Path(resource["path"])
         else:
             physical = root / resource["path"]

@@ -532,6 +532,9 @@ def _build_resources(workspace: Path, plugin_root: Path, resolver_path: Path, re
     for value in result.get("local_context_files", []):
         path = Path(value)
         add("local_context", path if path.is_absolute() else workspace / path, workspace)
+    for value in result.get("local_rule_files", []):
+        path = Path(value)
+        add("local_rule", path if path.is_absolute() else workspace / path, workspace)
     for value in result.get("required_skill_files", []):
         path = Path(value)
         if not path.is_absolute():

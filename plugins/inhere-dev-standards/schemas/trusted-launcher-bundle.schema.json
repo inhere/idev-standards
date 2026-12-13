@@ -61,7 +61,7 @@
             "required": ["order", "role", "path", "logical_path", "sha256", "byte_length", "encoding", "content"],
             "properties": {
               "order": {"type": "integer", "minimum": 0, "maximum": 63},
-              "role": {"enum": ["claude_entry", "workspace_manifest", "resolver_output", "required_rule", "local_context", "required_skill", "required_skill_reference"]},
+              "role": {"enum": ["claude_entry", "workspace_manifest", "resolver_output", "required_rule", "local_context", "local_rule", "required_skill", "required_skill_reference"]},
               "path": {"type": "string", "minLength": 1},
               "logical_path": {"type": "string", "minLength": 1},
               "sha256": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},

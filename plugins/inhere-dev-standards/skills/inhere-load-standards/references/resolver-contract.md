@@ -263,3 +263,7 @@ v1 稳定集合包括 `STANDARDS_ROOT_MISSING`、`STANDARDS_RELEASES_ROOT_MISSIN
 `RULE_PACK_CORE_TOO_OLD`——包的可选 `core_min`（`x.y.z`）高于所用核心版本，改用不低于 `core_min` 的核心
 （`validate --rule-pack` 与 promotion `--pack` 同样以此码失败）。不含该字段的旧核心其 schema 拒绝未知字段，
 带 `core_min` 的包只能由支持该字段的核心验证与加载。
+
+本地规则：manifest 可选字段 `local_rules`（工作区相对路径数组，校验同 `local_context`）。文件只能定义 `LR` 编号的规则，
+`LR` 编号在核心与规则包文件中保留；编号不符、重号、检查块（`` ```json idevstd-check ``）非法时报 `LOCAL_RULES_INVALID`，
+唯一恢复动作是按报错中的文件与编号修正该规则文件。输出新增可选 `local_rule_files`，资源类型 `local_rule`（语义投递前附 `local_notice`）。
