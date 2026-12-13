@@ -238,7 +238,7 @@ class TrustedLauncherCoreTests(unittest.TestCase):
         base = {
             "$schema": launcher.MANIFEST_SCHEMA_ID, "run_id": "trusted-test-0001",
             "entry_mode": "trusted_launcher", "launcher_version": "1.0.0",
-            "plugin_version": "1.4.1", "central_revision": "a" * 40,
+            "plugin_version": "1.5.0", "central_revision": "a" * 40,
             "created_at": "2026-07-25T00:00:00Z", "workspace_root": "D:/w",
             "sterile_cwd": "D:/tmp/run/sterile", "resolver_argv": ["python", "resolver"],
             "resolver_argv_sha256": zero, "claude_argv": ["claude", *launcher.CLAUDE_ARGS],
@@ -319,7 +319,7 @@ class TrustedLauncherCoreTests(unittest.TestCase):
         self.assertNotIn("--debug-file", launcher.CLAUDE_ARGS)
 
     def test_trusted_resolver_response_is_fixed_to_full(self) -> None:
-        self.assertEqual("1.4.1", launcher.PLUGIN_VERSION)
+        self.assertEqual("1.5.0", launcher.PLUGIN_VERSION)
         self.assertEqual("full", launcher.RESOLVER_RESPONSE)
 
     def test_stream_rejects_nonempty_tools(self) -> None:

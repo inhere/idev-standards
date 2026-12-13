@@ -116,7 +116,7 @@ class SchemaContractTests(unittest.TestCase):
         catalog = json.loads((PLUGIN_ROOT / "standards-catalog.json").read_text(encoding="utf-8"))
         expected = {
             "provenance": {
-                "plugin_version": "1.4.1",
+                "plugin_version": "1.5.0",
             },
         }
         self.assertEqual(expected["provenance"]["plugin_version"], catalog["plugin_version"])
@@ -789,7 +789,7 @@ class SchemaContractTests(unittest.TestCase):
 
     def test_catalog_reminder_policy_schema_is_strict(self) -> None:
         catalog = resolver.validate_catalog(PLUGIN_ROOT)["catalog"]
-        self.assertEqual("1.4.1", catalog["plugin_version"])
+        self.assertEqual("1.5.0", catalog["plugin_version"])
         self.assertEqual("2.0.0", catalog["standards_version"])
         self.assertEqual(
             [{
