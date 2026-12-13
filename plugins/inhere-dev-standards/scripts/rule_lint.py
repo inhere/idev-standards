@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
+import subprocess
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -222,10 +224,292 @@ def cmd_list(args: argparse.Namespace) -> int:
     return 0
 
 
+# ---------------------------------------------------------------- scope
+
+MAX_FILE_BYTES = 1024 * 1024
+MAX_LINE_CHARS = 10000
+SKIP_MESSAGE_PREFIXES = ("Merge ", 'Revert "', "fixup! ", "squash! ")
+SCISSORS = "# ------------------------ >8 ------------------------"
+
+
+def _git(cwd: Path, *args: str, data: bytes | None = None) -> bytes:
+    # No GIT_* scrubbing: inside a hook GIT_INDEX_FILE selects the index being committed.
+    try:
+        done = subprocess.run(["git", *args], cwd=cwd, input=data, capture_output=True, check=False)
+    except OSError as exc:
+        raise LintError("LINT_GIT_FAILED", f"cannot run git: {exc}") from exc
+    if done.returncode != 0:
+        raise LintError("LINT_GIT_FAILED", f"git {' '.join(args)} failed: {done.stderr.decode('utf-8', 'replace').strip()}")
+    return done.stdout
+
+
+def _repo_root(start: Path) -> Path | None:
+    try:
+        return Path(_git(start, "rev-parse", "--show-toplevel").decode("utf-8").strip()).resolve()
+    except LintError:
+        return None
+
+
+def _split_z(raw: bytes) -> list[str]:
+    return [item.decode("utf-8", "replace") for item in raw.split(b"\0") if item]
+
+
+def _cat_batch(repo: Path, names: list[str]) -> dict[str, bytes | None]:
+    """Read ``:<path>`` blobs from the index with a single ``git cat-file --batch``."""
+    names = [n for n in names if "\n" not in n]
+    data = _git(repo, "cat-file", "--batch", data="".join(f":{n}\n" for n in names).encode("utf-8"))
+    result: dict[str, bytes | None] = {}
+    pos = 0
+    for name in names:
+        end = data.index(b"\n", pos)
+        header = data[pos:end].split()
+        pos = end + 1
+        if header[-1] == b"missing":
+            result[name] = None
+            continue
+        size = int(header[2])
+        result[name] = data[pos:pos + size]
+        pos += size + 1
+    return result
+
+
+class Scope:
+    """Files under check, keyed by path relative to the manifest directory."""
+
+    def __init__(self, workspace: Path, repo: Path | None) -> None:
+        self.workspace = workspace
+        self.repo = repo or workspace
+        self.files: dict[str, str] = {}  # manifest-relative -> repo-relative
+        self.staged: dict[str, bytes | None] | None = None
+        self.diagnostics: list[dict[str, str]] = []
+        self._skipped: set[str] = set()
+
+    def add(self, absolute: Path) -> None:
+        try:
+            rel = absolute.relative_to(self.workspace).as_posix()
+            repo_rel = absolute.relative_to(self.repo).as_posix()
+        except ValueError:
+            return  # outside the manifest directory (or the repository)
+        self.files[rel] = repo_rel
+
+    def skip(self, rel: str, why: str) -> None:
+        if rel not in self._skipped:
+            self._skipped.add(rel)
+            self.diagnostics.append({"code": "LINT_FILE_SKIPPED", "level": "warn", "message": f"{rel}: skipped, {why}"})
+
+    def text(self, rel: str) -> str | None:
+        if self.staged is not None:
+            raw = self.staged.get(self.files[rel])
+        else:
+            try:
+                raw = (self.repo / self.files[rel]).read_bytes()
+            except OSError:
+                return None
+        if raw is None:
+            return None
+        if len(raw) > MAX_FILE_BYTES:
+            self.skip(rel, "larger than 1 MiB")
+            return None
+        try:
+            text = raw.decode("utf-8")
+        except UnicodeDecodeError:
+            self.skip(rel, "not valid UTF-8")
+            return None
+        if any(len(line) > MAX_LINE_CHARS for line in text.split("\n")):
+            self.skip(rel, "a line is longer than 10000 characters")
+            return None
+        return text
+
+
+def build_scope(args: argparse.Namespace, start: Path, workspace: Path) -> Scope:
+    repo = _repo_root(start)
+    scope = Scope(workspace, repo)
+    git_needed = args.staged or args.changed or args.all
+    if git_needed and repo is None:
+        raise LintError("LINT_USAGE", f"{start} is not inside a git repository")
+    if args.staged:
+        names = _split_z(_git(repo, "diff", "--cached", "--name-only", "-z", "--diff-filter=ACMR"))
+        for name in names:
+            scope.add(repo / name)
+        scope.staged = _cat_batch(repo, [scope.files[r] for r in scope.files])
+    elif args.changed:
+        names = _split_z(_git(repo, "diff", "--name-only", "-z", "--diff-filter=ACMR", args.base))
+        names += _split_z(_git(repo, "ls-files", "--others", "--exclude-standard", "-z"))
+        for name in dict.fromkeys(names):
+            scope.add(repo / name)
+    elif args.all:
+        for name in _split_z(_git(repo, "ls-files", "-z")):
+            scope.add(repo / name)
+    else:
+        for item in args.paths:
+            path = Path(item).resolve()
+            if path.is_dir():
+                for current, dirs, files in os.walk(path):
+                    dirs[:] = [d for d in dirs if d != ".git"]
+                    for name in files:
+                        scope.add(Path(current) / name)
+            else:
+                scope.add(path)
+    return scope
+
+
+def read_messages(args: argparse.Namespace, start: Path) -> list[tuple[str, str]]:
+    """(label, first line) of the messages to check; merge/revert/fixup messages are skipped."""
+    messages: list[tuple[str, str]] = []
+    if args.commit_msg_file:
+        try:
+            raw = Path(args.commit_msg_file).read_text(encoding="utf-8")
+        except (OSError, UnicodeError) as exc:
+            raise LintError("LINT_USAGE", f"cannot read commit message file: {exc}") from exc
+        kept: list[str] = []
+        for line in raw.splitlines():
+            if line.rstrip() == SCISSORS:
+                break  # `git commit -v` appends the diff below this line
+            if not line.startswith("#"):
+                kept.append(line)
+        messages.append(("COMMIT_MSG", next(iter("\n".join(kept).strip().split("\n")), "")))
+    if args.commits:
+        repo = _repo_root(start)
+        if repo is None:
+            raise LintError("LINT_USAGE", f"{start} is not inside a git repository")
+        out = _git(repo, "log", "--format=%h%x1f%B%x00", args.commits).decode("utf-8", "replace")
+        for entry in out.split("\0"):
+            if "\x1f" in entry:
+                short, body = entry.split("\x1f", 1)
+                messages.append((short.strip(), body.strip().split("\n")[0]))
+    return [m for m in messages if not m[1].startswith(SKIP_MESSAGE_PREFIXES)]
+
+
+# ---------------------------------------------------------------- checks
+
+Item = tuple[str, str]  # (path or label, text)
+
+
+def check_regex(kind: str, params: dict[str, Any], items: list[Item]) -> list[dict[str, Any]]:
+    """Pure regex checks; this is what the isolated worker process runs."""
+    pattern = re.compile(params["regex"])
+    found: list[dict[str, Any]] = []
+    for path, text in items:
+        if kind == "forbid_pattern" and params["scope"] == "line":
+            for number, line in enumerate(text.split("\n"), 1):
+                if pattern.search(line):
+                    found.append({"path": path, "line": number, "message": f"forbidden pattern /{params['regex']}/"})
+        elif kind == "forbid_pattern":
+            match = pattern.search(text)
+            if match:
+                found.append({"path": path, "line": text.count("\n", 0, match.start()) + 1,
+                              "message": f"forbidden pattern /{params['regex']}/"})
+        elif kind == "require_pattern":
+            if not pattern.search(text):
+                found.append({"path": path, "line": 0, "message": f"required pattern /{params['regex']}/ not found"})
+        elif kind == "commit_message":
+            if not pattern.search(text):
+                found.append({"path": path, "line": 1, "message": f"first line does not match /{params['regex']}/"})
+    return found
+
+
+def check_max_lines(params: dict[str, Any], items: list[Item]) -> list[dict[str, Any]]:
+    found: list[dict[str, Any]] = []
+    for path, text in items:
+        lines = text.split("\n")
+        count = len(lines) - 1 if lines and lines[-1] == "" else len(lines)
+        if count > params["max"]:
+            found.append({"path": path, "line": params["max"] + 1, "message": f"file has {count} lines, limit {params['max']}"})
+    return found
+
+
+def run_regex_check(rule: Rule, check: dict[str, Any], params: dict[str, Any], items: list[Item], args: argparse.Namespace,
+                    diagnostics: list[dict[str, str]]) -> list[dict[str, Any]]:
+    return check_regex(check["kind"], params, items)
+
+
+def _matches(check: dict[str, Any], rel: str) -> bool:
+    return (any(glob_match(g, rel) for g in check.get("files", []))
+            and not any(glob_match(g, rel) for g in check.get("exclude", [])))
+
+
+def lint_rules(rules: list[Rule], overrides: dict[str, dict[str, Any]], scope: Scope | None,
+               messages: list[Item] | None, args: argparse.Namespace) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
+    findings: list[dict[str, Any]] = []
+    diagnostics: list[dict[str, str]] = []
+    for rule in rules:
+        override = overrides.get(rule.rule_id, {"globs": [], "params": {}})
+        for check in rule.checks:
+            kind = check["kind"]
+            params = {**check["params"], **override["params"]}
+            if kind == "commit_message":
+                items = [m for m in (messages or [])]
+            elif scope is None:
+                continue
+            else:
+                items = []
+                for rel in scope.files:
+                    if _matches(check, rel):
+                        text = scope.text(rel)
+                        if text is not None:
+                            items.append((rel, text))
+            if not items:
+                continue
+            if kind == "max_lines":
+                raw = check_max_lines(params, items)
+            elif kind == "command":
+                raw = run_command_check(rule, check, params, items, scope, args, diagnostics)
+            else:
+                raw = run_regex_check(rule, check, params, items, args, diagnostics)
+            for item in raw:
+                if any(glob_match(g, item["path"]) for g in override["globs"]):
+                    continue
+                findings.append({"rule_id": rule.rule_id, "level": check["level"], "path": item["path"],
+                                 "line": item["line"], "message": item["message"], "fix": check.get("fix", "")})
+    return findings, diagnostics
+
+
+def run_command_check(rule, check, params, items, scope, args, diagnostics) -> list[dict[str, Any]]:
+    return []
+
+
+def format_human(findings: list[dict[str, Any]], diagnostics: list[dict[str, str]], notes: list[str]) -> list[str]:
+    lines = []
+    for f in findings:
+        fix = f"（修复：{f['fix']}）" if f["fix"] else ""
+        lines.append(f"{f['level'].upper()} {f['rule_id']} {f['path']}:{f['line']} {f['message']}{fix}")
+    lines += [f"{d['level'].upper()} {d['code']} {d['message']}" for d in diagnostics]
+    lines += notes
+    errors = sum(1 for f in findings if f["level"] == "error")
+    lines.append(f"{errors} error(s), {len(findings) - errors} warning(s), {len(diagnostics)} diagnostic(s)")
+    return lines
+
+
+def cmd_lint(args: argparse.Namespace) -> int:
+    modes = [args.staged, args.changed, args.all, bool(args.paths)]
+    if sum(modes) > 1:
+        raise LintError("LINT_USAGE", "give only one of --staged, --changed, --all or PATH")
+    commit_mode = bool(args.commits or args.commit_msg_file)
+    if not any(modes) and not commit_mode:
+        raise LintError("LINT_USAGE", "give a scope (--staged, --changed, --all, PATH) or a commit option (--commits, --commit-msg-file)")
+    start = Path(args.workspace or Path.cwd()).resolve()
+    sources = load_sources(args.workspace)
+    overrides, diagnostics = effective_overrides(sources)
+    rules = [r for r in sources.rules if not args.rule or r.rule_id in args.rule]
+    diagnostics += marker_diagnostics(rules)
+    workspace = sources.workspace_root.resolve()
+    scope = build_scope(args, start, workspace) if any(modes) else None
+    messages = read_messages(args, start) if commit_mode else None
+    findings, extra = lint_rules(rules, overrides, scope, messages, args)
+    diagnostics += extra + (scope.diagnostics if scope else [])
+    notes: list[str] = []
+    if args.staged and any(c["kind"] == "command" for r in rules for c in r.checks):
+        notes.append("注：command 检查读取工作树文件，部分暂存时可能与提交内容不一致。")
+    failed = any(f["level"] == "error" for f in findings) or any(d["level"] == "error" for d in diagnostics)
+    _emit(args, {"ok": not failed, "findings": findings, "diagnostics": diagnostics},
+          format_human(findings, diagnostics, notes))
+    return 1 if failed else 0
+
+
 def run(args: argparse.Namespace) -> int:
     if args.list:
         return cmd_list(args)
-    raise LintError("LINT_USAGE", "this mode is not implemented yet")
+    return cmd_lint(args)
 
 
 def main(argv: list[str] | None = None) -> int:

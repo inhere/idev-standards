@@ -143,5 +143,210 @@ class GlobTests(unittest.TestCase):
         self.assertFalse(lint.glob_match("a.go", "abgo"))
 
 
+def rule(rule_id: str, check: dict, marker: bool = True) -> str:
+    tag = f"（lint：{check['level']}）" if marker else ""
+    return f"## {rule_id} 规则 {rule_id}{tag}\n\n正文\n{block(check)}\n"
+
+
+def max_lines(limit: int, files: list[str] | None = None, level: str = "error", **extra) -> dict:
+    return {"kind": "max_lines", "files": files or ["**/*.txt"], "level": level, "params": {"max": limit}, **extra}
+
+
+class ScopeTests(LintCase):
+    def test_scope_staged_reads_index_content_not_worktree(self) -> None:
+        self.setup_rules(rule("LR001", max_lines(3)))
+        repo = self.init_repo()
+        self.write("a.txt", "1\n2\n3\n4\n5\n")
+        git(repo, "add", "a.txt")
+        self.write("a.txt", "1\n")  # worktree is short, staged content is over the limit
+        code, data = self.run_lint("--staged")
+        self.assertEqual(1, code)
+        self.assertEqual([("LR001", "a.txt", 4)], [(f["rule_id"], f["path"], f["line"]) for f in data["findings"]])
+        self.write("b.txt", "1\n")
+        git(repo, "add", "b.txt")
+        self.write("b.txt", "1\n2\n3\n4\n5\n")  # worktree long, staged short
+        code, data = self.run_lint("--staged", cwd=self.ws)
+        self.assertEqual(["a.txt"], [f["path"] for f in data["findings"]])
+
+    def test_scope_nested_repo_paths_are_relative_to_the_manifest(self) -> None:
+        self.setup_rules(rule("LR001", max_lines(1, ["sub/**/*.txt"])))
+        (self.ws / "sub").mkdir()
+        repo = self.init_repo(self.ws / "sub")
+        self.write("sub/in.txt", "1\n2\n")
+        self.write("outside.txt", "1\n2\n")
+        git(repo, "add", "in.txt")
+        code, data = self.run_lint("--staged", cwd=repo)
+        self.assertEqual(["sub/in.txt"], [f["path"] for f in data["findings"]])
+        # The manifest directory is above the repository: paths are converted.
+        code, data = self.run_lint("--all", cwd=repo)
+        self.assertEqual(["sub/in.txt"], [f["path"] for f in data["findings"]])
+
+    def test_scope_manifest_below_repo_root_skips_other_files(self) -> None:
+        repo = self.init_repo(self.root)
+        self.setup_rules(rule("LR001", max_lines(1, ["**/*.txt"])))
+        self.write("top.txt", "1\n2\n", base=self.root)
+        self.write("in.txt", "1\n2\n")
+        git(repo, "add", "-A")
+        code, data = self.run_lint("--staged", cwd=self.ws)
+        self.assertEqual(["in.txt"], [f["path"] for f in data["findings"]])
+
+    def test_scope_changed_includes_untracked_and_path_mode(self) -> None:
+        self.setup_rules(rule("LR001", max_lines(1)))
+        repo = self.init_repo()
+        self.write("old.txt", "1\n")
+        git(repo, "add", "-A")
+        git(repo, "commit", "-q", "-m", "init")
+        self.write("old.txt", "1\n2\n")
+        self.write("new.txt", "1\n2\n")
+        code, data = self.run_lint("--changed")
+        self.assertEqual(["new.txt", "old.txt"], sorted(f["path"] for f in data["findings"]))
+        code, data = self.run_lint("new.txt")
+        self.assertEqual(["new.txt"], [f["path"] for f in data["findings"]])
+
+    def test_scope_requires_scope_or_commit_arguments(self) -> None:
+        self.setup_rules(rule("LR001", max_lines(1)))
+        code, data = self.run_lint()
+        self.assertEqual((2, "LINT_USAGE"), (code, data["diagnostics"][0]["code"]))
+        code, data = self.run_lint("--staged", "--all")
+        self.assertEqual(2, code)
+
+
+class KindsTests(LintCase):
+    def lint_all(self, files: dict[str, str], *argv: str):
+        repo = self.init_repo()
+        for name, text in files.items():
+            self.write(name, text)
+        git(repo, "add", "-A")
+        return self.run_lint("--staged", *argv)
+
+    def test_kinds_max_lines(self) -> None:
+        self.setup_rules(rule("LR001", max_lines(2)))
+        code, data = self.lint_all({"ok.txt": "1\n2\n", "big.txt": "1\n2\n3"})
+        self.assertEqual(["big.txt"], [f["path"] for f in data["findings"]])
+        self.assertEqual(3, data["findings"][0]["line"])
+
+    def test_kinds_forbid_pattern_line_and_file(self) -> None:
+        line = {"kind": "forbid_pattern", "files": ["**/*.txt"], "exclude": ["skip/*"], "level": "warn",
+                "params": {"regex": "TODO", "scope": "line"}, "fix": "remove it"}
+        whole = {"kind": "forbid_pattern", "files": ["**/*.dat"], "level": "warn", "params": {"regex": "BAD", "scope": "file"}}
+        self.setup_rules(rule("LR001", line) + rule("LR002", whole))
+        code, data = self.lint_all({"a.txt": "x\nTODO\nTODO\n", "skip/b.txt": "TODO", "c.dat": "ok\nBAD\nBAD\n"})
+        self.assertEqual(0, code)  # warn only
+        got = sorted((f["rule_id"], f["path"], f["line"]) for f in data["findings"])
+        self.assertEqual([("LR001", "a.txt", 2), ("LR001", "a.txt", 3), ("LR002", "c.dat", 2)], got)
+        self.assertEqual("remove it", data["findings"][0]["fix"])
+
+    def test_kinds_require_pattern(self) -> None:
+        check = {"kind": "require_pattern", "files": ["**/*.txt"], "level": "error", "params": {"regex": "^head"}}
+        self.setup_rules(rule("LR001", check))
+        code, data = self.lint_all({"a.txt": "head\n", "b.txt": "no\n"})
+        self.assertEqual([("b.txt", 0)], [(f["path"], f["line"]) for f in data["findings"]])
+
+    def test_kinds_commit_message_and_only_commit_arguments(self) -> None:
+        commit = {"kind": "commit_message", "level": "error", "params": {"regex": r"^[a-z]+(\([^)]+\))?!?: \S"}}
+        self.setup_rules(rule("LR001", commit) + rule("LR002", max_lines(1)))
+        repo = self.init_repo()
+        self.write("a.txt", "1\n2\n3\n")
+        msg = self.write("msg.txt", "bad subject\n\n# comment\n# ------------------------ >8 ------------------------\nfeat: x\n")
+        code, data = self.run_lint("--commit-msg-file", str(msg))
+        self.assertEqual((1, ["LR001"]), (code, [f["rule_id"] for f in data["findings"]]))  # no file checks ran
+        msg.write_text("# c\nfeat(core): ok\n# ------------------------ >8 ------------------------\nzzz\n", encoding="utf-8")
+        self.assertEqual(0, self.run_lint("--commit-msg-file", str(msg))[0])
+        for text in ('Merge branch "x"', 'Revert "feat: x"', "fixup! feat: x", "squash! y"):
+            msg.write_text(text + "\n", encoding="utf-8")
+            self.assertEqual(0, self.run_lint("--commit-msg-file", str(msg))[0], text)
+        git(repo, "add", "-A")
+        git(repo, "commit", "-q", "-m", "feat: fine")
+        self.write("b.txt", "x")
+        git(repo, "add", "-A")
+        git(repo, "commit", "-q", "-m", "no prefix")
+        code, data = self.run_lint("--commits", "HEAD~1..HEAD")
+        self.assertEqual((1, 1), (code, len(data["findings"])))
+        # Range arguments and a scope together run both families.
+        code, data = self.run_lint("--commits", "HEAD~1..HEAD", "--all")
+        self.assertEqual({"LR001", "LR002"}, {f["rule_id"] for f in data["findings"]})
+
+    def test_kinds_rule_filter(self) -> None:
+        self.setup_rules(rule("LR001", max_lines(1)) + rule("LR002", max_lines(1, ["**/*.dat"])))
+        code, data = self.lint_all({"a.txt": "1\n2\n", "b.dat": "1\n2\n"}, "--rule", "LR002")
+        self.assertEqual(["LR002"], [f["rule_id"] for f in data["findings"]])
+
+
+class ExceptionTests(LintCase):
+    def exception(self, **fields) -> dict:
+        return {"id": "ex-1", "reason": "r", "approved_by": "me", **fields}
+
+    def run_all(self, files: dict[str, str]):
+        repo = self.init_repo()
+        for name, text in files.items():
+            self.write(name, text)
+        git(repo, "add", "-A")
+        return self.run_lint("--staged")
+
+    def test_exceptions_scope_exclude_drops_findings(self) -> None:
+        self.setup_rules(rule("LR001", max_lines(1)), exceptions=[
+            self.exception(rule_id="LR001", type="scope_exclude", scope={"path_globs": ["vendor/**"]})])
+        code, data = self.run_all({"vendor/a.txt": "1\n2\n", "b.txt": "1\n2\n"})
+        self.assertEqual(["b.txt"], [f["path"] for f in data["findings"]])
+
+    def test_exceptions_parameter_override_changes_threshold(self) -> None:
+        self.setup_rules(rule("LR001", max_lines(1)), exceptions=[
+            self.exception(rule_id="LR001", type="parameter_override", parameters={"max": 5})])
+        code, data = self.run_all({"a.txt": "1\n2\n3\n"})
+        self.assertEqual((0, []), (code, data["findings"]))
+
+    def test_exceptions_expired_is_not_applied_and_reported(self) -> None:
+        self.setup_rules(rule("LR001", max_lines(1)), exceptions=[
+            self.exception(rule_id="LR001", type="scope_exclude", scope={"path_globs": ["**"]}, review_after="2020-01-01")])
+        code, data = self.run_all({"a.txt": "1\n2\n"})
+        self.assertEqual(1, code)
+        self.assertEqual(1, len(data["findings"]))
+        self.assertIn("LINT_EXCEPTION_EXPIRED", [d["code"] for d in data["diagnostics"]])
+
+    def test_exceptions_marker_mismatch_is_reported(self) -> None:
+        text = (rule("LR001", max_lines(1, level="error"), marker=False)
+                + "## LR002 x（lint：warn）\n" + block(max_lines(1, level="error")) + "\n"
+                + rule("LR003", max_lines(1, level="warn")))
+        self.setup_rules(text)
+        code, data = self.run_all({"a.txt": "1\n"})
+        bad = [d["message"][:5] for d in data["diagnostics"] if d["code"] == "LINT_MARKER_MISMATCH"]
+        self.assertEqual(["LR001", "LR002"], sorted(bad))
+
+
+class OutputTests(LintCase):
+    def test_output_exit_codes_json_fields_and_human_format(self) -> None:
+        self.setup_rules(rule("LR001", max_lines(1, fix="split it")))
+        repo = self.init_repo()
+        self.write("a.txt", "1\n2\n")
+        git(repo, "add", "-A")
+        code, data = self.run_lint("--staged")
+        self.assertEqual((1, False), (code, data["ok"]))
+        self.assertEqual({"rule_id", "level", "path", "line", "message", "fix"}, set(data["findings"][0]))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            lint.main(["--workspace", str(self.ws), "--staged"])
+        first, last = out.getvalue().splitlines()[0], out.getvalue().splitlines()[-1]
+        self.assertTrue(first.startswith("ERROR LR001 a.txt:2 "))
+        self.assertIn("（修复：split it）", first)
+        self.assertIn("1 error(s)", last)
+        self.write("a.txt", "1\n")
+        git(repo, "add", "-A")
+        self.assertEqual((0, True), tuple([self.run_lint("--staged")[0], True]))
+
+    def test_output_configuration_error_exits_2(self) -> None:
+        self.setup_rules("## LR001 x\n```json idevstd-check\n{bad\n```\n")
+        code, data = self.run_lint("--all")
+        self.assertEqual((2, False), (code, data["ok"]))
+
+    def test_output_unexpected_exception_exits_2_with_internal_error(self) -> None:
+        self.setup_rules(rule("LR001", max_lines(1)))
+        original = lint.load_sources
+        lint.load_sources = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("boom"))
+        self.addCleanup(setattr, lint, "load_sources", original)
+        code, data = self.run_lint("--all")
+        self.assertEqual(2, code)
+        self.assertEqual("LINT_INTERNAL_ERROR", data["diagnostics"][0]["code"])
+
+
 if __name__ == "__main__":
     unittest.main()
