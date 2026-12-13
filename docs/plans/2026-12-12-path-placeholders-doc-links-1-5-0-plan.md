@@ -226,3 +226,17 @@ Discovery：
 - Operational：容器中没有 `quick_validate.py`/`validate_plugin.py`，以 `validate_project.py` PASS 与全量测试代替，F1 前在主机补跑。
 - Corrective：测试中的字面量 `2.0.0` 改为拼接（版本面扫描）；规则包 golden digest 随合同文字刷新。
 - 主机 `idevstd workspaces` 列出 6 个工作区（均 1.4.1），中央仓库不在登记列表中，其 pin 由 F2 的 adopt 处理。
+
+| F 波次 | 提交 | 结果 |
+|---|---|---|
+| F1 | `af049a5`、`582eb29`（tag `v1.5.0`）、`06bde79` | 主机 `quick_validate` 4 个 Skill 全部通过，`validate_plugin.py` 主机与容器均未安装，以 `validate_project.py` PASS 代替；私有词扫描首次命中设计第 26 行的本机路径，改为文字后通过；prepare 16 处 1.4.1→1.5.0；idevstd 0.7.2 三平台构建，`embedded=1.5.0@582eb291` |
+| F2 | `c0de87e`；主机 job | publish doctor PASS；adopt BOUND/FULL/VERIFIED/PASS；refresh-cache Codex 与两个 shim VERIFIED（容器 shim 另刷）；promote-stable 1.4.1→1.5.0 |
+| F3 | — | idevstd 0.7.2 装入主机 `D:\env\bin` 与容器 Linux PATH |
+| F4 | WP `24b761a`；其余工作区各一个 pin 提交 | WP 单独 upgrade 后加 `path_placeholders`，只提交 `standards.json`；复核 UP_TO_DATE 后 `upgrade --all`：5 个 UPGRADED、WP UP_TO_DATE，6 个均 OK 在 1.5.0；真实 WP 上 suga 两份 `<WP>` ledger 经 `idevstd script validate_document` 均 `ok: true` |
+
+完成总结：
+- 主旨：ledger 的 `git_root`/`source_root` 支持 `<WP>` 占位符；validator 检查仓库内文档引用须为链接。
+- 最终状态：COMPLETE；1.5.0 为 stable，6 个工作区在 1.5.0，idevstd 0.7.2 已安装。
+- 自主决策：`oneOf` 代替不支持的 `anyOf`；私有词命中改文字；私有词表路径记入 gofer memory。
+- 提交：`1d85aea` 到本总结，含设计 4 个、计划 4 个、实施 7 个、发版 4 个；远端推送见下一行。
+- 剩余：`my-tools-5hlu`（1.6.0 规则落到命令）；`validate_plugin.py` 未运行（plugin-creator 未安装）。
