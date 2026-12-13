@@ -44,8 +44,9 @@ func (a *App) hooks(o options) (int, error) {
 	bools := []string{}
 	switch sub {
 	case "install", "uninstall":
-		bools = []string{"--yes", "--project"}
+		bools = []string{"--yes", "--project", "--git", "--allow-local-commands"}
 	case "check":
+		bools = []string{"--git"}
 	default:
 		a.usage()
 		return 2, nil
@@ -54,6 +55,9 @@ func (a *App) hooks(o options) (int, error) {
 	if !ok || len(f.pos) != 0 {
 		a.usage()
 		return 2, nil
+	}
+	if f.bools["--git"] || f.bools["--allow-local-commands"] {
+		return a.hooksGit(sub, f)
 	}
 	agent := f.value("--agent")
 	if agent != "" && !containsStr(hookAgents, agent) {

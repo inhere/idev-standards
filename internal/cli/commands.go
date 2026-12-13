@@ -736,6 +736,8 @@ Other subcommands:
                                  <ws>/.codex/hooks.json); suga only prints the suga config set commands
   hooks check [--agent <a>] [--workspace <dir>]
                                  report installed/not installed per agent, supmode state paths and git tracking (exit 3 if a requested agent is missing)
+  hooks install|check|uninstall --git [--allow-local-commands] [--workspace <dir>]
+                                 write (or check/remove) the managed git pre-commit and commit-msg hooks that run idevstd lint
   hooks uninstall --agent claude|codex|suga [--workspace <dir>] [--project] [--yes]
                                  remove only our exact entry; suga prints suga config unset hooks.command
   workspaces [--json]           list the registered workspaces with OK/OUTDATED/NOT_INSTALLED/UNBOUND/MISSING and the fixing command
