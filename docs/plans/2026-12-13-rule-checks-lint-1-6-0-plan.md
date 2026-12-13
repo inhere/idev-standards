@@ -353,3 +353,18 @@
 F5 完成后在进度中写完成总结（不超过 8 行），关闭 `my-tools-5hlu`。
 
 剩余（deferred）：检查块渲染（D9）、Stop hook（T3）、gofer 关卡（T4）、规则正文缩短（Q4 下一版评估）、company 规则包试点。
+
+## 实施记录
+
+| 波次 | 提交 | 结果 |
+|---|---|---|
+| A | `e21fa2f`、`0cbaab6`、`fa54778` | 等价抽取四个测试文件断言不变；本地规则 20 个用例；复核时补强指纹用例（原用例新增规则会改 `effective_rules`，拦不住文件哈希缺失） |
+| B | `d5eca10`、`de206f0`、`d4d6253`、`9109516`、`ab69071`、`87e5bc1`、`3eb2756` | 引擎 39 个用例；复核修正：过期例外由 Loader `skip_expired` 跳过，超时诊断不影响退出码 |
+| C | `1479174`、`e4e674a` | `lint` 转发与 `hooks --git`；Go 全量、vet、gofmt 通过 |
+| D | `452307e`、`50cca86`、`613b865`；规则包 `4b25743` | 自测例子可带 `params`（偏离 ⑤）；6 个中央检查块与 SR2002；三个引擎用例改用 `--rule` 限定（期望值不变） |
+| V1 | — | Python 855、Go 全绿；去 pin 克隆 `--all` 本仓 0 error / 39 warn，WP 0 error / 31 warn；容器真实 git 验证 `--staged` 读暂存区、commit-msg、pin 1.5.0 报 `LINT_RUNTIME_UNSUPPORTED` |
+| F1 | `eaa9d6c`（tag `v1.6.0`）、`871fb27` | 主机 `quick_validate` 4 个 Skill 通过；prepare 16 处 1.5.0→1.6.0；idevstd 0.8.0 三平台，`embedded=1.6.0@eaa9d6c1` |
+| F2 | `612575b`；主机 job | publish doctor PASS；adopt BOUND/FULL/VERIFIED/PASS；refresh-cache Codex 与两个 shim VERIFIED（容器另刷）；promote-stable 1.5.0→1.6.0 |
+| F3 | — | 主机与容器 idevstd 0.8.0；pin 1.5.0 的 WP 报 `LINT_RUNTIME_UNSUPPORTED`（退出码 3）；Windows hookrepo 四次提交依次阻断、通过、阻断、放行 |
+| F4 | 规则包 tag `v0.2.0` | 远端 main 与 tag 与本地一致；只对 WP 执行 `pack update`（另一个使用该规则包的工作区仍为 0.1.0，未点名） |
+| F5 | WP `69e1136`；各工作区 upgrade 提交 | WP lint `--all` 退出码 0，LR001 warn 4 条（`files` 收窄到 `docs/**/*.md`）；WP load 含 `local_rule`；本仓装 hook；其余 5 个已登记工作区升到 1.6.0；WP 根仓库 hook 未安装（未单独点名） |
