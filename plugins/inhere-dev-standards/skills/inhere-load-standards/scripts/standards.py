@@ -1878,6 +1878,42 @@ def validate_catalog(root: Path, *, check_skill_files: bool = True) -> dict[str,
     return {"catalog": catalog, "profiles": profiles, "rules": current, "warnings": []}
 
 
+def _select_modules(
+    catalog: dict[str, Any],
+    profiles: dict[str, Any],
+    selected_profiles: list[str],
+    classes: Sequence[str],
+    rule_pack: RulePack | None,
+    baseline_only: bool,
+    all_rules: dict[str, str],
+) -> tuple[list[str], dict[str, str]]:
+    # Profile expansion follows the pack load: a ``<pack>:<id>`` profile needs
+    # the pack's profiles, and pack modules always follow the core modules.
+    pack_modules: list[str] = []
+    if baseline_only:
+        expanded = [
+            module_id for module_id, metadata in catalog["modules"].items()
+            if BASELINE_TASK_CLASS in metadata.get("load_for", [])
+        ]
+    else:
+        expanded, pack_modules = _expand_with_pack(selected_profiles, profiles, catalog["modules"], rule_pack)
+    modules: list[str] = []
+    for module_id, metadata in catalog["modules"].items():
+        if metadata.get("always_load") and module_id not in modules:
+            modules.append(module_id)
+    for module_id in expanded:
+        metadata = catalog["modules"][module_id]
+        load_for = metadata.get("load_for", [])
+        if any(item in load_for for item in classes) and module_id not in modules:
+            modules.append(module_id)
+    if rule_pack is not None:
+        for module_id in pack_modules:
+            if any(item in rule_pack.modules[module_id]["load_for"] for item in classes):
+                modules.append(f"pack:{rule_pack.name}/{module_id}")
+        all_rules = {**all_rules, **_merge_rule_pack(all_rules, rule_pack)}
+    return modules, all_rules
+
+
 @_with_read_cache
 def _build_resolution_snapshot(
     workspace: str | Path | None,
@@ -1990,30 +2026,9 @@ def _build_resolution_snapshot(
         exact_root=bool(standards_root or os.environ.get("INHERE_DEV_STANDARDS_ROOT")),
     )
     warnings.extend(pack_warnings)
-    # Profile expansion follows the pack load: a ``<pack>:<id>`` profile needs
-    # the pack's profiles, and pack modules always follow the core modules.
-    pack_modules: list[str] = []
-    if baseline_only:
-        expanded = [
-            module_id for module_id, metadata in catalog["modules"].items()
-            if BASELINE_TASK_CLASS in metadata.get("load_for", [])
-        ]
-    else:
-        expanded, pack_modules = _expand_with_pack(selected_profiles, profiles, catalog["modules"], rule_pack)
-    modules: list[str] = []
-    for module_id, metadata in catalog["modules"].items():
-        if metadata.get("always_load") and module_id not in modules:
-            modules.append(module_id)
-    for module_id in expanded:
-        metadata = catalog["modules"][module_id]
-        load_for = metadata.get("load_for", [])
-        if any(item in load_for for item in classes) and module_id not in modules:
-            modules.append(module_id)
-    if rule_pack is not None:
-        for module_id in pack_modules:
-            if any(item in rule_pack.modules[module_id]["load_for"] for item in classes):
-                modules.append(f"pack:{rule_pack.name}/{module_id}")
-        all_rules = {**all_rules, **_merge_rule_pack(all_rules, rule_pack)}
+    modules, all_rules = _select_modules(
+        catalog, profiles, selected_profiles, classes, rule_pack, baseline_only, all_rules
+    )
     current_release = catalog["plugin_version"]
     release_pin = manifest.get("standards_release")
     if release_pin is not None and release_pin != current_release:
