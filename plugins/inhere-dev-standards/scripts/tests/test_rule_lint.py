@@ -589,16 +589,19 @@ class BuiltinSecurityRuleTests(LintCase):
         self.assertEqual([], [d for d in data["diagnostics"] if d["code"] == "LINT_MARKER_MISMATCH"])
 
     def test_sr1301_blocks_secret_headers_and_akia_but_allows_env_and_test_files(self) -> None:
+        pem_hdr = "-----BEGIN " + "PRIVATE KEY-----"
+        rsa_hdr = "-----BEGIN RSA " + "PRIVATE KEY-----"
+        akia = "AKIA" + "0" * 16
         code, data = self.run_sr1301({
             "src/config.go": (
-                'const pem = "-----BEGIN PRIVATE KEY-----"\n'
-                'const id = "AKIA0000000000000000"\n'
+                f'const pem = "{pem_hdr}"\n'
+                f'const id = "{akia}"\n'
                 'key := os.Getenv("API_KEY")\n'
             ),
-            "src/config_test.go": 'const id = "AKIA0000000000000000"\n',
-            "tests/fixture.go": 'const pem = "-----BEGIN RSA PRIVATE KEY-----"\n',
-            "testdata/data.txt": 'AKIA0000000000000000\n',
-            "docs/example.md": 'AKIA0000000000000000\n',
+            "src/config_test.go": f'const id = "{akia}"\n',
+            "tests/fixture.go": f'const pem = "{rsa_hdr}"\n',
+            "testdata/data.txt": f'{akia}\n',
+            "docs/example.md": f'{akia}\n',
         })
         self.assertEqual(1, code)
         got = [(f["rule_id"], f["path"], f["line"], f["level"]) for f in data["findings"]]

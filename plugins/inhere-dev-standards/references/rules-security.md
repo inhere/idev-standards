@@ -7,5 +7,5 @@
 “不适用”；违反按 `SECURITY` 阻塞。具体鉴权方式以项目领域规则为准，不在此重复。
 
 ```json idevstd-check
-{"kind":"forbid_pattern","files":["**/*"],"exclude":["**/*_test.*","**/tests/**","**/testdata/**","docs/**","**/*.md"],"params":{"regex":"-----BEGIN (?:RSA |EC |OPENSSH |DSA |PGP )?PRIVATE KEY-----|\\b(?:AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{82})\\b","scope":"line"},"level":"error","fix":"移除硬编码密钥/私钥，改用环境变量或安全凭据存储","examples":{"fail":[{"path":"src/config.go","content":"const pem = \"-----BEGIN PRIVATE KEY-----\""},{"path":"src/config.go","content":"const id = \"AKIA0000000000000000\""}],"pass":[{"path":"src/config.go","content":"key := os.Getenv(\"API_KEY\")"}]}}
+{"kind":"forbid_pattern","files":["**/*"],"exclude":["**/*_test.*","**/tests/**","**/testdata/**","docs/**","**/*.md"],"params":{"regex":"-----\u0042EGIN (?:RSA |EC |OPENSSH |DSA |PGP )?PRIVATE KEY-----|\\b(?:\u0041KIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{82})\\b","scope":"line"},"level":"error","fix":"移除硬编码密钥/私钥，改用环境变量或安全凭据存储","examples":{"fail":[{"path":"src/config.go","content":"const pem = \"-----\u0042EGIN PRIVATE KEY-----\""},{"path":"src/config.go","content":"const id = \"\u0041KIA0000000000000000\""}],"pass":[{"path":"src/config.go","content":"key := os.Getenv(\"API_KEY\")"}]}}
 ```
