@@ -166,19 +166,7 @@ class IdevStdBinaryIntegrationTests(unittest.TestCase):
             userhome.mkdir()
             env = self._env(home, userhome)
 
-            # Pre-seed a 1.x shim in ~/.claude/skills and a user-owned skill.
-            claude_skills = userhome / ".claude" / "skills"
-            legacy_skill = claude_skills / "inhere-load-standards"
-            legacy_skill.mkdir(parents=True)
-            (legacy_skill / "SKILL.md").write_text("old shim\n", encoding="utf-8")
-            legacy_manifest = claude_skills / ".inhere-dev-standards-loader.json"
-            legacy_manifest.write_text(json.dumps({
-                "schema_version": 1,
-                "target": str(claude_skills),
-                "owned_files": [
-                    {"path": "inhere-load-standards/SKILL.md", "sha256": "sha256:legacy"}
-                ],
-            }), encoding="utf-8")
+            # User-owned skill must stay untouched across skills sync.
             custom_skill = userhome / ".agents" / "skills" / "my-custom" / "SKILL.md"
             custom_skill.parent.mkdir(parents=True)
             custom_skill.write_text("user skill\n", encoding="utf-8")
@@ -192,7 +180,6 @@ class IdevStdBinaryIntegrationTests(unittest.TestCase):
             self.assertIn(synced["status"], {"INSTALLED", "UPDATED"})
             verified = self._ok(["skills", "verify"], env=env)
             self.assertEqual("OK", verified["status"])
-            self.assertFalse(legacy_manifest.exists())
 
             for agent_dir in (".agents", ".claude", ".codex"):
                 skills_dir = userhome / agent_dir / "skills"

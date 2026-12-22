@@ -422,59 +422,6 @@ func TestSkillsUnmanagedConflictProtectionAndForceTakeover(t *testing.T) {
 	}
 }
 
-func TestSkillsMigratesLegacyShimAutomatically(t *testing.T) {
-	f := newSkillsFixture(t)
-	tgt := filepath.Join(t.TempDir(), "skills")
-	oldSkill := filepath.Join(tgt, "inhere-load-standards", "SKILL.md")
-	oldLocator := filepath.Join(tgt, "inhere-load-standards", "scripts", "runtime_locator.py")
-	for p, content := range map[string]string{
-		oldSkill:   "# old shim\n",
-		oldLocator: "# old locator\n",
-	} {
-		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	legacyManifest := map[string]any{
-		"schema_version": 1,
-		"installer":      "inhere-dev-standards/universal-loader-shim@1.0.0",
-		"target":         tgt,
-		"owned_files": []map[string]string{
-			{"path": "inhere-load-standards/SKILL.md", "sha256": "sha256:0000"},
-			{"path": "inhere-load-standards/scripts/runtime_locator.py", "sha256": "sha256:1111"},
-		},
-	}
-	raw, _ := json.Marshal(legacyManifest)
-	legacyPath := filepath.Join(tgt, legacyShimManifestName)
-	if err := os.WriteFile(legacyPath, raw, 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	code, rep := f.runJSON(t, "skills", "sync", "--target", tgt)
-	if code != 0 || !rep.Targets[0].MigratedLegacyShim {
-		t.Fatalf("legacy shim migration failed: exit=%d report=%+v", code, rep)
-	}
-	if _, err := os.Lstat(legacyPath); !os.IsNotExist(err) {
-		t.Fatalf("legacy manifest should be removed")
-	}
-	if _, err := os.Lstat(filepath.Join(tgt, "inhere-load-standards", "scripts")); !os.IsNotExist(err) {
-		t.Fatalf("legacy scripts/ directory should be removed")
-	}
-	if _, err := os.Stat(filepath.Join(tgt, skillsManifestName)); err != nil {
-		t.Fatalf("new manifest missing: %v", err)
-	}
-	if _, err := os.Stat(filepath.Join(tgt, "inhere-doc-workflow", "SKILL.md")); err != nil {
-		t.Fatalf("new workflow skill missing: %v", err)
-	}
-	code, rep = f.runJSON(t, "skills", "verify", "--target", tgt)
-	if code != 0 || rep.Status != "OK" {
-		t.Fatalf("verify after migration want OK, got %d %+v", code, rep)
-	}
-}
-
 func TestSkillsUninstallPreservesUserSkillsAndReportsNotInstalled(t *testing.T) {
 	f := newSkillsFixture(t)
 	installed := filepath.Join(t.TempDir(), "installed", "skills")

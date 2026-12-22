@@ -54,19 +54,9 @@ func TestCheckOnAHealthySingleRuntime(t *testing.T) {
 	}
 }
 
-func TestCheckReportsMissingRuntimeAndLegacyConfigWarnings(t *testing.T) {
+func TestCheckReportsMissingRuntime(t *testing.T) {
 	o := newOrch(t)
 	os.Remove(route.ResolverPath(o.pluginRoot()))
-	cfg := filepath.Join(o.home, route.HomeDirName, route.ConfigFileName)
-	os.MkdirAll(filepath.Dir(cfg), 0o755)
-	os.WriteFile(cfg, []byte(`{"releases_root":"/old","default_release":"stable"}`), 0o644)
-	baseGetenv := o.app.Getenv
-	o.app.Getenv = func(k string) string {
-		if k == route.ReleasesRootEnv {
-			return "/old/releases"
-		}
-		return baseGetenv(k)
-	}
 	if code := o.main("check"); code != route.ExitError {
 		t.Fatalf("missing runtime must fail with exit 3, got %d %s", code, o.stdout.String())
 	}
@@ -74,14 +64,10 @@ func TestCheckReportsMissingRuntimeAndLegacyConfigWarnings(t *testing.T) {
 	if items["runtime"].Status != checkFail || items["runtime"].Fix != "idevstd setup" {
 		t.Fatalf("runtime: %+v", items["runtime"])
 	}
-	if items["legacy_config_keys"].Status != checkWarn || !strings.Contains(items["legacy_config_keys"].Detail, "default_release") {
-		t.Fatalf("legacy_config_keys: %+v", items["legacy_config_keys"])
-	}
-	if !strings.Contains(items["legacy_config_keys"].Fix, "idevstd config unset") {
-		t.Fatalf("legacy_config_keys fix: %+v", items["legacy_config_keys"])
-	}
-	if items["legacy_env"].Status != checkWarn || !strings.Contains(items["legacy_env"].Detail, route.ReleasesRootEnv) {
-		t.Fatalf("legacy_env: %+v", items["legacy_env"])
+	for _, name := range []string{"legacy_config_keys", "legacy_env", "legacy_config"} {
+		if _, ok := items[name]; ok {
+			t.Fatalf("removed legacy check %s must not be reported", name)
+		}
 	}
 }
 

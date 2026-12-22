@@ -157,11 +157,8 @@ func TestConfigFile(t *testing.T) {
 	if err != nil || loc.Path != filepath.Join(home, HomeDirName, ConfigFileName) || loc.ReadFrom != "" {
 		t.Fatalf("config location: %v %+v", err, loc)
 	}
-	if loc.Legacy != filepath.Join(home, ".config", "idev-std", "config.json") {
-		t.Fatalf("legacy location: %q", loc.Legacy)
-	}
-	if l, _ := LocateConfig(env(map[string]string{ConfigEnv: "/x/cfg.json"}), hook); l.Path != filepath.Clean("/x/cfg.json") || l.Legacy != "" {
-		t.Fatal("IDEV_STD_CONFIG must override the config path and disable the legacy read")
+	if l, _ := LocateConfig(env(map[string]string{ConfigEnv: "/x/cfg.json"}), hook); l.Path != filepath.Clean("/x/cfg.json") {
+		t.Fatal("IDEV_STD_CONFIG must override the config path")
 	}
 	path := loc.Path
 	values, err := LoadConfig(loc.ReadFrom)
@@ -239,12 +236,6 @@ func TestConfigFile(t *testing.T) {
 			t.Fatalf("%s must be IDEV_STD_CONFIG_INVALID", name)
 		}
 	}
-	if err := ValidateConfigValue("releases_root", "/r"); codeOf(t, err) != CodeConfigInvalid {
-		t.Fatal("legacy releases_root must not be writable")
-	}
-	if err := ValidateConfigValue("default_release", "stable"); codeOf(t, err) != CodeConfigInvalid {
-		t.Fatal("legacy default_release must not be writable")
-	}
 	if err := ValidateConfigValue("runtime_root", "relative"); codeOf(t, err) != CodeConfigInvalid {
 		t.Fatal("relative runtime_root must be rejected")
 	}
@@ -268,72 +259,6 @@ func TestConfigFile(t *testing.T) {
 	}
 	if err := ValidateConfigValue(CoreSourceKey, "https://example.invalid/core.git"); err != nil {
 		t.Fatalf("core.source key must be accepted: %v", err)
-	}
-}
-
-func TestLegacyConfigKeysAreIgnoredOnLoadAndReported(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, ConfigFileName)
-	if keys, err := LegacyConfigKeys(path); err != nil || len(keys) != 0 {
-		t.Fatalf("missing config has no legacy keys: %v %v", err, keys)
-	}
-	body := `{"releases_root":"/legacy","default_release":"stable","runtime_root":"/runtime","python":"/p"}`
-	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	values, err := LoadConfig(path)
-	if err != nil {
-		t.Fatalf("legacy keys must be ignored on load: %v", err)
-	}
-	if len(values) != 2 || values["runtime_root"] != "/runtime" || values["python"] != "/p" {
-		t.Fatalf("legacy keys must not enter the values map: %v", values)
-	}
-	for _, k := range []string{"releases_root", "default_release"} {
-		if _, ok := values[k]; ok {
-			t.Fatalf("legacy key %s leaked into values", k)
-		}
-	}
-	keys, err := LegacyConfigKeys(path)
-	if err != nil || strings.Join(keys, ",") != "default_release,releases_root" {
-		t.Fatalf("legacy keys: %v %v", err, keys)
-	}
-	// A save drops the legacy keys from the file.
-	if err := SaveConfig(path, values); err != nil {
-		t.Fatal(err)
-	}
-	if keys, err := LegacyConfigKeys(path); err != nil || len(keys) != 0 {
-		t.Fatalf("legacy keys must be gone after save: %v %v", err, keys)
-	}
-	// Legacy keys in the map are never written back.
-	if err := SaveConfig(path, map[string]string{"releases_root": "/legacy"}); err != nil {
-		t.Fatal(err)
-	}
-	if keys, err := LegacyConfigKeys(path); err != nil || len(keys) != 0 {
-		t.Fatalf("SaveConfig must not write legacy keys: %v %v", err, keys)
-	}
-	os.WriteFile(path, []byte(`not json`), 0o644)
-	if _, err := LegacyConfigKeys(path); codeOf(t, err) != CodeConfigInvalid {
-		t.Fatal("malformed config must be IDEV_STD_CONFIG_INVALID")
-	}
-}
-
-func TestLegacyConfigIsReadUntilTheNewFileExists(t *testing.T) {
-	home := t.TempDir()
-	hook := func() (string, error) { return home, nil }
-	legacy := filepath.Join(home, ".config", "idev-std", "config.json")
-	os.MkdirAll(filepath.Dir(legacy), 0o755)
-	os.WriteFile(legacy, []byte(`{"releases_root": "/legacy"}`), 0o644)
-	loc, _ := LocateConfig(env(nil), hook)
-	if loc.ReadFrom != legacy {
-		t.Fatalf("legacy file must be read while the new one is absent: %+v", loc)
-	}
-	if values, err := LoadConfig(loc.ReadFrom); err != nil || len(values) != 0 {
-		t.Fatalf("legacy file must load without the removed key: %v %v", err, values)
-	}
-	os.MkdirAll(filepath.Dir(loc.Path), 0o755)
-	os.WriteFile(loc.Path, []byte(`{"python": "/p"}`), 0o644)
-	if loc, _ = LocateConfig(env(nil), hook); loc.ReadFrom != loc.Path {
-		t.Fatalf("new file must win once it exists: %+v", loc)
 	}
 }
 

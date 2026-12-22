@@ -13,10 +13,6 @@ const RuntimeRootEnv = "IDEV_STD_RUNTIME_ROOT"
 // root; its children are the <name> pack directories.
 const PacksRootEnv = "IDEV_STD_PACKS_ROOT"
 
-// ReleasesRootEnv names the legacy multi-version releases root variable. It is
-// retained only so `idevstd check` can warn about a leftover setting.
-const ReleasesRootEnv = "IDEV_STD_RELEASES_ROOT"
-
 // DefaultRuntimeDir is the runtime directory inside the global idevstd dir.
 const DefaultRuntimeDir = "runtime"
 

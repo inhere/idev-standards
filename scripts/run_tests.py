@@ -97,8 +97,8 @@ def isolated_environment(home: Path) -> dict[str, str]:
     """Environment for a test process that ignores the developer's real global home.
 
     IDEV_STD_HOME points at an empty directory and IDEV_STD_CONFIG at a file that
-    never exists, so neither ~/.idevstd nor the legacy ~/.config/idev-std/config.json
-    can change a result. Runtime and rule-pack roots are isolated too.
+    never exists, so ~/.idevstd/config.json cannot change a result. Runtime and
+    rule-pack roots are isolated too.
     """
     environment = os.environ.copy()
     environment["IDEV_STD_HOME"] = str(home)

@@ -37,19 +37,6 @@ const CoreSourceKey = "core.source"
 // targets; in config.json it is stored as the array `skills.targets`.
 const SkillsTargetsKey = "skills.targets"
 
-// legacyConfigKeys are the removed pre-2.0 keys. LoadConfig ignores them and
-// LegacyConfigKeys reports them so `idevstd check` can warn once.
-var legacyConfigKeys = []string{"default_release", "releases_root"}
-
-func isLegacyConfigKey(key string) bool {
-	for _, k := range legacyConfigKeys {
-		if key == k {
-			return true
-		}
-	}
-	return false
-}
-
 var packSourceKeyRe = regexp.MustCompile(`^packs\.([a-z][a-z0-9-]*)\.source$`)
 
 // PackSourceKey returns the flattened config key for a rule pack's Git URL.
@@ -83,13 +70,10 @@ func Home(getenv func(string) string, home func() (string, error)) (string, erro
 type ConfigLocation struct {
 	Path     string // the file every write goes to
 	ReadFrom string // the file the current values came from ("" = none)
-	Legacy   string // the pre-E4 location (~/.config/idev-std/config.json)
 }
 
 // LocateConfig resolves the config file. IDEV_STD_CONFIG names one file for
-// both reading and writing. Otherwise <home>/config.json is used, and while it
-// does not exist the legacy ~/.config/idev-std/config.json is read (never
-// written); the first write then carries the legacy values over.
+// both reading and writing; otherwise <home>/config.json is used.
 func LocateConfig(getenv func(string) string, home func() (string, error)) (ConfigLocation, error) {
 	if explicit := getenv(ConfigEnv); explicit != "" {
 		path := filepath.Clean(explicit)
@@ -100,13 +84,7 @@ func LocateConfig(getenv func(string) string, home func() (string, error)) (Conf
 		return ConfigLocation{}, err
 	}
 	loc := ConfigLocation{Path: filepath.Join(globalDir, ConfigFileName)}
-	if userHome, hErr := home(); hErr == nil && userHome != "" {
-		loc.Legacy = filepath.Join(userHome, ".config", "idev-std", "config.json")
-	}
 	loc.ReadFrom = existing(loc.Path)
-	if loc.ReadFrom == "" && loc.Legacy != "" {
-		loc.ReadFrom = existing(loc.Legacy)
-	}
 	return loc, nil
 }
 
@@ -119,8 +97,7 @@ func existing(path string) string {
 
 // LoadConfig reads the config file into flattened keys ("packs.<n>.source").
 // A missing file is an empty config; an unreadable or malformed file is an
-// error so that a typo never silently disables the setting. The removed
-// pre-2.0 keys are ignored here and reported by LegacyConfigKeys.
+// error so that a typo never silently disables the setting.
 func LoadConfig(path string) (map[string]string, error) {
 	values := map[string]string{}
 	if path == "" {
@@ -194,9 +171,6 @@ func LoadConfig(path string) (map[string]string, error) {
 				values[SkillsTargetsKey] = strings.Join(clean, ",")
 			}
 		default:
-			if isLegacyConfigKey(key) {
-				continue
-			}
 			if _, ok := ConfigKeys[key]; !ok {
 				return nil, invalid("unknown key %q", key)
 			}
@@ -208,34 +182,6 @@ func LoadConfig(path string) (map[string]string, error) {
 		}
 	}
 	return values, nil
-}
-
-// LegacyConfigKeys reports which removed pre-2.0 keys are still present in the
-// config file, sorted. LoadConfig ignores them; `idevstd check` reports them as
-// a one-time warning. A missing or empty path reports none.
-func LegacyConfigKeys(path string) ([]string, error) {
-	if path == "" {
-		return nil, nil
-	}
-	raw, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, newError(CodeConfigInvalid, "cannot read config %s: %v", path, err)
-	}
-	var doc map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &doc); err != nil {
-		return nil, newError(CodeConfigInvalid, "config %s is not a JSON object: %v", path, err)
-	}
-	var found []string
-	for _, key := range legacyConfigKeys {
-		if _, ok := doc[key]; ok {
-			found = append(found, key)
-		}
-	}
-	sort.Strings(found)
-	return found, nil
 }
 
 // SaveConfig writes the flattened values back as nested JSON with stable key
@@ -267,8 +213,6 @@ func SaveConfig(path string, values map[string]string) error {
 				packs[name] = map[string]string{}
 			}
 			packs[name]["source"] = v
-		case isLegacyConfigKey(k):
-			continue
 		default:
 			doc[k] = v
 		}
@@ -317,10 +261,6 @@ func PackNames(values map[string]string) []string {
 
 // ValidateConfigValue checks a key/value pair before it is stored.
 func ValidateConfigValue(key, value string) error {
-	if isLegacyConfigKey(key) {
-		return newError(CodeConfigInvalid,
-			"config key %q was removed in idevstd 2.0 and can no longer be set (allowed: runtime_root, python, core.source, packs.<name>.source, skills.targets)", key)
-	}
 	if !IsConfigKey(key) {
 		return newError(CodeConfigInvalid,
 			"unknown config key %q (allowed: runtime_root, python, core.source, packs.<name>.source, skills.targets)", key)

@@ -20,11 +20,9 @@ import (
 )
 
 const (
-	skillsManifestName     = ".idevstd-skills.json"
-	legacyShimManifestName = ".inhere-dev-standards-loader.json"
-	skillsInstallerID      = "idevstd/skills@2.0.0"
-	skillsSchemaVersion    = 2
-	legacyShimSkillName    = "inhere-load-standards"
+	skillsManifestName  = ".idevstd-skills.json"
+	skillsInstallerID   = "idevstd/skills@2.0.0"
+	skillsSchemaVersion = 2
 )
 
 type knownAgent struct {
@@ -65,20 +63,14 @@ type skillsManifest struct {
 	Skills          map[string][]skillFileEntry `json:"skills"`
 }
 
-type legacyShimManifest struct {
-	Target     string           `json:"target"`
-	OwnedFiles []skillFileEntry `json:"owned_files"`
-}
-
 type skillTargetResult struct {
-	Label              string   `json:"label"`
-	Target             string   `json:"target"`
-	Status             string   `json:"status"`
-	Skills             []string `json:"skills,omitempty"`
-	FilesUpdated       int      `json:"files_updated,omitempty"`
-	FilesRemoved       int      `json:"files_removed,omitempty"`
-	MigratedLegacyShim bool     `json:"migrated_legacy_shim,omitempty"`
-	Issues             []string `json:"issues,omitempty"`
+	Label        string   `json:"label"`
+	Target       string   `json:"target"`
+	Status       string   `json:"status"`
+	Skills       []string `json:"skills,omitempty"`
+	FilesUpdated int      `json:"files_updated,omitempty"`
+	FilesRemoved int      `json:"files_removed,omitempty"`
+	Issues       []string `json:"issues,omitempty"`
 }
 
 type skillsReport struct {
@@ -109,8 +101,6 @@ type targetPreflight struct {
 	target         skillTarget
 	cleanPath      string
 	existing       *skillsManifest
-	legacy         *legacyShimManifest
-	legacyPath     string
 	unmanagedForce map[string]bool
 }
 
@@ -289,7 +279,7 @@ func syncSkillsWithOptions(runtimeRoot, home, goos string, targets []skillTarget
 			return skillsReport{}, err
 		}
 		anyChanged = anyChanged || res.Status != "UNCHANGED"
-		anyExisted = anyExisted || pf.existing != nil || res.MigratedLegacyShim
+		anyExisted = anyExisted || pf.existing != nil
 		rep.Targets = append(rep.Targets, res)
 	}
 	if !anyChanged {
@@ -315,7 +305,6 @@ func preflightSyncTarget(tgt skillTarget, bundle *skillBundle, home, goos string
 		return targetPreflight{}, skillErr(route.CodeConfigInvalid, "skill target is not a directory: %s", clean)
 	}
 	manifestPath := filepath.Join(clean, skillsManifestName)
-	legacyPath := filepath.Join(clean, legacyShimManifestName)
 	if exists, err := pathExistsNoFollow(manifestPath); err != nil {
 		return targetPreflight{}, err
 	} else if exists {
@@ -327,13 +316,6 @@ func preflightSyncTarget(tgt skillTarget, bundle *skillBundle, home, goos string
 				return targetPreflight{}, skillErr(route.CodeSkillInstallConflict, "%s", err.Error())
 			}
 		}
-	} else if legacyExists, lErr := pathExistsNoFollow(legacyPath); lErr != nil {
-		return targetPreflight{}, lErr
-	} else if legacyExists {
-		if pf.legacy, err = readAndValidateLegacyShimManifest(clean, legacyPath, goos); err != nil {
-			return targetPreflight{}, err
-		}
-		pf.legacyPath = legacyPath
 	}
 	for _, skillName := range bundle.SkillNames {
 		skillDir := filepath.Join(clean, skillName)
@@ -349,7 +331,7 @@ func preflightSyncTarget(tgt skillTarget, bundle *skillBundle, home, goos string
 		if pf.existing != nil {
 			_, managed = pf.existing.Skills[skillName]
 		}
-		if !managed && !(pf.legacy != nil && skillName == legacyShimSkillName) {
+		if !managed {
 			if !force {
 				return targetPreflight{}, skillErr(route.CodeSkillInstallConflict, "unmanaged skill directory already exists at %s (pass --force to take over)", skillDir)
 			}
@@ -366,19 +348,6 @@ func applySyncTarget(pf targetPreflight, bundle *skillBundle, goos string) (skil
 	}
 	if err := assertNoLinkComponents(pf.cleanPath); err != nil {
 		return res, skillErr(route.CodeConfigInvalid, "%s", err.Error())
-	}
-	if pf.legacy != nil {
-		dirs := map[string]bool{}
-		removed, err := removeManagedSkills(pf.cleanPath, map[string][]skillFileEntry{legacyShimSkillName: pf.legacy.OwnedFiles}, nil, dirs)
-		if err != nil {
-			return res, err
-		}
-		removeEmptyDirsDeepestFirst(dirs, pf.cleanPath, goos)
-		if _, err := removeSafeFile(pf.legacyPath); err != nil {
-			return res, err
-		}
-		res.FilesRemoved += removed
-		res.MigratedLegacyShim = true
 	}
 	newFiles := map[string]skillSourceFile{}
 	for _, skillName := range bundle.SkillNames {
@@ -447,7 +416,7 @@ func applySyncTarget(pf targetPreflight, bundle *skillBundle, goos string) (skil
 		SchemaVersion: skillsSchemaVersion, Installer: skillsInstallerID, RuntimeVersion: bundle.RuntimeVersion,
 		RuntimeRevision: bundle.RuntimeRevision, Target: pf.cleanPath, Skills: bundle.ManifestSkills,
 	}
-	if pf.existing != nil && manifestsEqual(*pf.existing, newManifest, goos) && res.FilesUpdated == 0 && res.FilesRemoved == 0 && !res.MigratedLegacyShim {
+	if pf.existing != nil && manifestsEqual(*pf.existing, newManifest, goos) && res.FilesUpdated == 0 && res.FilesRemoved == 0 {
 		res.Status = "UNCHANGED"
 		return res, nil
 	}
@@ -459,7 +428,7 @@ func applySyncTarget(pf targetPreflight, bundle *skillBundle, goos string) (skil
 		return res, err
 	}
 	res.Status = "INSTALLED"
-	if pf.existing != nil || res.MigratedLegacyShim {
+	if pf.existing != nil {
 		res.Status = "UPDATED"
 	}
 	return res, nil
@@ -511,11 +480,7 @@ func verifySingleTarget(tgt skillTarget, bundle *skillBundle, home, goos string)
 		addIssue("%s", err.Error())
 		return res, nil
 	} else if !exists {
-		if ok, _ := pathExistsNoFollow(filepath.Join(clean, legacyShimManifestName)); ok {
-			addIssue("legacy 1.x shim detected (%s); run idevstd skills sync to migrate", legacyShimManifestName)
-		} else {
-			addIssue("missing %s; run idevstd skills sync", skillsManifestName)
-		}
+		addIssue("missing %s; run idevstd skills sync", skillsManifestName)
 		return res, nil
 	}
 	m, err := readSkillsManifest(manifestPath)
@@ -752,28 +717,6 @@ func readSkillsManifest(path string) (*skillsManifest, error) {
 		}
 	}
 	return &m, nil
-}
-
-func readAndValidateLegacyShimManifest(target, legacyPath, goos string) (*legacyShimManifest, error) {
-	raw, err := os.ReadFile(legacyPath)
-	if err != nil {
-		return nil, skillErr(route.CodeSkillInstallConflict, "cannot read legacy shim manifest %s: %v", legacyPath, err)
-	}
-	var lm legacyShimManifest
-	if err := json.Unmarshal(raw, &lm); err != nil || len(lm.OwnedFiles) == 0 {
-		return nil, skillErr(route.CodeSkillInstallConflict, "invalid legacy shim manifest %s: %v", legacyPath, err)
-	}
-	skillRoot := filepath.Join(target, legacyShimSkillName)
-	for _, entry := range lm.OwnedFiles {
-		full := filepath.Join(target, filepath.FromSlash(entry.Path))
-		if !isSafeRelPosix(entry.Path) || !strings.HasPrefix(entry.Path, legacyShimSkillName+"/") || !pathWithin(skillRoot, full, goos) {
-			return nil, skillErr(route.CodeSkillInstallConflict, "legacy shim manifest %s contains invalid owned path %q", legacyPath, entry.Path)
-		}
-		if err := assertNoLinkComponents(full); err != nil {
-			return nil, skillErr(route.CodeSkillInstallConflict, "%s", err.Error())
-		}
-	}
-	return &lm, nil
 }
 
 func removeManagedSkills(target string, skills map[string][]skillFileEntry, keep map[string]skillSourceFile, dirs map[string]bool) (int, error) {

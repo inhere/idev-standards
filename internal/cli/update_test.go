@@ -106,10 +106,6 @@ func TestUpdatePacksOnlyWithoutRegisteredPacksIsEmptyArray(t *testing.T) {
 func TestUpdateSkillsOnlySyncsAgentTargets(t *testing.T) {
 	o := newOrch(t)
 	o.makeHealthyRuntime()
-	// Seed a legacy shim in ~/.agents/skills to exercise automatic migration.
-	legacyDir := filepath.Join(o.home, ".agents", "skills")
-	writeLegacyShim(t, legacyDir)
-
 	if code := o.main("update", "--skills-only"); code != 0 {
 		t.Fatalf("update --skills-only: %d %s %s", code, o.stdout.String(), o.stderr.String())
 	}
@@ -125,7 +121,7 @@ func TestUpdateSkillsOnlySyncsAgentTargets(t *testing.T) {
 	if out.Core != "SKIPPED" || out.Packs != "SKIPPED" || out.Status != "UPDATED" {
 		t.Fatalf("unexpected report: %+v", out)
 	}
-	if out.Skills.Status != "UPDATED" || out.Skills.RuntimeVersion != "2.0.0" {
+	if out.Skills.Status != "INSTALLED" || out.Skills.RuntimeVersion != "2.0.0" {
 		t.Fatalf("unexpected skills report: %+v", out.Skills)
 	}
 	skillDir := filepath.Join(o.home, ".agents", "skills", "inhere-load-standards")
@@ -134,29 +130,6 @@ func TestUpdateSkillsOnlySyncsAgentTargets(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(skillDir, "scripts")); !os.IsNotExist(err) {
 		t.Fatalf("scripts/ must not be copied to Agent skills")
-	}
-}
-
-// writeLegacyShim writes a valid pre-2.0 shim manifest and shim files.
-func writeLegacyShim(t *testing.T, targetDir string) {
-	t.Helper()
-	shimDir := filepath.Join(targetDir, legacyShimSkillName)
-	if err := os.MkdirAll(shimDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(shimDir, "SKILL.md"), []byte("old shim"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	manifest := map[string]any{
-		"schema_version": 1,
-		"target":         targetDir,
-		"owned_files": []map[string]string{
-			{"path": legacyShimSkillName + "/SKILL.md", "sha256": "sha256:old"},
-		},
-	}
-	raw, _ := json.Marshal(manifest)
-	if err := os.WriteFile(filepath.Join(targetDir, legacyShimManifestName), raw, 0o644); err != nil {
-		t.Fatal(err)
 	}
 }
 

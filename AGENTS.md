@@ -67,7 +67,7 @@ source checkout
 3. **Install binary 与 update：交付到本机**
    - 用新构建的宿主平台产物覆盖 PATH 中已有的 `idevstd`（保留旧二进制备份），重启终端或 Agent 进程。
    - 运行 `idevstd update`：安装内嵌的新 `runtime/`、更新已登记规则包，并自动把 4 个最新 Skill
-     同步覆盖到全部目标 Agent 目录（旧版 `.inhere-dev-standards-loader.json` shim 自动迁移）。
+     同步覆盖到全部目标 Agent 目录。
    - 验证 `idevstd check` 全部 OK、`idevstd skills verify` 返回 `OK`，并在中央仓库与业务工作区实测
      `idevstd load --delivery semantic`、`idevstd lint`；存量带 `standards_release`/`standards_revision`
      的 `standards.json` 应零修改兼容。
@@ -78,8 +78,6 @@ source checkout
      修改或提交各业务工作区。
    - 规则包通过 `idevstd pack add`/`pack install`/`pack update` 与 `idevstd pack use` 管理；包仓库打
      `v<version>` tag 后由使用者本机 `idevstd update` 拉取。
-   - 历史 `idev-std-releases` 目录不会被自动删除；`IDEV_STD_RELEASES_ROOT` 或旧 `config.json` 键由
-     `idevstd check` 报提示性 `WARN`。
 
 ### Release 一次性授权
 

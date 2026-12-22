@@ -108,10 +108,6 @@ func (a *App) runCheck(workspaceFlag, runtimeRootFlag string) checkReport {
 		config = map[string]string{}
 	} else {
 		r.add("config", checkOK, configPath, "")
-		a.checkLegacyConfigKeys(&r, configPath)
-	}
-	if legacyEnv := a.Getenv(route.ReleasesRootEnv); legacyEnv != "" {
-		r.add("legacy_env", checkWarn, route.ReleasesRootEnv+" is still set ("+legacyEnv+"); remove it after migrating to the single runtime", "unset "+route.ReleasesRootEnv)
 	}
 
 	python, pyErr := route.FindPython(a.Getenv, a.LookPath, a.GOOS, config)
@@ -138,22 +134,7 @@ func (a *App) runCheck(workspaceFlag, runtimeRootFlag string) checkReport {
 		r.add("skills", checkWarn, "cannot check Agent skills without a runtime", "idevstd setup")
 	}
 	a.checkWorkspace(&r, workspaceFlag)
-	a.checkLegacyLocation(&r)
 	return r
-}
-
-func (a *App) checkLegacyConfigKeys(r *checkReport, configPath string) {
-	keys, err := route.LegacyConfigKeys(configPath)
-	if (err != nil || len(keys) == 0) && configPath != "" {
-		if loc, lErr := route.LocateConfig(a.Getenv, a.userHome()); lErr == nil && loc.ReadFrom != "" && loc.ReadFrom != configPath {
-			if more, mErr := route.LegacyConfigKeys(loc.ReadFrom); mErr == nil {
-				keys = more
-			}
-		}
-	}
-	if len(keys) > 0 {
-		r.add("legacy_config_keys", checkWarn, "removed pre-2.0 keys present: "+strings.Join(keys, ", "), "idevstd config unset "+keys[0])
-	}
 }
 
 var pythonVersionRe = regexp.MustCompile(`^(\d+)\.(\d+)`)
@@ -350,19 +331,4 @@ func manifestRulePackName(doc map[string]json.RawMessage) string {
 		return strings.TrimSpace(obj.Name)
 	}
 	return ""
-}
-
-func (a *App) checkLegacyLocation(r *checkReport) {
-	loc, err := route.LocateConfig(a.Getenv, a.userHome())
-	if err != nil || loc.Legacy == "" || a.Getenv(route.ConfigEnv) != "" {
-		return
-	}
-	if info, statErr := os.Stat(loc.Legacy); statErr != nil || info.IsDir() {
-		return
-	}
-	if loc.ReadFrom == loc.Legacy {
-		r.add("legacy_config", checkWarn, loc.Legacy+" is still the file being read; the next `config set` moves its values to "+loc.Path, "idevstd config list")
-		return
-	}
-	r.add("legacy_config", checkWarn, filepath.Clean(loc.Legacy)+" is no longer read", "delete "+loc.Legacy)
 }
