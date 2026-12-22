@@ -8,19 +8,11 @@ import (
 	"github.com/inhere/idev-standards/internal/route"
 )
 
-// Capabilities a target release must declare (standards-catalog.json).
-var (
-	initCapabilities = []string{"init-rule-pack"}
-	pinCapabilities  = []string{"pin"}
-)
-
-// initCommand implements `idevstd init`. Orchestration only: the target
-// release (the highest installed one that can init rule packs, or the embedded
-// core installed offline) runs its own `init` in migration-target mode, so its
-// Resolver checks that it is a clean, detached, self-contained runtime.
+// initCommand implements `idevstd init`: binds a workspace with a versionless
+// standards.json by running the single runtime's `standards.py init` directly.
 func (a *App) initCommand(o options) (int, error) {
-	f, ok := parseFlagArgs(o.rest, []string{"--workspace", "--profile", "--agent", "--releases-root", "--rule-pack"}, []string{"--yes"})
-	profiles := []string(nil)
+	f, ok := parseFlagArgs(o.rest, []string{"--workspace", "--profile", "--agent", "--runtime-root", "--rule-pack"}, []string{"--yes"})
+	var profiles []string
 	if ok {
 		profiles = f.values["--profile"]
 	}
@@ -35,24 +27,36 @@ func (a *App) initCommand(o options) (int, error) {
 	if info, statErr := os.Stat(workspace); statErr != nil || !info.IsDir() {
 		return 0, &route.Error{Code: route.CodeManifestNotFound, Message: "workspace does not exist: " + workspace}
 	}
-	t, err := a.newTools(f.value("--releases-root"))
+	t, err := a.newTools(f.value("--runtime-root"))
 	if err != nil {
 		return 0, err
 	}
-	tg, err := a.selectTarget(t, "init", workspace, initCapabilities, "")
-	if err != nil {
-		return 0, err
-	}
-	rulePack := f.value("--rule-pack")
-	if packName := packOfProfiles(profiles); packName != "" && rulePack == "" {
-		version, err := a.ensurePack(t, packName, workspace)
-		if err != nil {
+	if err := t.requireResolver(); err != nil {
+		if _, _, hasEmbedded := a.embeddedRuntime(); hasEmbedded {
+			if _, instErr := a.installEmbeddedRuntime(t.runtimeRoot, true); instErr != nil {
+				return 0, instErr
+			}
+		} else {
 			return 0, err
 		}
-		rulePack = packName + "@" + version
 	}
-	args := []string{"init", "--workspace", workspace, "--release", tg.Release, "--releases-root", t.root,
-		"--migration-target", "--consumer-mode", "--pin-current-revision"}
+
+	rulePack := f.value("--rule-pack")
+	if rulePack != "" {
+		rulePack, _, _ = strings.Cut(rulePack, "@")
+	}
+	if packName := packOfProfiles(profiles); packName != "" && rulePack == "" {
+		if _, err := a.ensurePack(t, packName); err != nil {
+			return 0, err
+		}
+		rulePack = packName
+	} else if rulePack != "" {
+		if _, err := a.ensurePack(t, rulePack); err != nil {
+			return 0, err
+		}
+	}
+
+	args := []string{"init", "--workspace", workspace, "--standards-root", t.pluginRoot, "--consumer-mode"}
 	for _, p := range profiles {
 		args = append(args, "--profile", p)
 	}
@@ -62,18 +66,16 @@ func (a *App) initCommand(o options) (int, error) {
 	if rulePack != "" {
 		args = append(args, "--rule-pack", rulePack)
 	}
-	return a.previewAndApply(t, tg, step{
+	return a.previewAndApply(t, step{
 		title:       "init",
 		previewArgs: args,
 		revisionKey: "standards_revision",
-		summary:     func(r map[string]any) string { return initSummary(r, tg.Release) },
+		summary:     func(r map[string]any) string { return initSummary(r, t.runtimeRoot) },
 		conflictNext: map[string]string{
-			// The workspace already has a different binding: change it with pack use.
 			"INIT_TARGET_CONFLICT": packUseHint(profiles),
 		},
 		sameCommand: withYes("init", o.rest),
 		yes:         f.bools["--yes"],
-		workspace:   workspace,
 	})
 }
 
@@ -101,15 +103,20 @@ func packUseHint(profiles []string) string {
 	return "idevstd pack use " + strings.Join(packed, " ")
 }
 
-func initSummary(r map[string]any, release string) string {
+func initSummary(r map[string]any, runtimeRoot string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "init %s\n", statusWord(r))
 	fmt.Fprintf(&b, "  workspace: %v\n", r["workspace_root"])
 	rev, _ := r["standards_revision"].(string)
-	fmt.Fprintf(&b, "  runtime:   %s (revision %s)\n", release, shortRevision(rev))
+	fmt.Fprintf(&b, "  runtime:   %s (revision %s)\n", runtimeRoot, shortRevision(rev))
 	fmt.Fprintf(&b, "  profiles:  %s\n", joinAny(r["profiles"]))
-	if pack, ok := r["rule_pack"].(map[string]any); ok {
-		fmt.Fprintf(&b, "  rule pack: %v@%v\n", pack["name"], pack["release"])
+	switch pack := r["rule_pack"].(type) {
+	case string:
+		if pack != "" {
+			fmt.Fprintf(&b, "  rule pack: %s\n", pack)
+		}
+	case map[string]any:
+		fmt.Fprintf(&b, "  rule pack: %v\n", pack["name"])
 	}
 	fmt.Fprintf(&b, "  files:     %s", fileActions(r))
 	return b.String()

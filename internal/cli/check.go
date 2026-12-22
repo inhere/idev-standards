@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -22,9 +21,6 @@ const (
 
 // defaultCheckTimeout bounds one pack access check.
 const defaultCheckTimeout = 15 * time.Second
-
-// shimAdapters are the user-scope discovery layouts setup installs and check verifies.
-var shimAdapters = []string{"universal", "claude"}
 
 // checkItem is one line of the check report: what was looked at, the verdict
 // and, unless it is OK, the one command that fixes it.
@@ -47,16 +43,15 @@ func (r *checkReport) add(name, status, detail, fix string) {
 	}
 }
 
-// check implements `idevstd check [--workspace <dir>] [--releases-root <dir>]`:
-// stdout is one JSON document, stderr a table for people, and any FAIL makes
-// the exit code non-zero. It only reads; it never installs or fixes anything.
+// check implements minimal single-runtime diagnostics for C2.
+// C4 will rewrite check.go to include Agent skills verification and workspace checks.
 func (a *App) check(o options) (int, error) {
-	f, ok := parseFlagArgs(o.rest, []string{"--workspace", "--releases-root"}, nil)
+	f, ok := parseFlagArgs(o.rest, []string{"--workspace", "--runtime-root"}, nil)
 	if !ok || len(f.pos) != 0 {
 		a.usage()
 		return 2, nil
 	}
-	report := a.runCheck(f.value("--workspace"), f.value("--releases-root"))
+	report := a.runCheck(f.value("--runtime-root"))
 	a.printCheck(report)
 	if err := writeJSON(a.Stdout, report); err != nil {
 		return 0, err
@@ -77,7 +72,6 @@ func (a *App) printCheck(r checkReport) {
 	fmt.Fprintf(a.Stderr, "check: %s\n", r.Status)
 }
 
-// errFix is the recovery command of a Go routing error.
 func errFix(err error) string {
 	if re, ok := err.(*route.Error); ok {
 		return re.NextCommand()
@@ -92,7 +86,7 @@ func (a *App) checkTimeout() time.Duration {
 	return defaultCheckTimeout
 }
 
-func (a *App) runCheck(workspaceFlag, rootFlag string) checkReport {
+func (a *App) runCheck(runtimeRootFlag string) checkReport {
 	r := checkReport{Status: checkOK, Items: []checkItem{}}
 	r.add("idevstd", checkOK, fmt.Sprintf("idevstd %s (%s) embedded=%s", a.Version, a.Commit, a.embeddedLabel()), "")
 
@@ -112,21 +106,13 @@ func (a *App) runCheck(workspaceFlag, rootFlag string) checkReport {
 	python, pyErr := route.FindPython(a.Getenv, a.LookPath, a.GOOS, config)
 	if pyErr != nil {
 		r.add("python", checkFail, pyErr.Error(), errFix(pyErr))
-		python = nil
 	} else {
 		r.addPythonVersion(a, python)
 	}
 
 	a.checkGlobalDir(&r)
-	root, rootOK := a.checkRoot(&r, rootFlag, config)
-	if rootOK {
-		a.checkStable(&r, root)
-		a.checkPacks(&r, config, gitErr == nil)
-		a.checkWorkspace(&r, root, workspaceFlag)
-		release := installedShimRelease(a, root)
-		a.checkShims(&r, python, root, release)
-		a.checkCodex(&r, release)
-	}
+	a.checkRuntime(&r, runtimeRootFlag, config)
+	a.checkPacks(&r, config, gitErr == nil)
 	a.checkLegacyConfig(&r)
 	return r
 }
@@ -151,8 +137,6 @@ func (r *checkReport) addPythonVersion(a *App, python []string) {
 	r.add("python", checkOK, fmt.Sprintf("Python %s (%s)", version, strings.Join(python, " ")), "")
 }
 
-// checkGlobalDir verifies the global directory can take files, without
-// creating it: a directory that does not exist yet is setup's job.
 func (a *App) checkGlobalDir(r *checkReport) {
 	dir, err := route.Home(a.Getenv, a.userHome())
 	if err != nil {
@@ -177,40 +161,21 @@ func (a *App) checkGlobalDir(r *checkReport) {
 	}
 }
 
-func (a *App) checkRoot(r *checkReport, flag string, config map[string]string) (string, bool) {
-	root, source, err := a.releasesRoot(flag, config)
+func (a *App) checkRuntime(r *checkReport, flag string, config map[string]string) {
+	root, source, err := a.runtimeRoot(flag, config)
 	if err != nil {
-		r.add("releases_root", checkFail, err.Error(), errFix(err))
-		return "", false
+		r.add("runtime", checkFail, err.Error(), errFix(err))
+		return
 	}
+	resolver := route.ResolverPath(route.PluginRoot(root))
 	detail := fmt.Sprintf("%s (from %s)", root, source)
-	if info, err := os.Stat(root); err != nil || !info.IsDir() {
-		r.add("releases_root", checkWarn, detail+"; the directory does not exist yet", "idevstd setup")
-		return root, true
+	if info, sErr := os.Stat(resolver); sErr != nil || info.IsDir() {
+		r.add("runtime", checkWarn, detail+"; runtime is not installed yet", "idevstd setup")
+		return
 	}
-	r.add("releases_root", checkOK, detail, "")
-	return root, true
+	r.add("runtime", checkOK, detail, "")
 }
 
-func (a *App) checkStable(r *checkReport, root string) {
-	raw, err := os.ReadFile(filepath.Join(root, route.StablePointerFile))
-	release := strings.TrimSpace(string(raw))
-	switch {
-	case err != nil:
-		r.add("stable", checkWarn, "no stable pointer; a directory without a workspace pin cannot reach a core", "idevstd setup")
-	case !route.IsStrictSemver(release):
-		r.add("stable", checkWarn, fmt.Sprintf("the stable pointer holds %q, not a SemVer", release), "idevstd setup")
-	default:
-		if _, err := route.ReleaseDir(root, release); err != nil {
-			r.add("stable", checkWarn, fmt.Sprintf("stable points at %s, which is not installed", release), "idevstd sync")
-			return
-		}
-		r.add("stable", checkOK, "stable -> "+release, "")
-	}
-}
-
-// checkPacks tests that every registered source answers `git ls-remote`
-// within the timeout. A failure is only a warning: load never needs the network.
 func (a *App) checkPacks(r *checkReport, config map[string]string, haveGit bool) {
 	names := route.PackNames(config)
 	if len(names) == 0 {
@@ -227,8 +192,7 @@ func (a *App) checkPacks(r *checkReport, config map[string]string, haveGit bool)
 		}
 		done := make(chan error, 1)
 		go func() {
-			_, fetchErr := client.RemoteTags(source)
-			if fetchErr != nil {
+			if _, fetchErr := client.RemoteTags(source); fetchErr != nil {
 				done <- fetchErr
 				return
 			}
@@ -252,170 +216,26 @@ func (a *App) checkPacks(r *checkReport, config map[string]string, haveGit bool)
 	}
 }
 
-// checkWorkspace reports whether the core and rule pack the current
-// workspace pins are installed. Outside a bound workspace there is nothing to check.
-func (a *App) checkWorkspace(r *checkReport, root, flag string) {
-	ws, err := a.boundWorkspace(flag, "")
-	if err != nil {
-		r.add("workspace", checkOK, "not inside a bound workspace; nothing to check", "")
-		return
-	}
-	if !route.IsStrictSemver(ws.Release) {
-		r.add("workspace", checkFail, ws.Dir+" has no strict SemVer standards_release", "idevstd upgrade")
-		return
-	}
-	if _, err := route.ReleaseDir(root, ws.Release); err != nil {
-		r.add("workspace_core", checkFail, fmt.Sprintf("core %s pinned by %s is not installed", ws.Release, ws.Dir), "idevstd sync")
-	} else {
-		r.add("workspace_core", checkOK, fmt.Sprintf("core %s is installed", ws.Release), "")
-	}
-	if ws.Pack == nil {
-		return
-	}
-	dir := filepath.Join(root, "packs", ws.Pack.Name, ws.Pack.Release)
-	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
-		r.add("workspace_pack", checkFail, fmt.Sprintf("rule pack %s@%s pinned by %s is not installed", ws.Pack.Name, ws.Pack.Release, ws.Dir), "idevstd sync")
-		return
-	}
-	r.add("workspace_pack", checkOK, fmt.Sprintf("rule pack %s@%s is installed", ws.Pack.Name, ws.Pack.Release), "")
-}
-
-// installedShimRelease is the core whose shim content the user-scope shims
-// should match: the embedded release when installed, else the highest installed.
-func installedShimRelease(a *App, root string) string {
-	if _, meta, ok := a.embeddedRuntime(); ok {
-		if _, err := route.ReleaseDir(root, meta.Release); err == nil {
-			return meta.Release
-		}
-	}
-	if versions := semverDirs(root); len(versions) > 0 {
-		return versions[0]
-	}
-	return ""
-}
-
-// shimResolver selects release through its own Locator and returns the Resolver to run.
-func (a *App) shimResolver(python []string, root, release string) (*route.Selection, error) {
-	pluginRoot := route.PluginRoot(filepath.Join(root, release))
-	dir, err := route.Home(a.Getenv, a.userHome())
-	if err != nil {
-		return nil, err
-	}
-	args := []string{"--workspace", dir, "--entry", "universal", "--command-mode", "skill-shims", "--user-scope", "--releases-root", root, "--release", release}
-	out, err := route.Locate(a.Run, python, pluginRoot, args, a.rootEnv(root))
-	if err != nil {
-		return nil, err
-	}
-	if out.Passthru {
-		return nil, fmt.Errorf("the Locator of %s refused the selection: %s", release, strings.TrimSpace(string(out.Result.Stdout)))
-	}
-	return out.Selection, nil
-}
-
-// rootEnv exports the resolved releases root when the environment lacks it.
-func (a *App) rootEnv(root string) []string {
-	if a.Getenv(route.ReleasesRootEnv) != root {
-		return []string{route.ReleasesRootEnv + "=" + root}
-	}
-	return nil
-}
-
-// runShim runs `skill-shims <op>` of the selected release at user scope.
-func (a *App) runShim(python []string, sel *route.Selection, root, op, adapter string, apply bool) (map[string]any, string, error) {
-	args := append(append([]string{}, python[1:]...), sel.ResolverPath, "skill-shims", op,
-		"--scope", "user", "--adapter", adapter, "--standards-root", sel.PluginRoot)
-	if apply {
-		args = append(args, "--apply")
-	}
-	res, err := a.Run(python[0], args, a.rootEnv(root))
-	if err != nil {
-		return nil, "", err
-	}
-	doc := map[string]any{}
-	parsed := json.Unmarshal(res.Stdout, &doc) == nil
-	code, _ := doc["code"].(string)
-	if res.Exit != 0 || !parsed {
-		if code == "" {
-			code = "SKILL_SHIM_FAILED"
-		}
-		return doc, code, nil
-	}
-	return doc, "", nil
-}
-
-func (a *App) checkShims(r *checkReport, python []string, root, release string) {
-	if python == nil || release == "" {
-		r.add("shims", checkWarn, "not verified: no usable Python or installed core", "idevstd setup")
-		return
-	}
-	sel, err := a.shimResolver(python, root, release)
-	if err != nil {
-		r.add("shims", checkWarn, "not verified: "+err.Error(), "idevstd setup")
-		return
-	}
-	for _, adapter := range shimAdapters {
-		doc, code, err := a.runShim(python, sel, root, "verify", adapter, false)
-		item := "shim:" + adapter
-		switch {
-		case err != nil:
-			r.add(item, checkWarn, "not verified: "+err.Error(), "idevstd setup")
-		case code == "":
-			r.add(item, checkOK, fmt.Sprintf("user-scope shim verified against %s (%v)", release, doc["target"]), "")
-		default:
-			r.add(item, checkWarn, fmt.Sprintf("user-scope shim is not in place (%s)", code), "idevstd setup")
-		}
-	}
-}
-
-const pluginName = "inhere-dev-standards"
-
-var cellSplitRe = regexp.MustCompile(`\s{2,}`)
-
-// checkCodex reports the Codex plugin cache; it never fixes it (the official
-// Codex flow does).
-func (a *App) checkCodex(r *checkReport, release string) {
-	if _, err := a.LookPath("codex"); err != nil {
-		r.add("codex_cache", checkOK, "the codex CLI is not on PATH; nothing to report", "")
-		return
-	}
-	res, err := a.Run("codex", []string{"plugin", "list"}, nil)
-	if err != nil || res.Exit != 0 {
-		r.add("codex_cache", checkWarn, "cannot read `codex plugin list`", "")
-		return
-	}
-	for _, line := range strings.Split(string(res.Stdout), "\n") {
-		line = strings.TrimSpace(line)
-		if !strings.HasPrefix(line, pluginName+"@") {
-			continue
-		}
-		cells := cellSplitRe.Split(line, -1)
-		if len(cells) < 3 {
-			continue
-		}
-		switch {
-		case !strings.Contains(cells[1], "installed"):
-			r.add("codex_cache", checkWarn, fmt.Sprintf("the Codex plugin is %q", cells[1]), "refresh it through the official Codex plugin flow (report only)")
-		case release != "" && cells[2] != release:
-			r.add("codex_cache", checkWarn, fmt.Sprintf("the Codex plugin cache is %s but the newest installed core is %s", cells[2], release), "refresh it through the official Codex plugin flow (report only)")
-		default:
-			r.add("codex_cache", checkOK, "Codex plugin version "+cells[2], "")
-		}
-		return
-	}
-	r.add("codex_cache", checkWarn, "the plugin is not installed in Codex", "install it through the official Codex plugin flow (report only)")
-}
-
 func (a *App) checkLegacyConfig(r *checkReport) {
 	loc, err := route.LocateConfig(a.Getenv, a.userHome())
-	if err != nil || loc.Legacy == "" || a.Getenv(route.ConfigEnv) != "" {
+	if err != nil {
+		return
+	}
+	if legacyKeys, err := route.LegacyConfigKeys(loc.ReadFrom); err == nil && len(legacyKeys) > 0 {
+		r.add("legacy_config_keys", checkWarn, "removed pre-2.0 keys present: "+strings.Join(legacyKeys, ", "), "idevstd config unset "+legacyKeys[0])
+	}
+	if legacyEnv := a.Getenv(route.ReleasesRootEnv); legacyEnv != "" {
+		r.add("legacy_env", checkWarn, route.ReleasesRootEnv+" is still set ("+legacyEnv+")", "unset "+route.ReleasesRootEnv)
+	}
+	if loc.Legacy == "" || a.Getenv(route.ConfigEnv) != "" {
 		return
 	}
 	if info, statErr := os.Stat(loc.Legacy); statErr != nil || info.IsDir() {
 		return
 	}
 	if loc.ReadFrom == loc.Legacy {
-		r.add("legacy_config", checkWarn, loc.Legacy+" is still the file being read; the next `config set` moves its values to "+loc.Path, "idevstd config set default_release=stable")
+		r.add("legacy_config", checkWarn, loc.Legacy+" is still the file being read; the next `config set` moves its values to "+loc.Path, "idevstd config list")
 		return
 	}
-	r.add("legacy_config", checkWarn, loc.Legacy+" is no longer read", "delete "+loc.Legacy)
+	r.add("legacy_config", checkWarn, filepath.Clean(loc.Legacy)+" is no longer read", "delete "+loc.Legacy)
 }

@@ -1,6 +1,6 @@
-// Command idevstd is the PATH-level fixed entry for IDEV-STD. It locates the
-// workspace-pinned runtime release and execs that release's own Python
-// scripts; all identity validation stays in the release's Locator.
+// Command idevstd is the PATH-level fixed entry for IDEV-STD. It dispatches
+// directly to the single installed runtime's Python scripts and manages the
+// local runtime, rule packs, and Agent skills directories.
 package main
 
 import (
@@ -73,7 +73,7 @@ func passthroughExec(name string, args []string, extraEnv []string) int {
 	case errors.As(err, &exitErr):
 		return exitErr.ExitCode()
 	default:
-		os.Stdout.WriteString((&route.Error{Code: route.CodeLocatorDispatchFailed, Message: "cannot start " + name + ": " + err.Error()}).JSON() + "\n")
+		os.Stdout.WriteString((&route.Error{Code: route.Code("DISPATCH_FAILED"), Message: "cannot start " + name + ": " + err.Error()}).JSON() + "\n")
 		return route.ExitError
 	}
 }

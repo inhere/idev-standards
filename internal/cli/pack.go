@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 
 	"github.com/inhere/idev-standards/internal/fetch"
@@ -14,15 +15,14 @@ import (
 
 var packNameRe = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
 
-// packManifest is the part of rule-pack.json that fetching needs. Whether the
-// pack is valid is decided by the validator runtime inside promotion.
+// packManifest is the part of rule-pack.json that registration and listing read.
 type packManifest struct {
 	Name    string `json:"name"`
 	Version string `json:"version"`
 	CoreMin string `json:"core_min"`
 }
 
-// pack dispatches `idevstd pack add|install|list|use|update`.
+// pack dispatches `idevstd pack add|install|update|list|use`.
 func (a *App) pack(o options) (int, error) {
 	if len(o.rest) == 0 {
 		a.usage()
@@ -34,12 +34,12 @@ func (a *App) pack(o options) (int, error) {
 		return a.packAdd(args)
 	case "install":
 		return a.packInstall(args)
+	case "update":
+		return a.packUpdate(args)
 	case "list":
 		return a.packList(args)
 	case "use":
 		return a.packUse(args)
-	case "update":
-		return a.packUpdate(args)
 	default:
 		a.usage()
 		return 2, nil
@@ -47,7 +47,7 @@ func (a *App) pack(o options) (int, error) {
 }
 
 // packAdd registers a rule pack source: `pack add <url> [--replace]`. The pack
-// name comes from rule-pack.json at the highest SemVer tag, never from the user.
+// name comes from rule-pack.json at the highest SemVer tag.
 func (a *App) packAdd(args []string) (int, error) {
 	f, ok := parseFlagArgs(args, nil, []string{"--replace"})
 	if !ok || len(f.pos) != 1 {
@@ -61,8 +61,8 @@ func (a *App) packAdd(args []string) (int, error) {
 	return 0, writeJSON(a.Stdout, result)
 }
 
-// registerPack validates a pack source and records it in the config; the pack
-// name comes from rule-pack.json at the highest SemVer tag.
+// registerPack validates a pack source, keeps its bare mirror, and records it
+// in config.json; the pack name comes from rule-pack.json at the highest SemVer tag.
 func (a *App) registerPack(source string, replace bool) (map[string]string, error) {
 	configPath, config, err := a.loadConfig()
 	if err != nil {
@@ -81,9 +81,11 @@ func (a *App) registerPack(source string, replace bool) (map[string]string, erro
 	}
 	latest, found := fetch.Highest(remote)
 	if !found {
-		return nil, &route.Error{Code: route.CodePackTagMissing,
+		return nil, &route.Error{
+			Code:    route.CodePackTagMissing,
 			Message: fmt.Sprintf("%s has no SemVer tag (v<major>.<minor>.<patch>)", source),
-			Next:    "ask the pack maintainer to tag a release, then run: idevstd pack add " + source}
+			Next:    "ask the pack maintainer to tag a release, then run: idevstd pack add " + source,
+		}
 	}
 	token, err := randomToken()
 	if err != nil {
@@ -100,22 +102,28 @@ func (a *App) registerPack(source string, replace bool) (map[string]string, erro
 	}
 	raw, err := client.Show(probe, tag.Commit, "rule-pack.json")
 	if err != nil {
-		return nil, &route.Error{Code: route.CodePackTagMissing,
+		return nil, &route.Error{
+			Code:    route.CodePackTagMissing,
 			Message: fmt.Sprintf("tag %s of %s has no rule-pack.json: %v", tag.Name, source, err),
-			Next:    "ask the pack maintainer for a tag that contains rule-pack.json"}
+			Next:    "ask the pack maintainer for a tag that contains rule-pack.json",
+		}
 	}
 	var manifest packManifest
 	if json.Unmarshal(raw, &manifest) != nil || !packNameRe.MatchString(manifest.Name) {
-		return nil, &route.Error{Code: route.CodePackTagMissing,
+		return nil, &route.Error{
+			Code:    route.CodePackTagMissing,
 			Message: fmt.Sprintf("rule-pack.json at tag %s of %s has no valid name", tag.Name, source),
-			Next:    "ask the pack maintainer to fix rule-pack.json"}
+			Next:    "ask the pack maintainer to fix rule-pack.json",
+		}
 	}
 	name := manifest.Name
 	existing := config[route.PackSourceKey(name)]
 	if existing != "" && existing != source && !replace {
-		return nil, &route.Error{Code: route.CodePackSourceConflict,
+		return nil, &route.Error{
+			Code:    route.CodePackSourceConflict,
 			Message: fmt.Sprintf("pack %s is already registered with source %s", name, existing),
-			Next:    "idevstd pack add " + shellQuote(source) + " --replace"}
+			Next:    "idevstd pack add " + shellQuote(source) + " --replace",
+		}
 	}
 	unlock, lockErr := client.Lock(fetch.KindPack, name)
 	if lockErr != nil {
@@ -143,52 +151,70 @@ func (a *App) registerPack(source string, replace bool) (map[string]string, erro
 	}, nil
 }
 
-// parsePackSpec splits `name[@version]`.
-func parsePackSpec(spec string) (name, version string, ok bool) {
-	name, version, hasVersion := strings.Cut(spec, "@")
-	if !packNameRe.MatchString(name) || (hasVersion && !route.IsStrictSemver(version)) {
-		return "", "", false
-	}
-	return name, version, true
-}
-
-// packInstall implements `pack install <name>[@<ver>]`.
+// packInstall implements `pack install <name> [--runtime-root <dir>]`.
 func (a *App) packInstall(args []string) (int, error) {
-	f, ok := parseFlagArgs(args, []string{"--releases-root", "--workspace"}, nil)
-	if !ok || len(f.pos) != 1 {
+	f, ok := parseFlagArgs(args, []string{"--runtime-root"}, nil)
+	if !ok || len(f.pos) != 1 || !packNameRe.MatchString(f.pos[0]) {
 		a.usage()
 		return 2, nil
 	}
-	name, version, ok := parsePackSpec(f.pos[0])
-	if !ok {
-		a.usage()
-		return 2, nil
-	}
-	t, err := a.newTools(f.value("--releases-root"))
+	t, err := a.newTools(f.value("--runtime-root"))
 	if err != nil {
 		return 0, err
 	}
-	workspace, err := a.absWorkspace(f.value("--workspace"))
+	if err := t.requireResolver(); err != nil {
+		return 0, err
+	}
+	res, err := a.installPackLatest(t, f.pos[0])
 	if err != nil {
 		return 0, err
 	}
-	res, err := a.installPack(t, name, version, workspace)
-	if err != nil {
-		return 0, err
-	}
-	status := "INSTALLED"
-	if res.Already {
-		status = "ALREADY_INSTALLED"
-	}
-	return 0, writeJSON(a.Stdout, map[string]string{
-		"status": status, "pack": res.Name, "release": res.Release,
-		"revision": res.Revision, "target_path": res.Path,
-	})
+	return 0, writeJSON(a.Stdout, res)
 }
 
-// packList implements `pack list`: registered sources and installed versions.
+// packUpdate implements `pack update [name] [--runtime-root <dir>]`.
+// With no name it updates every registered rule pack.
+func (a *App) packUpdate(args []string) (int, error) {
+	f, ok := parseFlagArgs(args, []string{"--runtime-root"}, nil)
+	if !ok || len(f.pos) > 1 {
+		a.usage()
+		return 2, nil
+	}
+	t, err := a.newTools(f.value("--runtime-root"))
+	if err != nil {
+		return 0, err
+	}
+	if err := t.requireResolver(); err != nil {
+		return 0, err
+	}
+	var names []string
+	if len(f.pos) == 1 {
+		if !packNameRe.MatchString(f.pos[0]) {
+			a.usage()
+			return 2, nil
+		}
+		names = []string{f.pos[0]}
+	} else {
+		names = route.PackNames(t.config)
+	}
+	results := make([]packInstalled, 0, len(names))
+	overall := "UP_TO_DATE"
+	for _, name := range names {
+		res, err := a.installPackLatest(t, name)
+		if err != nil {
+			return 0, err
+		}
+		if res.Status == "INSTALLED" || res.Status == "UPDATED" {
+			overall = "UPDATED"
+		}
+		results = append(results, res)
+	}
+	return 0, writeJSON(a.Stdout, map[string]any{"status": overall, "packs": results})
+}
+
+// packList implements `pack list`: registered sources and installed single-version packs.
 func (a *App) packList(args []string) (int, error) {
-	f, ok := parseFlagArgs(args, []string{"--releases-root"}, nil)
+	f, ok := parseFlagArgs(args, nil, nil)
 	if !ok || len(f.pos) != 0 {
 		a.usage()
 		return 2, nil
@@ -197,32 +223,102 @@ func (a *App) packList(args []string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	root, _, err := a.releasesRoot(f.value("--releases-root"), config)
+	packsRoot, _, err := route.PacksRoot(a.Getenv, a.globalDir())
 	if err != nil {
 		return 0, err
 	}
-	names := route.PackNames(config)
-	for _, installed := range packNameDirs(filepath.Join(root, "packs")) {
-		found := false
-		for _, n := range names {
-			found = found || n == installed
-		}
-		if !found {
-			names = append(names, installed)
-		}
+	nameSet := map[string]bool{}
+	for _, n := range route.PackNames(config) {
+		nameSet[n] = true
 	}
-	packs := []map[string]any{}
+	for _, n := range packNameDirs(packsRoot) {
+		nameSet[n] = true
+	}
+	names := sortedKeys(nameSet)
+	packs := make([]map[string]any, 0, len(names))
 	for _, name := range names {
-		versions := semverDirs(filepath.Join(root, "packs", name))
-		if versions == nil {
-			versions = []string{}
+		dir := filepath.Join(packsRoot, name)
+		entry := map[string]any{
+			"name":      name,
+			"source":    config[route.PackSourceKey(name)],
+			"installed": false,
+			"version":   "",
+			"revision":  "",
+			"path":      dir,
 		}
-		packs = append(packs, map[string]any{"name": name, "source": config[route.PackSourceKey(name)], "installed": versions})
+		if info, statErr := os.Stat(dir); statErr == nil && info.IsDir() {
+			entry["installed"] = true
+			if m := readPackManifest(dir); m != nil {
+				entry["version"] = m.Version
+			}
+			if head, hErr := a.gitHead(dir); hErr == nil {
+				entry["revision"] = head
+			}
+		}
+		packs = append(packs, entry)
 	}
-	return 0, writeJSON(a.Stdout, map[string]any{"releases_root": root, "packs": packs})
+	return 0, writeJSON(a.Stdout, map[string]any{"packs_root": packsRoot, "packs": packs})
 }
 
-// packNameDirs lists the pack-name directories under <root>/packs.
+// packUse implements `pack use <name>:<profile>... [--workspace <dir>] [--rule-pack <name>] [--runtime-root <dir>] [--yes]`.
+func (a *App) packUse(args []string) (int, error) {
+	f, ok := parseFlagArgs(args, []string{"--workspace", "--rule-pack", "--runtime-root"}, []string{"--yes"})
+	if !ok || (len(f.pos) == 0 && f.value("--rule-pack") == "") {
+		a.usage()
+		return 2, nil
+	}
+	workspace, err := a.absWorkspace(f.value("--workspace"))
+	if err != nil {
+		return 0, err
+	}
+	t, err := a.newTools(f.value("--runtime-root"))
+	if err != nil {
+		return 0, err
+	}
+	if err := t.requireResolver(); err != nil {
+		return 0, err
+	}
+	packName := f.value("--rule-pack")
+	if packName != "" {
+		packName, _, _ = strings.Cut(packName, "@")
+	} else {
+		packName = packOfProfiles(f.pos)
+	}
+	if packName == "" || !packNameRe.MatchString(packName) {
+		a.usage()
+		return 2, nil
+	}
+	if _, err := a.ensurePack(t, packName); err != nil {
+		return 0, err
+	}
+	cmdArgs := []string{"pack-use", "--workspace", workspace, "--standards-root", t.pluginRoot, "--consumer-mode", "--rule-pack", packName}
+	for _, p := range f.pos {
+		cmdArgs = append(cmdArgs, "--profile", p)
+	}
+	return a.previewAndApply(t, step{
+		title:       "pack-use",
+		previewArgs: cmdArgs,
+		summary:     packUseSummary,
+		sameCommand: withYes("pack", append([]string{"use"}, args...)),
+		yes:         f.bools["--yes"],
+	})
+}
+
+func packUseSummary(r map[string]any) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "pack-use %s\n", statusWord(r))
+	fmt.Fprintf(&b, "  workspace: %v\n", r["workspace_root"])
+	if pack, ok := r["rule_pack"].(string); ok && pack != "" {
+		fmt.Fprintf(&b, "  rule pack: %s\n", pack)
+	}
+	if after, ok := r["after"].(map[string]any); ok {
+		fmt.Fprintf(&b, "  profiles:  %s\n", joinAny(after["profiles"]))
+	}
+	fmt.Fprintf(&b, "  files:     %s", fileActions(r))
+	return b.String()
+}
+
+// packNameDirs lists the valid pack-name directories under packsRoot.
 func packNameDirs(dir string) []string {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -234,36 +330,42 @@ func packNameDirs(dir string) []string {
 			names = append(names, e.Name())
 		}
 	}
+	sort.Strings(names)
 	return names
 }
 
-// packInstalled is the outcome of installing one rule pack release.
+func readPackManifest(dir string) *packManifest {
+	raw, err := os.ReadFile(filepath.Join(dir, "rule-pack.json"))
+	if err != nil {
+		return nil
+	}
+	var m packManifest
+	if json.Unmarshal(raw, &m) != nil {
+		return nil
+	}
+	return &m
+}
+
+// packInstalled is the outcome of installing or updating one single-version rule pack.
 type packInstalled struct {
-	Name     string
-	Release  string
-	Revision string
-	Path     string
-	Already  bool
+	Status   string `json:"status"`
+	Name     string `json:"pack"`
+	Version  string `json:"version"`
+	Revision string `json:"revision"`
+	Path     string `json:"target_path"`
 }
 
-// installPack makes <releases root>/packs/<name>/<version> exist (version ""
-// means the highest tag of the source, which needs the network). A tag that is
-// already in the local mirror needs no network. Cloning, tag selection and
-// locking happen here; whether the pack is clean, detached, valid for its
-// validator core and unchanged is decided by promotion --pack.
-func (a *App) installPack(t *tools, name, version, workspace string) (packInstalled, error) {
-	return a.installPackAt(t, name, version, workspace, "")
-}
-
-// installPackAt is installPack with an optional expected revision: a tag that
-// resolves to another commit is refused before anything is installed (sync
-// reproduces a workspace pin, so the tag must still point at the pinned commit).
-func (a *App) installPackAt(t *tools, name, version, workspace, wantRevision string) (packInstalled, error) {
+// installPackLatest fetches the latest SemVer tag of name from packs.<name>.source,
+// validates it against the current runtime via `standards.py validate --rule-pack`,
+// and atomically swaps it into <packsRoot>/<name> via replaceDir.
+func (a *App) installPackLatest(t *tools, name string) (packInstalled, error) {
 	source := t.config[route.PackSourceKey(name)]
 	if source == "" {
-		return packInstalled{}, &route.Error{Code: route.CodePackSourceMissing,
+		return packInstalled{}, &route.Error{
+			Code:    route.CodePackSourceMissing,
 			Message: fmt.Sprintf("rule pack %q has no registered source", name),
-			Next:    "idevstd pack add <git url of " + name + ">"}
+			Next:    "idevstd pack add <git url of " + name + ">",
+		}
 	}
 	unlock, lockErr := t.client.Lock(fetch.KindPack, name)
 	if lockErr != nil {
@@ -271,26 +373,19 @@ func (a *App) installPackAt(t *tools, name, version, workspace, wantRevision str
 	}
 	defer unlock()
 	mirror := t.client.MirrorDir(fetch.KindPack, name)
-	tag, err := a.resolveSourceTag(t, mirror, source, version, "idevstd pack update")
+	tag, err := a.resolveLatestTag(t, mirror, source)
 	if err != nil {
 		return packInstalled{}, err
 	}
-	if wantRevision != "" && tag.Commit != wantRevision {
-		return packInstalled{}, revisionMismatch("rule pack "+name+"@"+tag.Version, wantRevision, tag.Commit, source, "idevstd pack update")
+	target := filepath.Join(t.packsRoot, name)
+	existed := false
+	if info, statErr := os.Stat(target); statErr == nil && info.IsDir() {
+		existed = true
+		if head, hErr := a.gitHead(target); hErr == nil && head == tag.Commit {
+			return packInstalled{Status: "UP_TO_DATE", Name: name, Version: tag.Version, Revision: tag.Commit, Path: target}, nil
+		}
 	}
-	var manifest packManifest
-	if raw, showErr := t.client.Show(mirror, tag.Commit, "rule-pack.json"); showErr == nil {
-		json.Unmarshal(raw, &manifest) // a bad manifest is promotion's to report
-	}
-	validator, err := a.pickValidator(t, workspace, manifest.CoreMin)
-	if err != nil {
-		return packInstalled{}, err
-	}
-	packRoot := filepath.Join(t.root, "packs", name)
-	if err := os.MkdirAll(packRoot, 0o755); err != nil {
-		return packInstalled{}, stagingError("cannot create %s: %v", packRoot, err)
-	}
-	staging, cleanup, err := a.makeStaging(t.root)
+	staging, cleanup, err := a.makeStaging(t.packsRoot, "."+name+"-new-")
 	if err != nil {
 		return packInstalled{}, err
 	}
@@ -299,45 +394,53 @@ func (a *App) installPackAt(t *tools, name, version, workspace, wantRevision str
 	if err := t.client.Stage(mirror, tag.Commit, repo); err != nil {
 		return packInstalled{}, stagingError("%v", err)
 	}
-	script := filepath.Join(route.PluginRoot(filepath.Join(t.root, validator)), "scripts", "runtime_release_promotion.py")
-	promotion := append(append([]string{}, t.python[1:]...), script,
-		"--source", repo, "--releases-root", packRoot, "--release", tag.Version, "--revision", tag.Commit,
-		"--pack", "--validator-release", validator)
-	result, err := a.runPromotion(t.python[0], promotion, false)
-	if err != nil {
+	if err := a.validateRulePack(t, repo, name+"@"+tag.Version); err != nil {
 		return packInstalled{}, err
 	}
-	if result.Exit != 0 {
-		return packInstalled{}, a.promotionFailure(result, name+"@"+tag.Version, source)
+	if err := replaceDir(t.packsRoot, name, repo); err != nil {
+		return packInstalled{}, stagingError("cannot install rule pack %s into %s: %v", name, target, err)
 	}
-	return packInstalled{Name: name, Release: tag.Version, Revision: tag.Commit,
-		Path: filepath.Join(packRoot, tag.Version), Already: result.Already}, nil
+	status := "INSTALLED"
+	if existed {
+		status = "UPDATED"
+	}
+	return packInstalled{Status: status, Name: name, Version: tag.Version, Revision: tag.Commit, Path: target}, nil
 }
 
-// resolveSourceTag finds the tag to install in the mirror. An exact version
-// already present is used offline; otherwise (or for "latest") the mirror is
-// synced from the source first.
-func (a *App) resolveSourceTag(t *tools, mirror, source, version, missingNext string) (fetch.Tag, error) {
-	if version != "" {
-		if tag, ok, err := t.client.LocalTag(mirror, version); err != nil {
-			return fetch.Tag{}, fetch.FetchFailed(mirror, err.Error())
-		} else if ok {
-			return tag, nil
+func (a *App) validateRulePack(t *tools, stagedPackDir, label string) error {
+	args := []string{"validate", "--rule-pack", stagedPackDir, "--standards-root", t.pluginRoot, "--consumer-mode"}
+	res, err := a.runResolver(t, args)
+	if err != nil {
+		return err
+	}
+	if res.Exit == 0 {
+		return nil
+	}
+	var doc struct {
+		Errors []struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		} `json:"errors"`
+	}
+	if json.Unmarshal(res.Stdout, &doc) == nil {
+		for _, e := range doc.Errors {
+			if e.Code == "RULE_PACK_CORE_TOO_OLD" {
+				return &route.Error{
+					Code:    route.Code(e.Code),
+					Message: fmt.Sprintf("%s needs a newer runtime than %s", label, t.runtimeRoot),
+					Next:    "idevstd update",
+				}
+			}
 		}
 	}
+	a.Stdout.Write(res.Stdout)
+	a.Stderr.Write(res.Stderr)
+	return passthroughExit(res.Exit)
+}
+
+func (a *App) resolveLatestTag(t *tools, mirror, source string) (fetch.Tag, error) {
 	if e := t.client.Sync(mirror, source); e != nil {
 		return fetch.Tag{}, e
-	}
-	if version != "" {
-		tag, ok, err := t.client.LocalTag(mirror, version)
-		if err != nil {
-			return fetch.Tag{}, fetch.FetchFailed(mirror, err.Error())
-		}
-		if !ok {
-			return fetch.Tag{}, &route.Error{Code: route.CodePackTagMissing,
-				Message: fmt.Sprintf("tag v%s does not exist in %s", version, source), Next: missingNext}
-		}
-		return tag, nil
 	}
 	tags, err := t.client.LocalTags(mirror)
 	if err != nil {
@@ -345,147 +448,25 @@ func (a *App) resolveSourceTag(t *tools, mirror, source, version, missingNext st
 	}
 	tag, found := fetch.Highest(tags)
 	if !found {
-		return fetch.Tag{}, &route.Error{Code: route.CodePackTagMissing,
+		return fetch.Tag{}, &route.Error{
+			Code:    route.CodePackTagMissing,
 			Message: fmt.Sprintf("%s has no SemVer tag (v<major>.<minor>.<patch>)", source),
-			Next:    "ask the maintainer to tag a release"}
+			Next:    "ask the maintainer to tag a release",
+		}
 	}
 	return tag, nil
 }
 
-// promotionFailure maps the promotion errors that have a recovery command to
-// Go errors; everything else is printed untouched with promotion's exit code.
-func (a *App) promotionFailure(r promotionResult, what, source string) error {
-	switch r.ErrCode {
-	case "STANDARDS_RUNTIME_VERSION_CONFLICT":
-		return &route.Error{Code: route.CodePackTagMoved,
-			Message: fmt.Sprintf("%s is already installed with a different revision than the tag in %s now points to; the installed copy is not replaced", what, source),
-			Next:    "contact the maintainer of " + source + " (a published tag must not move)"}
-	case "RULE_PACK_CORE_TOO_OLD":
-		return &route.Error{Code: route.Code(r.ErrCode),
-			Message: fmt.Sprintf("%s needs a newer core than any installed validator", what), Next: "idevstd upgrade"}
+// ensurePack returns the installed pack directory, installing the latest tag
+// when <packsRoot>/<name> does not exist yet.
+func (a *App) ensurePack(t *tools, name string) (string, error) {
+	dir := filepath.Join(t.packsRoot, name)
+	if info, err := os.Stat(dir); err == nil && info.IsDir() {
+		return dir, nil
 	}
-	a.Stdout.Write(r.Stdout)
-	a.Stderr.Write(r.Stderr)
-	if r.Exit == 0 {
-		return passthroughExit(route.ExitError)
-	}
-	return passthroughExit(r.Exit)
-}
-
-// pickValidator chooses the installed core that validates a pack: the
-// workspace pin's core when it satisfies core_min, else the highest installed
-// core that does, else stable. Capabilities beyond core_min are not needed:
-// `validate --rule-pack` exists in every release that supports packs at all.
-func (a *App) pickValidator(t *tools, workspace, coreMin string) (string, error) {
-	satisfies := func(v string) bool { return coreMin == "" || route.CompareSemver(v, coreMin) >= 0 }
-	installed := t.installedReleases()
-	has := func(v string) bool {
-		for _, r := range installed {
-			if r == v {
-				return true
-			}
-		}
-		return false
-	}
-	if manifest, err := route.FindManifest(workspace); err == nil {
-		if pin, pinErr := route.ReadPin(manifest); pinErr == nil && has(pin) && satisfies(pin) {
-			return pin, nil
-		}
-	}
-	for _, v := range installed {
-		if satisfies(v) {
-			return v, nil
-		}
-	}
-	raw, err := os.ReadFile(filepath.Join(t.root, route.StablePointerFile))
-	if v := strings.TrimSpace(string(raw)); err == nil && route.IsStrictSemver(v) && has(v) {
-		return v, nil
-	}
-	return "", &route.Error{Code: route.CodeReleaseDirMissing,
-		Message: "no installed core release can validate the rule pack in " + t.root, Next: "idevstd setup"}
-}
-
-// ensurePack returns the highest installed version of a pack, installing the
-// latest tag when none is installed yet.
-func (a *App) ensurePack(t *tools, name, workspace string) (string, error) {
-	if installed := t.installedPacks(name); len(installed) > 0 {
-		return installed[0], nil
-	}
-	res, err := a.installPack(t, name, "", workspace)
+	res, err := a.installPackLatest(t, name)
 	if err != nil {
 		return "", err
 	}
-	return res.Release, nil
-}
-
-// installCore installs a non-embedded core release from core.source (DV-P1)
-// through the same mirror/staging mechanism as packs; the embedded release is
-// installed offline instead.
-func (a *App) installCore(t *tools, version string) error {
-	return a.installCoreAt(t, version, "")
-}
-
-// installCoreAt is installCore with an optional expected revision (see
-// installPackAt).
-func (a *App) installCoreAt(t *tools, version, wantRevision string) error {
-	if _, meta, ok := a.embeddedRuntime(); ok && meta.Release == version {
-		if wantRevision != "" && meta.Revision != wantRevision {
-			return revisionMismatch("core "+version, wantRevision, meta.Revision, "this idevstd binary", "idevstd upgrade")
-		}
-		_, exit, err := a.installEmbedded(t.root, true)
-		if err != nil {
-			return err
-		}
-		if exit != 0 {
-			return passthroughExit(exit)
-		}
-		return nil
-	}
-	source := t.config[route.CoreSourceKey]
-	if source == "" {
-		return &route.Error{Code: route.CodeCoreSourceMissing,
-			Message: fmt.Sprintf("core %s is not installed and is not the embedded release, and core.source is not set", version)}
-	}
-	unlock, lockErr := t.client.Lock(fetch.KindCore, fetch.CoreName)
-	if lockErr != nil {
-		return lockErr
-	}
-	defer unlock()
-	mirror := t.client.MirrorDir(fetch.KindCore, fetch.CoreName)
-	tag, err := a.resolveSourceTag(t, mirror, source, version, "git ls-remote --tags "+source)
-	if err != nil {
-		return err
-	}
-	if wantRevision != "" && tag.Commit != wantRevision {
-		return revisionMismatch("core "+version, wantRevision, tag.Commit, source, "idevstd upgrade")
-	}
-	staging, cleanup, err := a.makeStaging(t.root)
-	if err != nil {
-		return err
-	}
-	defer cleanup()
-	repo := filepath.Join(staging, "repo")
-	if err := t.client.Stage(mirror, tag.Commit, repo); err != nil {
-		return stagingError("%v", err)
-	}
-	script := filepath.Join(route.PluginRoot(repo), "scripts", "runtime_release_promotion.py")
-	promotion := append(append([]string{}, t.python[1:]...), script,
-		"--source", repo, "--releases-root", t.root, "--release", version, "--revision", tag.Commit)
-	result, err := a.runPromotion(t.python[0], promotion, false)
-	if err != nil {
-		return err
-	}
-	if result.Exit != 0 {
-		return a.promotionFailure(result, "core "+version, source)
-	}
-	a.ensureStable(t.root, version)
-	return nil
-}
-
-// revisionMismatch reports that the revision a source now provides differs
-// from the revision the workspace pins; nothing is installed.
-func revisionMismatch(what, pinned, got, source, next string) error {
-	return &route.Error{Code: route.CodeRevisionMismatch,
-		Message: fmt.Sprintf("%s: the workspace pins revision %s but %s provides %s", what, shortRevision(pinned), source, shortRevision(got)),
-		Next:    next}
+	return res.Path, nil
 }

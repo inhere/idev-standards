@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"bufio"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -16,16 +18,17 @@ type passthroughExit int
 
 func (p passthroughExit) Error() string { return fmt.Sprintf("exit %d", int(p)) }
 
-// tools bundles what every orchestrated command needs. Go only orchestrates:
-// the identity of every release, pack and workspace pin is checked by the
-// release's own Locator, Resolver and promotion.
+// tools bundles what every orchestrated command needs for the single runtime
+// and rule pack root layout.
 type tools struct {
-	python     []string
-	root       string
-	config     map[string]string
-	configPath string
-	extraEnv   []string
-	client     *fetch.Client
+	python      []string
+	runtimeRoot string
+	packsRoot   string
+	pluginRoot  string
+	config      map[string]string
+	configPath  string
+	extraEnv    []string
+	client      *fetch.Client
 }
 
 // newClient builds the Git client rooted at the global idevstd directory.
@@ -42,12 +45,13 @@ func (a *App) newTools(flagRoot string) (*tools, error) {
 	if err != nil {
 		return nil, err
 	}
-	root, source, err := a.releasesRoot(flagRoot, config)
+	runtimeRoot, _, err := a.runtimeRoot(flagRoot, config)
 	if err != nil {
 		return nil, err
 	}
-	// Every command that builds tools writes under the releases root.
-	if err := a.requireWritableRoot(root, source); err != nil {
+	globalDir := a.globalDir()
+	packsRoot, _, err := route.PacksRoot(a.Getenv, globalDir)
+	if err != nil {
 		return nil, err
 	}
 	python, err := route.FindPython(a.Getenv, a.LookPath, a.GOOS, config)
@@ -61,35 +65,38 @@ func (a *App) newTools(flagRoot string) (*tools, error) {
 	if err != nil {
 		return nil, err
 	}
-	t := &tools{python: python, root: root, config: config, configPath: configPath, client: client}
-	if a.Getenv(route.ReleasesRootEnv) != root {
-		// Python Resolvers read the collection root (rule pack lookup) from
-		// the environment; export the resolved value like plan() does.
-		t.extraEnv = append(t.extraEnv, route.ReleasesRootEnv+"="+root)
+	t := &tools{
+		python:      python,
+		runtimeRoot: runtimeRoot,
+		packsRoot:   packsRoot,
+		pluginRoot:  route.PluginRoot(runtimeRoot),
+		config:      config,
+		configPath:  configPath,
+		client:      client,
+	}
+	if globalDir != "" && a.Getenv(route.HomeEnv) != globalDir {
+		t.extraEnv = append(t.extraEnv, route.HomeEnv+"="+globalDir)
+	}
+	if a.Getenv(route.RuntimeRootEnv) != runtimeRoot {
+		t.extraEnv = append(t.extraEnv, route.RuntimeRootEnv+"="+runtimeRoot)
+	}
+	if a.Getenv(route.PacksRootEnv) != packsRoot {
+		t.extraEnv = append(t.extraEnv, route.PacksRootEnv+"="+packsRoot)
 	}
 	return t, nil
 }
 
-// semverDirs lists the strict-SemVer child directories of dir, highest first.
-func semverDirs(dir string) []string {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return nil
-	}
-	var versions []string
-	for _, e := range entries {
-		if e.IsDir() && route.IsStrictSemver(e.Name()) {
-			versions = append(versions, e.Name())
+// requireResolver fails closed when the single runtime is missing.
+func (t *tools) requireResolver() error {
+	resolver := route.ResolverPath(t.pluginRoot)
+	if info, err := os.Stat(resolver); err != nil || info.IsDir() {
+		return &route.Error{
+			Code:    route.CodeRuntimeMissing,
+			Message: fmt.Sprintf("runtime resolver not found at %s", resolver),
+			Next:    "idevstd setup",
 		}
 	}
-	route.SortSemverDesc(versions)
-	return versions
-}
-
-func (t *tools) installedReleases() []string { return semverDirs(t.root) }
-
-func (t *tools) installedPacks(name string) []string {
-	return semverDirs(filepath.Join(t.root, "packs", name))
+	return nil
 }
 
 // absWorkspace resolves --workspace (default: the working directory).
@@ -166,4 +173,135 @@ func shellQuote(arg string) string {
 		return arg
 	}
 	return "'" + strings.ReplaceAll(arg, "'", `'\''`) + "'"
+}
+
+// withYes is the same command line plus --yes (the `next` of a preview).
+func withYes(cmd string, rest []string) string {
+	parts := []string{"idevstd", cmd}
+	for _, arg := range rest {
+		parts = append(parts, shellQuote(arg))
+	}
+	return strings.Join(append(parts, "--yes"), " ")
+}
+
+// runResolver runs the single runtime's standards.py, captured.
+func (a *App) runResolver(t *tools, args []string) (route.CommandResult, error) {
+	resolver := route.ResolverPath(t.pluginRoot)
+	full := append(append([]string{}, t.python[1:]...), resolver)
+	full = append(full, args...)
+	if a.Getenv(TraceEnv) == "1" {
+		fmt.Fprintf(a.Stderr, "idevstd exec: %s %s\n", t.python[0], strings.Join(full, " "))
+	}
+	res, err := a.Run(t.python[0], full, t.extraEnv)
+	if err != nil {
+		return res, &route.Error{Code: route.Code("DISPATCH_FAILED"), Message: "cannot start " + resolver + ": " + err.Error()}
+	}
+	return res, nil
+}
+
+// step describes one preview -> summary -> confirm -> apply command run by the
+// runtime's standards.py (init or pack-use).
+type step struct {
+	title        string
+	previewArgs  []string
+	revisionKey  string                      // optional JSON key of the revision to pass as --expected-revision on apply
+	summary      func(map[string]any) string // human summary for stderr
+	conflictNext map[string]string           // resolver error code -> next command
+	sameCommand  string                      // this command plus --yes
+	yes          bool
+}
+
+// previewAndApply runs the preview, prints a human summary on stderr, then
+// applies when confirmed (--yes or an interactive "y"). Without a terminal and
+// without --yes it stops after the preview with exit 0 and a `next` field.
+// stdout always carries exactly one JSON document: the Resolver's result.
+func (a *App) previewAndApply(t *tools, st step) (int, error) {
+	res, err := a.runResolver(t, st.previewArgs)
+	if err != nil {
+		return 0, err
+	}
+	preview, fail := a.resolverResult(res, st.conflictNext)
+	if fail != nil {
+		return 0, fail
+	}
+	fmt.Fprintln(a.Stderr, st.summary(preview))
+	revision := ""
+	if st.revisionKey != "" {
+		revision, _ = preview[st.revisionKey].(string)
+		if revision == "" {
+			return 0, &route.Error{
+				Code:    route.Code("DISPATCH_FAILED"),
+				Message: fmt.Sprintf("%s preview did not report %s", st.title, st.revisionKey),
+			}
+		}
+	}
+	if changed, _ := preview["changed_paths"].([]any); len(changed) == 0 {
+		return 0, writeJSON(a.Stdout, preview)
+	}
+	if !st.yes {
+		if !a.interactive() {
+			preview["next"] = st.sameCommand
+			return 0, writeJSON(a.Stdout, preview)
+		}
+		if !a.confirm("Apply these changes? [y/N] ") {
+			preview["next"] = st.sameCommand
+			return 0, writeJSON(a.Stdout, preview)
+		}
+	}
+	applyArgs := append(append([]string{}, st.previewArgs...), "--apply")
+	if revision != "" {
+		applyArgs = append(applyArgs, "--expected-revision", revision)
+	}
+	res, err = a.runResolver(t, applyArgs)
+	if err != nil {
+		return 0, err
+	}
+	applied, fail := a.resolverResult(res, st.conflictNext)
+	if fail != nil {
+		return 0, fail
+	}
+	return 0, writeJSON(a.Stdout, applied)
+}
+
+// resolverResult parses a Resolver's stdout JSON. A failing Resolver is
+// reported as a Go error when its code has a recovery command, otherwise its
+// output and exit code pass through untouched.
+func (a *App) resolverResult(res route.CommandResult, conflictNext map[string]string) (map[string]any, error) {
+	var doc map[string]any
+	parsed := json.Unmarshal(res.Stdout, &doc) == nil
+	if res.Exit == 0 && parsed {
+		return doc, nil
+	}
+	if parsed {
+		code, _ := doc["code"].(string)
+		if next, ok := conflictNext[code]; ok {
+			message, _ := doc["message"].(string)
+			return nil, &route.Error{Code: route.Code(code), Message: message, Next: next}
+		}
+	}
+	a.Stdout.Write(res.Stdout)
+	a.Stderr.Write(res.Stderr)
+	exit := res.Exit
+	if exit == 0 {
+		exit = route.ExitError
+	}
+	return nil, passthroughExit(exit)
+}
+
+// interactive reports whether a person can answer a confirmation prompt.
+func (a *App) interactive() bool { return a.Stdin != nil && a.IsTerminal != nil && a.IsTerminal() }
+
+func (a *App) confirm(prompt string) bool {
+	fmt.Fprint(a.Stderr, prompt)
+	line, _ := bufio.NewReader(a.Stdin).ReadString('\n')
+	answer := strings.ToLower(strings.TrimSpace(line))
+	return answer == "y" || answer == "yes"
+}
+
+// shortRevision abbreviates a 40-hex revision for the summaries.
+func shortRevision(rev string) string {
+	if len(rev) > 12 {
+		return rev[:12]
+	}
+	return rev
 }

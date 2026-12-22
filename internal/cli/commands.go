@@ -1,8 +1,6 @@
-// Package cli maps idevstd subcommands onto the selected release's scripts.
-// The subcommand names mirror the canonical Loader one-to-one (GW-D03); the
-// Go-local commands are locate, releases, which, version, config, install,
-// init, pack, upgrade, sync, setup, check, hooks and workspaces (these orchestrate fetching and the release's own
-// scripts; they never decide identity).
+// Package cli maps idevstd subcommands directly onto the single installed
+// runtime's scripts. Go-local commands manage the single runtime, rule packs,
+// Agent skills, workspace initialization, diagnostics, hooks, and config.
 package cli
 
 import (
@@ -19,18 +17,13 @@ import (
 	"github.com/inhere/idev-standards/internal/route"
 )
 
-// Loader subcommands passed verbatim to the release's standards.py.
+// Loader subcommands passed verbatim to the runtime's standards.py.
 var loaderCommands = map[string]bool{
-	"skill-shims": true, "probe": true, "resolve": true, "load": true,
-	"validate": true, "render": true, "audit": true, "doctor": true, "pickup-status": true,
+	"probe": true, "resolve": true, "load": true,
+	"validate": true, "render": true, "audit": true, "doctor": true,
 }
 
-// Subcommands that may carry --release (diagnostics; GW-D10).
-var releaseOverrideAllowed = map[string]bool{
-	"locate": true, "which": true, "doctor": true, "pickup-status": true, "validate": true,
-}
-
-// Tracked Plugin scripts reachable through `script <name>` (GW-D05); the
+// Tracked Plugin scripts reachable through `script <name>`; the
 // name -> Plugin-root-relative path mapping lives in route.ScriptPaths.
 var scriptWhitelist = route.ScriptPaths
 
@@ -45,7 +38,7 @@ type App struct {
 	GOOS     string
 	Stdout   io.Writer
 	Stderr   io.Writer
-	Run      route.CommandRunner                                     // captured run (Locator select)
+	Run      route.CommandRunner                                     // captured run (git, doctor, init, pack-use, validate)
 	Exec     func(name string, args []string, extraEnv []string) int // pass-through run (target scripts)
 	UserHome func() (string, error)
 	Version  string
@@ -53,18 +46,13 @@ type App struct {
 	// Embedded returns the runtime bundle compiled into the binary; nil
 	// means no embedded runtime.
 	Embedded func() ([]byte, embedded.Meta, bool)
-	// Stdin and IsTerminal let init/pack/upgrade ask for confirmation; without
+	// Stdin and IsTerminal let init/pack/hooks ask for confirmation; without
 	// a terminal they stop after the preview unless --yes is given.
 	Stdin      io.Reader
 	IsTerminal func() bool
 	LockWait   time.Duration // fetch lock wait; zero means the default
-	// ProbeAtomic overrides the atomic-create probe of the releases root that
-	// write commands run first; nil means the real probe.
-	ProbeAtomic func(root string) error
 	// CheckTimeout bounds each pack access check of `check`; zero means the default.
 	CheckTimeout time.Duration
-
-	invocation []string // the command line being run, for host-execution hints
 }
 
 // embeddedRuntime reports the embedded bundle, treating a nil hook as none.
@@ -91,11 +79,9 @@ func (a *App) embeddedLabel() string {
 // options are the routing flags recognised anywhere on the command line.
 type options struct {
 	workspace     string
-	release       string
+	runtimeRoot   string
 	standardsRoot string
-	releasesRoot  string
-	sawRelease    bool
-	rest          []string // arguments passed through to the target unchanged
+	rest          []string // arguments passed through to the target
 }
 
 // Main runs the binary and returns the process exit code.
@@ -106,7 +92,6 @@ func (a *App) Main(args []string) int {
 	}
 	cmd := args[0]
 	opts := parseOptions(args[1:])
-	a.invocation = args
 	code, err := a.dispatch(cmd, opts)
 	if err != nil {
 		if pe, ok := err.(passthroughExit); ok {
@@ -122,8 +107,9 @@ func (a *App) Main(args []string) int {
 	return code
 }
 
-// parseOptions extracts the routing flags but keeps every argument in rest so
-// the target script sees exactly what the caller typed.
+// parseOptions extracts the routing flags while keeping every argument in rest
+// so target scripts see what the caller typed (Go-only --runtime-root is
+// stripped before forwarding to Python scripts).
 func parseOptions(args []string) options {
 	o := options{rest: args}
 	take := func(i int, name string) (string, bool) {
@@ -140,14 +126,11 @@ func parseOptions(args []string) options {
 		if v, ok := take(i, "--workspace"); ok {
 			o.workspace = v
 		}
-		if v, ok := take(i, "--release"); ok {
-			o.release, o.sawRelease = v, true
+		if v, ok := take(i, "--runtime-root"); ok {
+			o.runtimeRoot = v
 		}
 		if v, ok := take(i, "--standards-root"); ok {
 			o.standardsRoot = v
-		}
-		if v, ok := take(i, "--releases-root"); ok {
-			o.releasesRoot = v
 		}
 	}
 	return o
@@ -166,26 +149,18 @@ func (a *App) dispatch(cmd string, o options) (int, error) {
 		return a.initCommand(o)
 	case cmd == "pack":
 		return a.pack(o)
-	case cmd == "upgrade":
-		return a.upgrade(o)
-	case cmd == "sync":
-		return a.sync(o)
+	case cmd == "skills":
+		return a.skills(o)
+	case cmd == "update":
+		return a.update(o)
 	case cmd == "check":
 		return a.check(o)
 	case cmd == "setup":
 		return a.setup(o)
-	case cmd == "workspaces":
-		return a.workspaces(o)
 	case cmd == "hooks":
 		return a.hooks(o)
-	case cmd == "releases":
-		return a.releases(o)
 	case cmd == "which":
 		return a.which(o)
-	case cmd == "locate":
-		return a.locate(o)
-	case cmd == "trusted":
-		return a.trusted(o)
 	case cmd == "script":
 		return a.script(o)
 	case cmd == "lint":
@@ -198,32 +173,41 @@ func (a *App) dispatch(cmd string, o options) (int, error) {
 	}
 }
 
-// plan resolves everything the four routing steps need without running any
-// subprocess. It is shared by every subcommand and by `which`.
+// Stub: replaced by C3 internal/cli/skills.go.
+func (a *App) skills(o options) (int, error) {
+	return 0, &route.Error{
+		Code:    route.Code("NOT_IMPLEMENTED"),
+		Message: "skills command is not implemented in this build",
+	}
+}
+
+// Stub: replaced by C4 internal/cli/update.go.
+func (a *App) update(o options) (int, error) {
+	return 0, &route.Error{
+		Code:    route.Code("NOT_IMPLEMENTED"),
+		Message: "update command is not implemented in this build",
+	}
+}
+
+// plan resolves the single runtime, packs root, Python interpreter, and child
+// environment without starting any subprocess. Shared by direct dispatch and `which`.
 type plan struct {
-	root            string
-	manifest        string
-	pin             string
-	release         string // effective release (pin or override)
-	releaseDir      string
-	pluginRoot      string
-	python          []string
-	overridden      bool
-	workspace       string
-	exactRoot       bool
-	rootSource      string            // flag | env | config
-	releaseSource   string            // set when the release came from default_release
-	fallbackRelease string            // release used when the workspace has no pin
-	config          map[string]string // global config (may be empty)
-	configPath      string
-	extraEnv        []string // environment handed to every child process
+	runtimeRoot       string
+	runtimeRootSource string // flag | env | config | default | "" (when --standards-root)
+	packsRoot         string
+	packsRootSource   string // env | default | ""
+	pluginRoot        string
+	python            []string
+	workspace         string
+	manifest          string
+	exactRoot         bool
+	config            map[string]string
+	configPath        string
+	extraEnv          []string
 }
 
 func (a *App) plan(cmd string, o options) (*plan, error) {
-	if o.sawRelease && !releaseOverrideAllowed[cmd] {
-		return nil, &route.Error{Code: route.CodeReleaseOverrideRejected,
-			Message: fmt.Sprintf("--release is only accepted by diagnostic subcommands; %s must use the workspace pin", cmd)}
-	}
+	_ = cmd
 	p := &plan{workspace: o.workspace}
 	if p.workspace == "" {
 		wd, err := a.Getwd()
@@ -242,78 +226,46 @@ func (a *App) plan(cmd string, o options) (*plan, error) {
 		return nil, err
 	}
 	p.python = python
+
+	globalDir := a.globalDir()
+	if globalDir != "" && a.Getenv(route.HomeEnv) != globalDir {
+		p.extraEnv = append(p.extraEnv, route.HomeEnv+"="+globalDir)
+	}
+	if packsRoot, packsSource, pErr := route.PacksRoot(a.Getenv, globalDir); pErr == nil {
+		p.packsRoot, p.packsRootSource = packsRoot, packsSource
+		if a.Getenv(route.PacksRootEnv) != packsRoot {
+			p.extraEnv = append(p.extraEnv, route.PacksRootEnv+"="+packsRoot)
+		}
+	}
+
 	if o.standardsRoot != "" {
-		// Exact-root compatibility: the caller names one Plugin root and the
-		// binary only routes to that root's own Locator (no pin lookup).
 		p.exactRoot = true
 		p.pluginRoot = filepath.Clean(o.standardsRoot)
-		return p, nil
+	} else {
+		runtimeRoot, source, rErr := route.RuntimeRoot(o.runtimeRoot, a.Getenv, config, globalDir)
+		if rErr != nil {
+			return nil, rErr
+		}
+		p.runtimeRoot, p.runtimeRootSource = runtimeRoot, source
+		p.pluginRoot = route.PluginRoot(runtimeRoot)
+		if a.Getenv(route.RuntimeRootEnv) != runtimeRoot {
+			p.extraEnv = append(p.extraEnv, route.RuntimeRootEnv+"="+runtimeRoot)
+		}
 	}
-	root, source, err := a.releasesRoot(o.releasesRoot, config)
-	if err != nil {
-		return nil, err
-	}
-	p.root, p.rootSource = root, source
-	if a.Getenv(route.ReleasesRootEnv) != root {
-		// The Python Locator/Loader read the collection root from the
-		// environment; export the resolved value so a config-file setting
-		// (or an explicit flag) works without touching the user's env.
-		p.extraEnv = append(p.extraEnv, route.ReleasesRootEnv+"="+root)
-	}
+
 	if manifest, mErr := route.FindManifest(p.workspace); mErr == nil {
 		p.manifest = manifest
-		if pin, pErr := route.ReadPin(manifest); pErr == nil {
-			p.pin = pin
-		} else if !o.sawRelease {
-			return nil, pErr
+	}
+
+	resolver := route.ResolverPath(p.pluginRoot)
+	if info, sErr := os.Stat(resolver); sErr != nil || info.IsDir() {
+		return nil, &route.Error{
+			Code:    route.CodeRuntimeMissing,
+			Message: fmt.Sprintf("runtime resolver not found at %s", resolver),
+			Next:    "idevstd setup",
 		}
-	} else if !o.sawRelease {
-		// No workspace pin: fall back to the configured default release so a
-		// directory with no standards.json can still reach a runtime. The
-		// Loader still decides what it delivers for an unbound workspace.
-		release, source, dErr := route.DefaultRelease(root, a.Getenv, config)
-		if dErr != nil {
-			return nil, dErr
-		}
-		p.fallbackRelease, p.releaseSource = release, source
 	}
-	p.release = p.pin
-	if p.release == "" {
-		p.release = p.fallbackRelease
-	}
-	if o.sawRelease {
-		p.release, p.overridden = o.release, true
-	}
-	dir, err := route.ReleaseDir(root, p.release)
-	if err != nil {
-		return nil, err
-	}
-	p.releaseDir = dir
-	p.pluginRoot = route.PluginRoot(dir)
 	return p, nil
-}
-
-// selectArgs builds the Locator `select` arguments so that the Locator and the
-// binary agree on root, release and workspace.
-func (p *plan) selectArgs(entry string) []string {
-	args := []string{"--workspace", p.workspace, "--entry", entry}
-	if p.exactRoot {
-		return append(args, "--standards-root", p.pluginRoot)
-	}
-	args = append(args, "--releases-root", p.root)
-	// The Locator needs an explicit release whenever it cannot read one from a
-	// workspace pin: a diagnostic override, or an unbound directory resolved
-	// through default_release.
-	if p.overridden || p.pin == "" {
-		args = append(args, "--release", p.release)
-	}
-	return args
-}
-
-func (a *App) noteOverride(p *plan) {
-	if p.overridden {
-		fmt.Fprintln(a.Stderr, "release_override=true")
-	}
 }
 
 func (a *App) execTarget(p *plan, script string, args []string) int {
@@ -326,77 +278,49 @@ func (a *App) execTarget(p *plan, script string, args []string) int {
 	return a.Exec(python[0], full, p.extraEnv)
 }
 
-func (a *App) selected(cmd string, o options, entry string) (*plan, *route.Selection, int, error) {
+func (a *App) loader(cmd string, o options) (int, error) {
 	p, err := a.plan(cmd, o)
 	if err != nil {
-		return nil, nil, 0, err
+		return 0, err
 	}
-	a.noteOverride(p)
-	out, err := route.Locate(a.Run, p.python, p.pluginRoot, p.selectArgs(entry), p.extraEnv)
-	if err != nil {
-		return nil, nil, 0, err
-	}
-	if out.Passthru {
-		a.Stdout.Write(out.Result.Stdout)
-		a.Stderr.Write(out.Result.Stderr)
-		exit := out.Result.Exit
-		if exit == 0 {
-			exit = route.ExitError
-		}
-		return p, nil, exit, nil
-	}
-	return p, out.Selection, 0, nil
-}
-
-func (a *App) loader(cmd string, o options) (int, error) {
-	p, sel, exit, err := a.selected(cmd, o, "universal")
-	if err != nil || sel == nil {
-		return exit, err
-	}
-	return a.execTarget(p, sel.ResolverPath, append([]string{cmd}, o.rest...)), nil
+	return a.execTarget(p, route.ResolverPath(p.pluginRoot), append([]string{cmd}, stripRuntimeFlags(o.rest)...)), nil
 }
 
 // script runs one whitelisted tracked Plugin script. Routing flags are only
 // recognised BEFORE the script name; everything after the name is forwarded
-// verbatim, because scripts such as runtime_release_promotion own flags with
-// the same spelling (--release, --releases-root).
+// verbatim to the script.
 func (a *App) script(o options) (int, error) {
 	prefix, name, forward := splitScriptArgs(o.rest)
-	o = parseOptions(prefix)
-	if o.sawRelease {
-		_, err := a.plan("script", o)
+	if _, ok := scriptWhitelist[name]; !ok {
+		return 0, &route.Error{
+			Code:    route.Code("SCRIPT_NOT_ALLOWED"),
+			Message: fmt.Sprintf("script %q is not in the tracked whitelist: %s", name, strings.Join(sortedKeys(scriptWhitelist), ", ")),
+		}
+	}
+	p, err := a.plan("script", parseOptions(prefix))
+	if err != nil {
 		return 0, err
 	}
-	if _, ok := scriptWhitelist[name]; !ok {
-		return 0, &route.Error{Code: route.CodeLocatorDispatchFailed,
-			Message: fmt.Sprintf("script %q is not in the tracked whitelist: %s", name, strings.Join(sortedKeys(scriptWhitelist), ", "))}
-	}
-	p, sel, exit, err := a.selected("script", o, "universal")
-	if err != nil || sel == nil {
-		return exit, err
-	}
-	return a.execTarget(p, route.PluginScriptPath(sel.PluginRoot, name), forward), nil
+	return a.execTarget(p, route.PluginScriptPath(p.pluginRoot, name), forward), nil
 }
 
-// lint forwards to the selected release's rule_lint.py with the caller's
-// arguments untouched; the script's exit code (0 clean, 1 error findings,
-// 2 config/tool error) is passed through. A runtime without the script is
-// reported as LINT_RUNTIME_UNSUPPORTED so hooks can tell it from a lint run.
+// lint forwards directly to the runtime's rule_lint.py with arguments untouched
+// (only Go's --runtime-root flag is stripped); the script's exit code (0 clean,
+// 1 error findings, 2 config/tool error) is passed through.
 func (a *App) lint(o options) (int, error) {
-	if o.sawRelease {
-		_, err := a.plan("lint", o)
+	p, err := a.plan("lint", o)
+	if err != nil {
 		return 0, err
 	}
-	p, sel, exit, err := a.selected("lint", o, "universal")
-	if err != nil || sel == nil {
-		return exit, err
-	}
-	script := route.PluginScriptPath(sel.PluginRoot, "rule_lint")
+	script := route.PluginScriptPath(p.pluginRoot, "rule_lint")
 	if st, sErr := os.Stat(script); sErr != nil || st.IsDir() {
-		return 0, &route.Error{Code: "LINT_RUNTIME_UNSUPPORTED",
-			Message: fmt.Sprintf("工作区 pin 的 runtime %s 不含 lint；把 pin 升到 1.6.0 或更高", p.release)}
+		return 0, &route.Error{
+			Code:    "LINT_RUNTIME_UNSUPPORTED",
+			Message: fmt.Sprintf("runtime at %s does not include rule_lint.py", p.pluginRoot),
+			Next:    "idevstd update",
+		}
 	}
-	return a.execTarget(p, script, o.rest), nil
+	return a.execTarget(p, script, stripRuntimeFlags(o.rest)), nil
 }
 
 // splitScriptArgs separates `[routing flags] <name> [verbatim args]`.
@@ -417,11 +341,11 @@ func splitScriptArgs(args []string) (prefix []string, name string, forward []str
 }
 
 func isRoutingFlag(arg string) bool {
-	return arg == "--workspace" || arg == "--release" || arg == "--standards-root" || arg == "--releases-root"
+	return arg == "--workspace" || arg == "--runtime-root" || arg == "--standards-root"
 }
 
 func isRoutingFlagAssignment(arg string) bool {
-	for _, f := range []string{"--workspace=", "--release=", "--standards-root=", "--releases-root="} {
+	for _, f := range []string{"--workspace=", "--runtime-root=", "--standards-root="} {
 		if strings.HasPrefix(arg, f) {
 			return true
 		}
@@ -429,44 +353,25 @@ func isRoutingFlagAssignment(arg string) bool {
 	return false
 }
 
-// trusted dispatches through the release's Locator `exec-trusted`, keeping the
-// Bootstrap Adapter as the only entry into the Trusted Launcher.
-func (a *App) trusted(o options) (int, error) {
-	p, err := a.plan("trusted", o)
-	if err != nil {
-		return 0, err
-	}
-	args := []string{"exec-trusted", "--workspace", p.workspace, "--entry", "trusted"}
-	if p.exactRoot {
-		args = append(args, "--standards-root", p.pluginRoot)
-	} else {
-		args = append(args, "--releases-root", p.root)
-		if p.pin == "" {
-			args = append(args, "--release", p.release)
+// stripRuntimeFlags removes Go-only --runtime-root flags before passing args
+// to Python scripts (standards.py / rule_lint.py), keeping --standards-root
+// and --workspace intact.
+func stripRuntimeFlags(args []string) []string {
+	var out []string
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if arg == "--runtime-root" {
+			if i+1 < len(args) {
+				i++
+			}
+			continue
 		}
+		if strings.HasPrefix(arg, "--runtime-root=") {
+			continue
+		}
+		out = append(out, arg)
 	}
-	rest := stripRoutingFlags(o.rest)
-	if len(rest) > 0 && rest[0] == "--" {
-		rest = rest[1:]
-	}
-	return a.execTarget(p, route.LocatorPath(p.pluginRoot), append(args, rest...)), nil
-}
-
-func (a *App) locate(o options) (int, error) {
-	p, err := a.plan("locate", o)
-	if err != nil {
-		return 0, err
-	}
-	a.noteOverride(p)
-	args := append(append([]string{}, p.python[1:]...), route.LocatorPath(p.pluginRoot), "select")
-	args = append(args, p.selectArgs("universal")...)
-	res, runErr := a.Run(p.python[0], args, p.extraEnv)
-	if runErr != nil {
-		return 0, &route.Error{Code: route.CodeLocatorDispatchFailed, Message: "cannot start Locator: " + runErr.Error()}
-	}
-	a.Stdout.Write(res.Stdout)
-	a.Stderr.Write(res.Stderr)
-	return res.Exit, nil
+	return out
 }
 
 func (a *App) which(o options) (int, error) {
@@ -474,25 +379,18 @@ func (a *App) which(o options) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	a.noteOverride(p)
 	report := map[string]any{
-		"releases_root":             p.root,
-		"releases_root_source":      p.rootSource,
-		"release_source":            p.releaseSource,
-		"config_path":               p.configPath,
-		"workspace":                 p.workspace,
-		"manifest":                  p.manifest,
-		"workspace_pin":             p.pin,
-		"release":                   p.release,
-		"release_override":          p.overridden,
-		"release_dir":               p.releaseDir,
-		"plugin_root":               p.pluginRoot,
-		"python":                    p.python,
-		"locator":                   route.LocatorPath(p.pluginRoot),
-		"resolver_expected":         route.ResolverPath(p.pluginRoot),
-		"trusted_launcher_expected": route.TrustedLauncherPath(p.pluginRoot),
-		"identity_verified_by":      "runtime_locator.py select (not by idevstd)",
-		"embedded_release":          embeddedRelease(a),
+		"runtime_root":        p.runtimeRoot,
+		"runtime_root_source": p.runtimeRootSource,
+		"packs_root":          p.packsRoot,
+		"packs_root_source":   p.packsRootSource,
+		"config_path":         p.configPath,
+		"workspace":           p.workspace,
+		"manifest":            p.manifest,
+		"plugin_root":         p.pluginRoot,
+		"python":              p.python,
+		"resolver":            route.ResolverPath(p.pluginRoot),
+		"embedded_release":    embeddedRelease(a),
 	}
 	return 0, writeJSON(a.Stdout, report)
 }
@@ -505,39 +403,6 @@ func embeddedRelease(a *App) string {
 	return meta.Release
 }
 
-func (a *App) releases(o options) (int, error) {
-	_, config, err := a.loadConfig()
-	if err != nil {
-		return 0, err
-	}
-	root, _, err := a.releasesRoot(o.releasesRoot, config)
-	if err != nil {
-		return 0, err
-	}
-	entries, readErr := os.ReadDir(root)
-	if readErr != nil {
-		return 0, &route.Error{Code: route.CodeReleasesRootMissing, Message: "cannot read releases root: " + readErr.Error()}
-	}
-	var releases []string
-	for _, e := range entries {
-		if e.IsDir() && route.IsStrictSemver(e.Name()) {
-			releases = append(releases, e.Name())
-		}
-	}
-	sort.Strings(releases)
-	pin := ""
-	ws := o.workspace
-	if ws == "" {
-		ws, _ = a.Getwd()
-	}
-	if manifest, mErr := route.FindManifest(ws); mErr == nil {
-		pin, _ = route.ReadPin(manifest)
-	}
-	return 0, writeJSON(a.Stdout, map[string]any{
-		"releases_root": root, "releases": releases, "workspace_pin": pin,
-	})
-}
-
 // userHome returns the hook for the user's home directory.
 func (a *App) userHome() func() (string, error) {
 	if a.UserHome == nil {
@@ -547,7 +412,7 @@ func (a *App) userHome() func() (string, error) {
 }
 
 // globalDir returns the global idevstd directory, or "" when it cannot be
-// determined (the releases root then has no built-in default).
+// determined (the runtime root then has no built-in default).
 func (a *App) globalDir() string {
 	dir, err := route.Home(a.Getenv, a.userHome())
 	if err != nil {
@@ -556,9 +421,9 @@ func (a *App) globalDir() string {
 	return dir
 }
 
-// releasesRoot resolves the releases root with the global-directory default.
-func (a *App) releasesRoot(flag string, config map[string]string) (string, string, error) {
-	return route.ReleasesRoot(flag, a.Getenv, config, a.globalDir())
+// runtimeRoot resolves the single runtime root with the global-directory default.
+func (a *App) runtimeRoot(flag string, config map[string]string) (string, string, error) {
+	return route.RuntimeRoot(flag, a.Getenv, config, a.globalDir())
 }
 
 // loadConfig resolves and reads the global config (see route.LocateConfig).
@@ -597,9 +462,13 @@ func (a *App) config(o options) (int, error) {
 		fmt.Fprintln(a.Stdout, path)
 		return 0, nil
 	case "list":
-		return 0, writeJSON(a.Stdout, map[string]any{"config_path": path, "read_from": loc.ReadFrom, "values": values,
-			"precedence": "flag > environment (" + route.ReleasesRootEnv + ", " + route.PythonEnv + ") > config > " +
-				filepath.Join("$"+route.HomeEnv, route.DefaultReleasesDir)})
+		return 0, writeJSON(a.Stdout, map[string]any{
+			"config_path": path,
+			"read_from":   loc.ReadFrom,
+			"values":      values,
+			"precedence": "flag > environment (" + route.RuntimeRootEnv + ", " + route.PacksRootEnv + ", " + route.PythonEnv + ") > config > " +
+				filepath.Join("$"+route.HomeEnv, route.DefaultRuntimeDir),
+		})
 	case "get":
 		if len(args) != 2 {
 			a.usage()
@@ -630,7 +499,7 @@ func (a *App) config(o options) (int, error) {
 			return 2, nil
 		}
 		key, value, _ := strings.Cut(args[1], "=")
-		if key == "releases_root" && value != "" {
+		if key == "runtime_root" && value != "" {
 			value = filepath.Clean(value)
 		}
 		if err := route.ValidateConfigValue(key, value); err != nil {
@@ -675,86 +544,44 @@ func sortedKeys[V any](m map[string]V) []string {
 	return keys
 }
 
-// stripRoutingFlags removes the flags the binary already consumed so the
-// Trusted Launcher does not see them twice.
-func stripRoutingFlags(args []string) []string {
-	var out []string
-	skip := false
-	for _, arg := range args {
-		if skip {
-			skip = false
-			continue
-		}
-		switch {
-		case isRoutingFlag(arg):
-			skip = true
-		case isRoutingFlagAssignment(arg):
-		default:
-			out = append(out, arg)
-		}
-	}
-	return out
-}
-
 func (a *App) usage() {
 	fmt.Fprint(a.Stderr, `usage: idevstd <subcommand> [args...]
 
-Loader subcommands (passed verbatim to the pinned release's standards.py):
-  skill-shims  probe  resolve  load  validate  render  audit  doctor  pickup-status
+Loader subcommands (passed directly to the runtime's standards.py):
+  probe  resolve  load  validate  render  audit  doctor
 Other subcommands:
-  trusted [-- <launcher args>]   dispatch via the release Locator exec-trusted
   script <name> [args...]        run a tracked Plugin script (whitelisted)
-  lint [args...]                 run the selected release's rule_lint.py (exit 0 clean, 1 errors, 2 tool error)
-  locate                         print the Locator runtime-selection JSON
-  releases                       list strict-SemVer releases under the root
+  lint [args...]                 run the runtime's rule_lint.py (exit 0 clean, 1 errors, 2 tool error)
   which                          print the routing plan without executing
   version                        print the idevstd version and the embedded runtime (or embedded=none)
-  install [--releases-root <dir>] install the embedded runtime through its own promotion
-  init --profile <p>... [--workspace <dir>] [--agent <a>] [--yes]
-                                 bind a workspace: installs the embedded runtime and rule pack when missing,
-                                 previews, then applies after confirmation (--yes, or an interactive y);
-                                 without a terminal and without --yes it only prints the preview and a next command
-  pack add <git url> [--replace] register a rule pack source (the pack name comes from its rule-pack.json)
-  pack install <name>[@<ver>]    fetch the tag from the registered source and install it
-  pack list                      registered pack sources and installed versions
-  pack use <name>:<profile>...   change the pack profiles of a bound workspace [--yes]
-  pack update [--to <ver>]       install the newest pack tag, show the rule differences, pin it [--yes]
-  pack update --all [--yes] [--commit]
-                                 the same for every registered workspace that pins a rule pack
-  upgrade [--to <ver>]           move the workspace core pin to the newest installed core [--yes]
-  upgrade --all [--to <ver>] [--yes] [--commit]
-                                 the same for every registered workspace; a workspace whose pin files have
-                                 uncommitted changes is skipped; --commit commits only the pin files
-  sync                           install the core and rule pack the current workspace pin needs
-  setup [--pack <git url>] [--no-shims]
-                                 once per machine: create ~/.idevstd, install the embedded core, register a rule
-                                 pack source, install the user-scope skill shims, then run check
+  install [--from <repo-dir>] [--runtime-root <dir>]
+                                 install or replace the single runtime from the embedded bundle or a local repo
+  setup [--pack <git url>] [--agent <list>] [--no-skills]
+                                 initialize ~/.idevstd, install the embedded runtime, optional pack, and Agent skills
+  update [--core-only | --packs-only | --skills-only]
+                                 update the runtime, registered rule packs, and synced Agent skills
+  skills <install|sync|verify|uninstall> [--agent <list>] [--target <dir>] [--runtime-root <dir>] [--force]
+                                 manage the 4 self-contained skills in Agent skills directories
+  init --profile <p>... [--workspace <dir>] [--agent <a>] [--rule-pack <name>] [--runtime-root <dir>] [--yes]
+                                 bind a workspace with a versionless standards.json (preview then apply)
+  pack add <git url> [--replace] register a rule pack source (name read from rule-pack.json)
+  pack install <name>            fetch the latest SemVer tag and install it to packs/<name>
+  pack update [name]             update one or all registered rule packs to their latest SemVer tag
+  pack list                      list registered pack sources and installed versions/revisions
+  pack use <name>:<profile>... [--workspace <dir>] [--rule-pack <name>] [--yes]
+                                 switch the bound workspace's rule pack and pack profiles
   check [--workspace <dir>]      report OK/WARN/FAIL per item with the fixing command (exit 3 on FAIL)
-  hooks install --agent claude|codex|suga [--workspace <dir>] [--project] [--yes]
-                                 register the continuation Stop hook (idevstd script continuation_hook --agent <a>):
-                                 claude merges <ws>/.claude/settings.json; codex is plugin-provided (--project writes
-                                 <ws>/.codex/hooks.json); suga only prints the suga config set commands
-  hooks check [--agent <a>] [--workspace <dir>]
-                                 report installed/not installed per agent, supmode state paths and git tracking (exit 3 if a requested agent is missing)
+  hooks install|check|uninstall --agent claude|codex|suga [--workspace <dir>] [--project] [--yes]
+                                 manage continuation Stop hooks
   hooks install|check|uninstall --git [--allow-local-commands] [--workspace <dir>]
-                                 write (or check/remove) the managed git pre-commit and commit-msg hooks that run idevstd lint
-  hooks uninstall --agent claude|codex|suga [--workspace <dir>] [--project] [--yes]
-                                 remove only our exact entry; suga prints suga config unset hooks.command
-  workspaces [--json]           list the registered workspaces with OK/OUTDATED/NOT_INSTALLED/UNBOUND/MISSING and the fixing command
-  workspaces add [dir]           register the bound workspace at or above dir (default: the working directory)
-  workspaces remove <dir>        unregister a workspace; its files are not touched
-  workspaces prune [--yes]       list (or with --yes remove) MISSING and UNBOUND entries;
-                                 --rebuild backs up a corrupt registry and starts an empty one
-  workspaces scan <dir>... [--depth N] [--yes]
-                                 find bound workspaces below dir (default depth 3) and register them with --yes
+                                 manage git pre-commit and commit-msg hooks running idevstd lint
   config set KEY=VALUE | get KEY | unset KEY | list | path
-                                 global config at ~/.idevstd/config.json (keys: releases_root, python,
-                                 default_release, core.source, packs.<name>.source); an explicit flag or
-                                 environment variable always wins over the config
+                                 global config at ~/.idevstd/config.json (keys: runtime_root, python,
+                                 core.source, packs.<name>.source, skills.targets)
 
-Routing flags may appear anywhere: --workspace <dir>  --release <semver> (diagnostics only)
-  --standards-root <plugin-root>  --releases-root <dir>
-Releases root: --releases-root > IDEV_STD_RELEASES_ROOT > config releases_root > ~/.idevstd/releases
-Environment: IDEV_STD_HOME (default ~/.idevstd), IDEV_STD_RELEASES_ROOT, IDEV_STD_PYTHON, IDEV_STD_CONFIG, IDEV_STD_TRACE=1
+Routing flags may appear anywhere: --workspace <dir>  --runtime-root <dir>  --standards-root <plugin-root>
+Runtime root: --runtime-root > IDEV_STD_RUNTIME_ROOT > config runtime_root > ~/.idevstd/runtime
+Packs root: IDEV_STD_PACKS_ROOT > ~/.idevstd/packs
+Environment: IDEV_STD_HOME (default ~/.idevstd), IDEV_STD_RUNTIME_ROOT, IDEV_STD_PACKS_ROOT, IDEV_STD_PYTHON, IDEV_STD_CONFIG, IDEV_STD_TRACE=1
 `)
 }

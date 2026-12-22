@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -16,23 +17,21 @@ import (
 
 const installRevision = "7f5866dc570818c840fc235517d0125a074c7786"
 
-// installHarness wires a harness whose Run fakes git and the promotion
-// preview; preview is the stdout/exit the fake promotion returns.
 type installHarness struct {
 	*harness
-	preview     string
-	previewExit int
-	gitFail     bool
-	runErr      error
+	doctorExit int
+	doctorOut  string
+	headRev    string
+	gitFail    bool
 }
 
 func newInstallHarness(t *testing.T) *installHarness {
 	t.Helper()
-	ih := &installHarness{harness: newHarness(t), preview: `{"planned_result":"CREATED","staging_token":"tok123"}`}
+	ih := &installHarness{harness: newHarness(t), doctorExit: 0, doctorOut: `{"status":"OK"}`, headRev: "0000000000000000000000000000000000000000"}
 	bundle := []byte("bundle bytes")
 	sum := sha256.Sum256(bundle)
 	ih.app.Embedded = func() ([]byte, embedded.Meta, bool) {
-		return bundle, embedded.Meta{Release: "0.27.0", Revision: installRevision, BundleSHA256: hex.EncodeToString(sum[:])}, true
+		return bundle, embedded.Meta{Release: "2.0.0", Revision: installRevision, BundleSHA256: hex.EncodeToString(sum[:])}, true
 	}
 	ih.app.LookPath = func(n string) (string, error) {
 		if n == "python3" || n == "git" {
@@ -44,22 +43,33 @@ func newInstallHarness(t *testing.T) *installHarness {
 		ih.runs = append(ih.runs, call{name, args, extraEnv})
 		if name == "git" {
 			if ih.gitFail {
-				return route.CommandResult{Exit: 128, Stderr: []byte("fatal: bad bundle")}, nil
+				return route.CommandResult{Exit: 128, Stderr: []byte("fatal: git failed")}, nil
+			}
+			if len(args) >= 3 && args[0] == "clone" {
+				// Simulate clone creating the staged repo directory.
+				repo := args[len(args)-1]
+				os.MkdirAll(filepath.Join(repo, "plugins", "inhere-dev-standards", "skills", "inhere-load-standards", "scripts"), 0o755)
+				os.WriteFile(filepath.Join(repo, "plugins", "inhere-dev-standards", "standards-catalog.json"), []byte(`{"plugin_version":"2.0.0"}`), 0o644)
+				os.WriteFile(filepath.Join(repo, "plugins", "inhere-dev-standards", "skills", "inhere-load-standards", "scripts", "standards.py"), []byte("#"), 0o644)
+				return route.CommandResult{}, nil
+			}
+			if len(args) >= 4 && args[2] == "rev-parse" && args[3] == "HEAD" {
+				return route.CommandResult{Stdout: []byte(ih.headRev + "\n")}, nil
 			}
 			return route.CommandResult{}, nil
 		}
-		if ih.runErr != nil {
-			return route.CommandResult{}, ih.runErr
-		}
-		return route.CommandResult{Stdout: []byte(ih.preview), Exit: ih.previewExit}, nil
+		return route.CommandResult{Stdout: []byte(ih.doctorOut), Exit: ih.doctorExit}, nil
 	}
-	t.Cleanup(func() { installRemoveAll = removeTree })
+	t.Cleanup(func() {
+		installRemoveAll = removeTree
+		replaceDirWarn = func(format string, args ...any) {}
+	})
 	return ih
 }
 
 func (ih *installHarness) stagingLeft(t *testing.T) []string {
 	t.Helper()
-	left, _ := filepath.Glob(filepath.Join(ih.root, ".install-*"))
+	left, _ := filepath.Glob(filepath.Join(filepath.Dir(ih.runtimeRoot), ".runtime-new-*"))
 	return left
 }
 
@@ -76,7 +86,7 @@ func TestInstallWithoutEmbeddedRuntime(t *testing.T) {
 func TestInstallRejectsCorruptBundle(t *testing.T) {
 	ih := newInstallHarness(t)
 	ih.app.Embedded = func() ([]byte, embedded.Meta, bool) {
-		return []byte("tampered"), embedded.Meta{Release: "0.27.0", Revision: installRevision, BundleSHA256: "00"}, true
+		return []byte("tampered"), embedded.Meta{Release: "2.0.0", Revision: installRevision, BundleSHA256: "00"}, true
 	}
 	if code := ih.app.Main([]string{"install"}); code != route.ExitError || ih.errorCode(t) != string(route.CodeInstallBundleCorrupt) {
 		t.Fatalf("corrupt: %d %s", code, ih.stdout.String())
@@ -84,126 +94,157 @@ func TestInstallRejectsCorruptBundle(t *testing.T) {
 }
 
 func TestInstallArgumentRules(t *testing.T) {
-	ih := newInstallHarness(t)
-	if code := ih.app.Main([]string{"install", "--release", "0.27.0"}); code != route.ExitError || ih.errorCode(t) != string(route.CodeReleaseOverrideRejected) {
-		t.Fatalf("--release: %d %s", code, ih.stdout.String())
-	}
-	for _, extra := range []string{"--workspace", "--standards-root", "bogus"} {
-		ih = newInstallHarness(t)
-		if code := ih.app.Main([]string{"install", extra, "x"}); code != 2 || !strings.Contains(ih.stderr.String(), "usage:") {
-			t.Fatalf("%s must be a usage error: %d", extra, code)
+	for _, args := range [][]string{{"install", "--release", "2.0.0"}, {"install", "--bogus"}, {"install", "extra"}} {
+		ih := newInstallHarness(t)
+		if code := ih.app.Main(args); code != 2 || !strings.Contains(ih.stderr.String(), "usage:") {
+			t.Fatalf("%v: expected exit 2 usage, got %d %q", args, code, ih.stderr.String())
 		}
-	}
-	ih = newInstallHarness(t)
-	ih.app.Getenv = func(string) string { return "" }
-	ih.app.UserHome = func() (string, error) { return "", errors.New("no home") }
-	if code := ih.app.Main([]string{"install"}); code != route.ExitError || ih.errorCode(t) != string(route.CodeReleasesRootMissing) {
-		t.Fatalf("missing root: %d %s", code, ih.stdout.String())
-	}
-	ih = newInstallHarness(t)
-	ih.app.Getenv = func(string) string { return "" }
-	other := t.TempDir()
-	ih.app.Main([]string{"install", "--releases-root=" + other})
-	if len(ih.execs) != 1 || !strings.Contains(joined(ih.execs[0]), "--releases-root "+other) {
-		t.Fatalf("--releases-root= must select the root: %v", ih.execs)
 	}
 }
 
-func TestInstallCreatedRunsApplyWithStagingToken(t *testing.T) {
+func TestInstallEmbeddedValidatesAndReplacesRuntime(t *testing.T) {
 	ih := newInstallHarness(t)
-	ih.exit = 0
 	if code := ih.app.Main([]string{"install"}); code != 0 {
-		t.Fatalf("created: exit %d %s", code, ih.stdout.String())
+		t.Fatalf("install: %d %s", code, ih.stdout.String())
 	}
-	if len(ih.runs) != 3 || ih.runs[0].name != "git" || ih.runs[1].name != "git" {
-		t.Fatalf("expected clone, checkout, preview: %v", ih.runs)
+	var out installedCore
+	if err := json.Unmarshal(ih.stdout.Bytes(), &out); err != nil {
+		t.Fatalf("bad json: %v %q", err, ih.stdout.String())
 	}
-	if got := joined(ih.runs[1]); !strings.Contains(got, "checkout --detach "+installRevision) {
-		t.Fatalf("checkout: %s", got)
+	if out.Status != "INSTALLED" || out.Release != "2.0.0" || out.Revision != installRevision || out.TargetPath != ih.runtimeRoot {
+		t.Fatalf("unexpected output: %+v", out)
 	}
-	preview := joined(ih.runs[2])
-	if !strings.HasSuffix(preview, " preview") || !strings.Contains(preview, "--release 0.27.0 --revision "+installRevision) {
-		t.Fatalf("preview: %s", preview)
-	}
-	if len(ih.execs) != 1 || !strings.HasSuffix(joined(ih.execs[0]), "--staging-token tok123 apply") {
-		t.Fatalf("apply: %v", ih.execs)
+	if _, err := os.Stat(filepath.Join(route.PluginRoot(ih.runtimeRoot), "standards-catalog.json")); err != nil {
+		t.Fatalf("installed runtime missing catalog: %v", err)
 	}
 	if left := ih.stagingLeft(t); len(left) != 0 {
-		t.Fatalf("staging not removed: %v", left)
+		t.Fatalf("staging leftover: %v", left)
+	}
+	sawDoctor := false
+	for _, r := range ih.runs {
+		if r.name == "python3" && strings.Contains(joined(r), "doctor --consumer --standards-root ") {
+			sawDoctor = true
+		}
+	}
+	if !sawDoctor {
+		t.Fatalf("expected doctor --consumer check, runs=%v", ih.runs)
 	}
 }
 
-func TestInstallApplyExitCodePassesThrough(t *testing.T) {
+func TestInstallEmbeddedAlreadyInstalledSkipsReplace(t *testing.T) {
 	ih := newInstallHarness(t)
-	ih.exit = 2
-	if code := ih.app.Main([]string{"install"}); code != 2 {
-		t.Fatalf("apply exit must pass through, got %d", code)
-	}
-}
-
-func TestInstallAlreadyPresentSkipsApply(t *testing.T) {
-	ih := newInstallHarness(t)
-	ih.preview = `{"planned_result":"ALREADY_PRESENT","staging_token":"tok"}`
+	ih.headRev = installRevision
 	if code := ih.app.Main([]string{"install"}); code != 0 {
-		t.Fatalf("already present: exit %d", code)
+		t.Fatalf("install: %d %s", code, ih.stdout.String())
 	}
-	if len(ih.execs) != 0 {
-		t.Fatalf("apply must not run: %v", ih.execs)
+	var out installedCore
+	json.Unmarshal(ih.stdout.Bytes(), &out)
+	if out.Status != "ALREADY_INSTALLED" || out.Revision != installRevision {
+		t.Fatalf("expected ALREADY_INSTALLED, got %+v", out)
 	}
-	var out map[string]string
-	if err := json.Unmarshal(ih.stdout.Bytes(), &out); err != nil || out["status"] != "ALREADY_INSTALLED" || out["target_path"] != filepath.Join(ih.root, "0.27.0") {
-		t.Fatalf("ALREADY_INSTALLED line: %q", ih.stdout.String())
-	}
-}
-
-func TestInstallPreviewFailurePassesThrough(t *testing.T) {
-	ih := newInstallHarness(t)
-	ih.preview, ih.previewExit = `{"status":"ERROR","error":"STANDARDS_RUNTIME_VERSION_CONFLICT"}`, 2
-	if code := ih.app.Main([]string{"install"}); code != 2 || !strings.Contains(ih.stdout.String(), "STANDARDS_RUNTIME_VERSION_CONFLICT") {
-		t.Fatalf("preview failure: %d %q", code, ih.stdout.String())
-	}
-	if len(ih.execs) != 0 {
-		t.Fatal("apply must not run after a failed preview")
-	}
-}
-
-func TestInstallStagingFailures(t *testing.T) {
-	cases := map[string]func(*installHarness){
-		"git fails": func(ih *installHarness) { ih.gitFail = true },
-		"git missing": func(ih *installHarness) {
-			ih.app.LookPath = func(n string) (string, error) {
-				if n == "python3" {
-					return "/bin/python3", nil
-				}
-				return "", errors.New("nf")
-			}
-		},
-		"python cannot start": func(ih *installHarness) { ih.runErr = errors.New("exec: no such file") },
-		"preview not json":    func(ih *installHarness) { ih.preview = "garbage" },
-		"preview no token":    func(ih *installHarness) { ih.preview = `{"planned_result":"CREATED"}` },
-		"preview unknown":     func(ih *installHarness) { ih.preview = `{"planned_result":"WHAT","staging_token":"t"}` },
-	}
-	for name, setup := range cases {
-		ih := newInstallHarness(t)
-		setup(ih)
-		if code := ih.app.Main([]string{"install"}); code != route.ExitError || ih.errorCode(t) != string(route.CodeInstallStagingFailed) {
-			t.Fatalf("%s: %d %s", name, code, ih.stdout.String())
-		}
-		if left := ih.stagingLeft(t); len(left) != 0 {
-			t.Fatalf("%s: staging not removed: %v", name, left)
+	for _, r := range ih.runs {
+		if r.name == "git" && len(r.args) > 0 && r.args[0] == "clone" {
+			t.Fatalf("must not clone when already installed: %v", ih.runs)
 		}
 	}
 }
 
-func TestInstallCleanupFailureKeepsSuccess(t *testing.T) {
+func TestInstallEmbeddedDoctorFailureKeepsExistingRuntime(t *testing.T) {
 	ih := newInstallHarness(t)
-	ih.preview = `{"planned_result":"ALREADY_PRESENT","staging_token":"tok"}`
+	marker := filepath.Join(ih.runtimeRoot, "keep-me")
+	os.WriteFile(marker, []byte("ok"), 0o644)
+	ih.doctorExit = 2
+	ih.doctorOut = `{"error":"BAD_RUNTIME"}`
+	if code := ih.app.Main([]string{"install"}); code != route.ExitError || ih.errorCode(t) != string(route.CodeInstallStagingFailed) {
+		t.Fatalf("doctor fail: %d %s", code, ih.stdout.String())
+	}
+	if _, err := os.Stat(marker); err != nil {
+		t.Fatal("existing runtime must remain intact when doctor fails")
+	}
+	if left := ih.stagingLeft(t); len(left) != 0 {
+		t.Fatalf("staging leftover: %v", left)
+	}
+}
+
+func TestInstallFromRepoUsesHeadAndValidates(t *testing.T) {
+	ih := newInstallHarness(t)
+	repoDir := t.TempDir()
+	run := func(args ...string) string {
+		cmd := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@example.invalid", "-C", repoDir}, args...)...)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	run("init", "--quiet")
+	os.WriteFile(filepath.Join(repoDir, "README.md"), []byte("hi"), 0o644)
+	run("add", ".")
+	run("commit", "--quiet", "-m", "init")
+	head := run("rev-parse", "HEAD")
+
+	// Route real git rev-parse for the repoDir lookup
+	baseRun := ih.app.Run
+	ih.app.Run = func(name string, args []string, env []string) (route.CommandResult, error) {
+		if name == "git" && len(args) >= 4 && args[1] == repoDir && args[2] == "rev-parse" {
+			return route.CommandResult{Stdout: []byte(head + "\n")}, nil
+		}
+		return baseRun(name, args, env)
+	}
+
+	if code := ih.app.Main([]string{"install", "--from", repoDir}); code != 0 {
+		t.Fatalf("install --from: %d %s", code, ih.stdout.String())
+	}
+	var out installedCore
+	json.Unmarshal(ih.stdout.Bytes(), &out)
+	if out.Status != "INSTALLED" || out.Revision != head || out.Release != "2.0.0" {
+		t.Fatalf("unexpected output: %+v", out)
+	}
+}
+
+func TestReplaceDirCreatesSwapsAndWarnsOnCleanupFailure(t *testing.T) {
+	parent := t.TempDir()
+	staged := filepath.Join(parent, "staged-1")
+	os.MkdirAll(staged, 0o755)
+	os.WriteFile(filepath.Join(staged, "v"), []byte("v1"), 0o644)
+
+	// Target does not exist -> direct rename
+	if err := replaceDir(parent, "runtime", staged); err != nil {
+		t.Fatalf("initial replaceDir: %v", err)
+	}
+	got, _ := os.ReadFile(filepath.Join(parent, "runtime", "v"))
+	if string(got) != "v1" {
+		t.Fatalf("got %q want v1", got)
+	}
+
+	// Target exists -> backup swap + remove
+	staged2 := filepath.Join(parent, "staged-2")
+	os.MkdirAll(staged2, 0o755)
+	os.WriteFile(filepath.Join(staged2, "v"), []byte("v2"), 0o644)
+	if err := replaceDir(parent, "runtime", staged2); err != nil {
+		t.Fatalf("swap replaceDir: %v", err)
+	}
+	got, _ = os.ReadFile(filepath.Join(parent, "runtime", "v"))
+	if string(got) != "v2" {
+		t.Fatalf("got %q want v2", got)
+	}
+
+	// Backup cleanup failure only warns and does not fail swap
+	staged3 := filepath.Join(parent, "staged-3")
+	os.MkdirAll(staged3, 0o755)
+	os.WriteFile(filepath.Join(staged3, "v"), []byte("v3"), 0o644)
 	installRemoveAll = func(string) error { return errors.New("locked") }
-	if code := ih.app.Main([]string{"install"}); code != 0 {
-		t.Fatalf("cleanup failure must not change success: %d", code)
+	warned := ""
+	replaceDirWarn = func(format string, args ...any) { warned = format }
+	t.Cleanup(func() {
+		installRemoveAll = removeTree
+		replaceDirWarn = func(string, ...any) {}
+	})
+	if err := replaceDir(parent, "runtime", staged3); err != nil {
+		t.Fatalf("swap with cleanup error must succeed: %v", err)
 	}
-	if !strings.Contains(ih.stderr.String(), "staging left at "+filepath.Join(ih.root, ".install-")) {
-		t.Fatalf("leftover path not reported: %q", ih.stderr.String())
+	if warned == "" {
+		t.Fatal("expected backup cleanup warning")
 	}
 }
 
@@ -221,31 +262,5 @@ func TestRemoveTreeHandlesReadOnlyEntries(t *testing.T) {
 	}
 	if _, err := os.Stat(dir); !os.IsNotExist(err) {
 		t.Fatalf("dir still exists: %v", err)
-	}
-}
-
-func TestInstallWritesStableOnlyWhenAbsent(t *testing.T) {
-	stable := func(ih *installHarness) string {
-		raw, _ := os.ReadFile(filepath.Join(ih.root, route.StablePointerFile))
-		return string(raw)
-	}
-	ih := newInstallHarness(t)
-	if code := ih.app.Main([]string{"install"}); code != 0 || stable(ih) != "0.27.0\n" {
-		t.Fatalf("created install must write a missing stable pointer: %d %q", code, stable(ih))
-	}
-	ih = newInstallHarness(t)
-	ih.preview = `{"planned_result":"ALREADY_PRESENT","staging_token":"tok"}`
-	if code := ih.app.Main([]string{"install"}); code != 0 || stable(ih) != "0.27.0\n" {
-		t.Fatalf("already-present install must write a missing stable pointer: %d %q", code, stable(ih))
-	}
-	ih = newInstallHarness(t)
-	os.WriteFile(filepath.Join(ih.root, route.StablePointerFile), []byte("0.19.0\n"), 0o644)
-	if code := ih.app.Main([]string{"install"}); code != 0 || stable(ih) != "0.19.0\n" {
-		t.Fatalf("an existing stable pointer must never change: %d %q", code, stable(ih))
-	}
-	ih = newInstallHarness(t)
-	ih.exit = 2
-	if ih.app.Main([]string{"install"}); stable(ih) != "" {
-		t.Fatalf("a failed apply must not write the stable pointer: %q", stable(ih))
 	}
 }

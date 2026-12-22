@@ -8,20 +8,15 @@ import (
 	"github.com/inhere/idev-standards/internal/route"
 )
 
-// setup implements `idevstd setup [--pack <url>] [--no-shims]`, the once-per-
-// machine step: create the global directories, install the embedded core
-// offline (writing stable when it is missing), register the pack source,
-// install the user-scope discovery shims through the core's own
-// `skill-shims`, then run `check`. Running setup is the consent for those
-// writes, so there is no extra confirmation; a shim that cannot be installed is
-// reported and does not stop the rest.
+// setup implements minimal single-runtime initialization for C2.
+// C4 will rewrite setup.go to integrate full Agent skills sync and check.
 func (a *App) setup(o options) (int, error) {
-	f, ok := parseFlagArgs(o.rest, []string{"--pack", "--releases-root"}, []string{"--no-shims"})
+	f, ok := parseFlagArgs(o.rest, []string{"--pack", "--agent", "--runtime-root"}, []string{"--no-skills"})
 	if !ok || len(f.pos) != 0 {
 		a.usage()
 		return 2, nil
 	}
-	t, err := a.newTools(f.value("--releases-root"))
+	t, err := a.newTools(f.value("--runtime-root"))
 	if err != nil {
 		return 0, err
 	}
@@ -29,26 +24,24 @@ func (a *App) setup(o options) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	for _, dir := range []string{home, t.root, filepath.Join(home, "cache"), filepath.Join(home, "locks")} {
+	for _, dir := range []string{home, filepath.Dir(t.runtimeRoot), t.packsRoot, filepath.Join(home, "cache"), filepath.Join(home, "locks")} {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return 0, stagingError("cannot create %s: %v", dir, err)
 		}
 	}
-	report := map[string]any{"global_dir": home, "releases_root": t.root}
+	report := map[string]any{"global_dir": home, "runtime_root": t.runtimeRoot, "packs_root": t.packsRoot}
 
 	if _, _, hasEmbedded := a.embeddedRuntime(); hasEmbedded {
-		meta, exit, err := a.installEmbedded(t.root, true)
+		core, err := a.installEmbeddedRuntime(t.runtimeRoot, true)
 		if err != nil {
 			return 0, err
 		}
-		if exit != 0 {
-			return exit, nil
+		report["core"] = core
+		fmt.Fprintf(a.Stderr, "core %s %s at %s\n", core.Release, core.Status, t.runtimeRoot)
+	} else if err := t.requireResolver(); err != nil {
+		if _, instErr := a.installEmbeddedRuntime(t.runtimeRoot, true); instErr != nil {
+			return 0, instErr
 		}
-		report["core"] = map[string]string{"release": meta.Release, "status": "INSTALLED"}
-		fmt.Fprintf(a.Stderr, "core %s installed in %s\n", meta.Release, t.root)
-	} else if len(t.installedReleases()) == 0 {
-		_, _, err := a.installEmbedded(t.root, true) // reports INSTALL_BUNDLE_UNAVAILABLE
-		return 0, err
 	}
 
 	if url := f.value("--pack"); url != "" {
@@ -60,13 +53,13 @@ func (a *App) setup(o options) (int, error) {
 		fmt.Fprintf(a.Stderr, "rule pack %s registered (latest %s)\n", added["pack"], added["latest_version"])
 	}
 
-	if f.bools["--no-shims"] {
-		report["shims"] = "SKIPPED"
+	if f.bools["--no-skills"] {
+		report["skills"] = "SKIPPED"
 	} else {
-		report["shims"] = a.installShims(t)
+		report["skills"] = "PENDING_C3"
 	}
 
-	check := a.runCheck("", f.value("--releases-root"))
+	check := a.runCheck(f.value("--runtime-root"))
 	a.printCheck(check)
 	report["check"] = check
 	if err := writeJSON(a.Stdout, report); err != nil {
@@ -76,45 +69,4 @@ func (a *App) setup(o options) (int, error) {
 		return route.ExitError, nil
 	}
 	return 0, nil
-}
-
-// installShims previews and applies the user-scope shims of every adapter with
-// the highest installed core. A failure is a warning, never a setup failure.
-func (a *App) installShims(t *tools) map[string]string {
-	out := map[string]string{}
-	release := installedShimRelease(a, t.root)
-	if release == "" {
-		fmt.Fprintln(a.Stderr, "shims skipped: no installed core")
-		return map[string]string{"status": "SKIPPED"}
-	}
-	sel, err := a.shimResolver(t.python, t.root, release)
-	if err != nil {
-		fmt.Fprintf(a.Stderr, "shims skipped: %v\n", err)
-		return map[string]string{"status": "SKIPPED", "detail": err.Error()}
-	}
-	for _, adapter := range shimAdapters {
-		preview, code, err := a.runShim(t.python, sel, t.root, "preview", adapter, false)
-		if err != nil || code != "" {
-			out[adapter] = shimFailure(a, adapter, code, err)
-			continue
-		}
-		fmt.Fprintf(a.Stderr, "shim %s: %v\n", adapter, preview["target"])
-		applied, code, err := a.runShim(t.python, sel, t.root, "install", adapter, true)
-		if err != nil || code != "" {
-			out[adapter] = shimFailure(a, adapter, code, err)
-			continue
-		}
-		status, _ := applied["status"].(string)
-		out[adapter] = status
-	}
-	return out
-}
-
-func shimFailure(a *App, adapter, code string, err error) string {
-	reason := code
-	if err != nil {
-		reason = err.Error()
-	}
-	fmt.Fprintf(a.Stderr, "shim %s not installed: %s\n", adapter, reason)
-	return "FAILED: " + reason
 }
