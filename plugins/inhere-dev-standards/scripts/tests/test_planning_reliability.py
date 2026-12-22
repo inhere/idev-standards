@@ -1705,7 +1705,10 @@ class GitNativeDocumentWorkflowTests(unittest.TestCase):
                 capture_output=True, text=True, encoding="utf-8", check=False,
             )
             self.assertEqual(1, legacy.returncode, legacy.stdout + legacy.stderr)
-            self.assertTrue(json.loads(legacy.stdout)["errors"][0].startswith("LEGACY_RUNTIME_REQUIRED:"))
+            self.assertEqual(
+                ["ARTIFACT_SCHEMA_VERSION_UNSUPPORTED"],
+                json.loads(legacy.stdout)["errors"],
+            )
 
             positional = subprocess.run(
                 [sys.executable, str(VALIDATOR_PATH), str(active_path)],
@@ -1717,18 +1720,68 @@ class GitNativeDocumentWorkflowTests(unittest.TestCase):
                 positional.stderr,
             )
 
-    def test_v1_artifact_routes_to_frozen_runtime_and_production_exports_are_absent(self) -> None:
+    def test_v1_artifact_is_rejected_and_production_exports_are_absent(self) -> None:
         errors = self.validator.validate_default_companion_artifact({"schema_version": "1.0.0"})
-        self.assertEqual(1, len(errors))
-        self.assertTrue(errors[0].startswith("LEGACY_RUNTIME_REQUIRED:"))
-        self.assertIn("runtime-release-0.9.0", errors[0])
-        self.assertIn("b22857d6903ed01998665177184d4d607aa37331", errors[0])
+        self.assertEqual(["ARTIFACT_SCHEMA_VERSION_UNSUPPORTED"], errors)
         self.assertEqual([], sorted(
             name for name in FORBIDDEN_V1_EXPORTS if hasattr(self.producer, name)
         ))
         source = PRODUCER_PATH.read_text(encoding="utf-8")
         self.assertNotIn("bootstrap-companion", source)
         self.assertNotIn("verify_version_surface_gate", source)
+
+    def test_plan_capability_discovery_allows_omitting_placeholder_tables_without_new_module(self) -> None:
+        reuse_only = """## 范围、排除项与授权
+
+- `host_or_non_offline_action=NOT_APPLICABLE`
+
+## Capability Discovery
+
+### Capability decisions
+
+| capability_id | required_capability | searched_candidates | direct_reuse | thin_adapter_or_owner_extension | decision | proven_gap | duplication_and_lifecycle_risk |
+|---|---|---|---|---|---|---|---|
+| CAP-01 | reuse | existing owner | yes | none | `DIRECT_REUSE` | none | owner=one;lifecycle=existing |
+| CAP-02 | extension | existing owner | partial | owner extension | `OWNER_EXTENSION` | none | owner=one;lifecycle=existing |
+"""
+        self.assertEqual([], self.validator._validate_plan_capability_discovery(reuse_only, False))
+
+        with_candidates_only = reuse_only + """
+### New module candidates
+
+| candidate_id | capability_id | proposed_module | searched_candidates | direct_reuse_gap | thin_adapter_or_owner_extension_gap | proven_gap | unique_owner_and_lifecycle | deletion_or_merge_handling |
+|---|---|---|---|---|---|---|---|---|
+| NONE | none | none | none | none | none | none | none | none |
+"""
+        self.assertEqual(
+            [], self.validator._validate_plan_capability_discovery(with_candidates_only, False)
+        )
+
+        # Kept optional table with invalid header or row must still fail closed.
+        broken_optional = reuse_only + """
+### Rejected new tools
+
+| wrong_column |
+|---|
+| NONE |
+"""
+        self.assertEqual(
+            ["CAPABILITY_DISCOVERY_MISSING"],
+            self.validator._validate_plan_capability_discovery(broken_optional, False),
+        )
+
+        # Complete three-table legacy plan with MINIMAL_NEW_MODULE still passes,
+        # while omitting either subtable with MINIMAL_NEW_MODULE fails closed.
+        full = self.capability_plan_text()
+        self.assertEqual([], self.validator._validate_plan_capability_discovery(full, False))
+        for mutation in ("remove-candidates-table", "remove-rejected-table"):
+            with self.subTest(mutation=mutation):
+                self.assertEqual(
+                    ["CAPABILITY_DISCOVERY_MISSING"],
+                    self.validator._validate_plan_capability_discovery(
+                        self.mutate_capability_plan(full, mutation), False
+                    ),
+                )
 
     def test_v2_registry_rebuilds(self) -> None:
         active = self.producer.strict_json_loads(V2_REGISTRY_PATH.read_bytes())

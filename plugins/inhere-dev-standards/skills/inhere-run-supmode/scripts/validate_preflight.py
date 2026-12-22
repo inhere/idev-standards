@@ -61,12 +61,12 @@ REFERENCE_BEARING_RECORD_TYPES = {
     "action_authority_coverage_receipt",
     "supmode_entry_gate_receipt",
 }
-LEGACY_PLUGIN_VERSION = ".".join(("0", "9", "0"))
-LEGACY_RUNTIME_REQUIRED = (
-    f"LEGACY_RUNTIME_REQUIRED: plugin=inhere-dev-standards@{LEGACY_PLUGIN_VERSION}; "
-    f"runtime=runtime-release-{LEGACY_PLUGIN_VERSION}; "
-    "standards_revision=b22857d6903ed01998665177184d4d607aa37331"
+OPTIONAL_PREPARATION_RECORD_FIELDS = (
+    "Preparation manifest",
+    "Readiness receipt",
+    "Execution authority receipt",
 )
+OPTIONAL_PREPARATION_FIELDS = OPTIONAL_PREPARATION_RECORD_FIELDS + ("Readiness freshness",)
 HOST_GUARDRAIL_REQUIRED_FIELDS = {
     "applicable", "product_status", "consumer_status", "first_failure_layer",
     "first_failure_code", "retry_class", "same_class_attempt_count",
@@ -211,10 +211,6 @@ def _git_plan_candidate_proof_v2(candidate: object) -> tuple[object, list[str]]:
             and proof.document_kind == "plan"
             and isinstance(proof.canonical_revision, str)
             and isinstance(proof.subject_blob_oid, str)
-            and (
-                proof.proof_mode != "LEGACY_RELEASE_REGISTRY"
-                or isinstance(proof.registry_entry_id, str) and bool(proof.registry_entry_id)
-            )
         )
         return (proof, []) if valid_success else (
             None, ["PLAN_GIT_CANDIDATE_VALIDATION_INTERNAL_ERROR"]
@@ -534,8 +530,6 @@ def validate_reliability_artifact(
     if len(versions) > 1:
         return ["ARTIFACT_SCHEMA_VERSION_MIXED"]
     version = artifact.get("schema_version")
-    if version == "1.0.0":
-        return [LEGACY_RUNTIME_REQUIRED]
     if version == "2.0.0":
         return _validate_reliability_artifact_v2(
             artifact,
@@ -745,17 +739,31 @@ def _without_fenced_blocks(text: str) -> str:
     return "\n".join(lines)
 
 
-def _singleton_fields(text: str, errors: list[str]) -> dict[str, str]:
+def _singleton_fields(
+    text: str,
+    errors: list[str],
+    *,
+    allow_omitted_preparation: bool = False,
+) -> dict[str, str]:
     text = _without_fenced_blocks(text)
-    values: dict[str, str] = {}
+    raw_matches: dict[str, list[str]] = {}
     for field, aliases in FIELD_ALIASES.items():
-        matches = re.findall(
+        raw_matches[field] = re.findall(
             # [ \t] rather than \s: \s matches the newline, so an empty value
             # would silently capture the next line as its value.
             rf"^-[ \t]*{_labels_pattern(aliases)}:[ \t]*(.*?)[ \t]*$",
             text,
             re.IGNORECASE | re.MULTILINE,
         )
+    omit_preparation = (
+        allow_omitted_preparation
+        and all(not raw_matches[field] for field in OPTIONAL_PREPARATION_RECORD_FIELDS)
+    )
+    values: dict[str, str] = {}
+    for field, matches in raw_matches.items():
+        if field in OPTIONAL_PREPARATION_FIELDS and omit_preparation and not matches:
+            values[field] = "PASS" if field == "Readiness freshness" else "NOT_REQUIRED"
+            continue
         if len(matches) != 1:
             errors.append(f"SINGLETON_FIELD_COUNT_INVALID: {field}: count={len(matches)}")
             continue
@@ -929,7 +937,11 @@ def validate_preflight(
         return [f"FILE_MISSING: {path}"]
     text = path.read_text(encoding="utf-8")
     errors: list[str] = []
-    fields = _singleton_fields(text, errors)
+    fields = _singleton_fields(
+        text,
+        errors,
+        allow_omitted_preparation=reliability_artifacts is None,
+    )
     sections = {
         heading: _section(text, heading, errors)
         for heading in ("Authority ledger", "Dependencies and environment", "Fail-closed checks", "Blocking issues")

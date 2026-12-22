@@ -35,6 +35,7 @@
 
 <!-- 无新 Module 时可只写一行复用结论，例如：CAP-01 | 现有能力 | 已检索的候选 | 是 | 原位扩展 | DIRECT_REUSE | none | 无。 -->
 
+<!-- 若无 `MINIMAL_NEW_MODULE`，可省略以下两张全 `NONE` 占位表（保留时须保持 `NONE` sentinel 与原列名）。 -->
 ### New module candidates
 
 | candidate_id | capability_id | proposed_module | searched_candidates | direct_reuse_gap | thin_adapter_or_owner_extension_gap | proven_gap | unique_owner_and_lifecycle | deletion_or_merge_handling |

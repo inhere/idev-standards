@@ -80,12 +80,6 @@ EXPECTED_TEMPLATES = {"design", "plan", "review", "runbook", "split-index", "pla
 V2_SCHEMA = PLUGIN_ROOT / "schemas" / "document-workflow-artifacts-v2.schema.json"
 REQUIRED_REVIEW_AXES = {"Standards/Governance", "Spec/Executability"}
 MAX_RIGOROUS_REVIEW_ROUND = 8
-LEGACY_PLUGIN_VERSION = ".".join(("0", "9", "0"))
-LEGACY_RUNTIME_REQUIRED = (
-    f"LEGACY_RUNTIME_REQUIRED: plugin=inhere-dev-standards@{LEGACY_PLUGIN_VERSION}; "
-    f"runtime=runtime-release-{LEGACY_PLUGIN_VERSION}; "
-    "standards_revision=b22857d6903ed01998665177184d4d607aa37331"
-)
 
 CAPABILITY_TABLE_COLUMNS = {
     "Capability decisions": (
@@ -223,10 +217,6 @@ def _git_candidate_proof_errors(candidate: object, proof: object) -> list[str]:
             and Path(proof.git_root).resolve() == Path(str(candidate.get("git_root"))).resolve()
             and getattr(proof, "commit", None) == candidate.get("commit")
             and getattr(proof, "subject_path", None) == candidate.get("subject_path")
-            and (
-                proof.proof_mode != "LEGACY_RELEASE_REGISTRY"
-                or isinstance(proof.registry_entry_id, str) and bool(proof.registry_entry_id)
-            )
         )
         return [] if valid_success else ["GIT_CANDIDATE_VALIDATION_INTERNAL_ERROR"]
     if proof.code in direct:
@@ -937,8 +927,6 @@ def validate_companion_artifact(artifact: dict[str, object]) -> list[str]:
     if len(versions) > 1:
         return ["ARTIFACT_SCHEMA_VERSION_MIXED"]
     version = artifact.get("schema_version")
-    if version == "1.0.0":
-        return [LEGACY_RUNTIME_REQUIRED]
     if version in {"2.0.0", "2.1.0", "2.2.0"}:
         return validate_companion_artifact_v2(artifact)
     return ["ARTIFACT_SCHEMA_VERSION_UNSUPPORTED"]
@@ -1055,22 +1043,36 @@ def _has_placeholder(row: list[str]) -> bool:
     return any(re.search(r"\{\{[^{}]+\}\}", cell) for cell in row)
 
 
+def _has_subsection_heading(section: str, title: str) -> bool:
+    return (
+        re.search(
+            rf"^###\s+{re.escape(title)}\s*$",
+            section,
+            re.MULTILINE | re.IGNORECASE,
+        )
+        is not None
+    )
+
+
 def _validate_plan_capability_discovery(text: str, allow_placeholders: bool) -> list[str]:
     section = _heading_section(text, 2, "Capability Discovery")
     if section is None:
         return ["CAPABILITY_DISCOVERY_MISSING"]
-    tables: dict[str, list[list[str]]] = {}
-    for title, expected_columns in CAPABILITY_TABLE_COLUMNS.items():
-        parsed = _table_after_heading(section, title)
-        if parsed is None or tuple(parsed[0]) != expected_columns or not parsed[1]:
-            return ["CAPABILITY_DISCOVERY_MISSING"]
-        if any(len(row) != len(expected_columns) for row in parsed[1]):
-            return ["CAPABILITY_REUSE_UNPROVEN"]
-        tables[title] = parsed[1]
 
-    decision_rows = tables["Capability decisions"]
-    candidate_rows = tables["New module candidates"]
-    rejected_rows = tables["Rejected new tools"]
+    decisions_title = "Capability decisions"
+    decisions_columns = CAPABILITY_TABLE_COLUMNS[decisions_title]
+    parsed_decisions = _table_after_heading(section, decisions_title)
+    if (
+        parsed_decisions is None
+        or tuple(parsed_decisions[0]) != decisions_columns
+        or not parsed_decisions[1]
+    ):
+        return ["CAPABILITY_DISCOVERY_MISSING"]
+    if any(len(row) != len(decisions_columns) for row in parsed_decisions[1]):
+        return ["CAPABILITY_REUSE_UNPROVEN"]
+
+    decision_rows = parsed_decisions[1]
+    decisions_by_id: dict[str, str] = {}
     if allow_placeholders and any(_has_placeholder(row) for row in decision_rows):
         decision_ids: set[str] = set()
     else:
@@ -1082,7 +1084,6 @@ def _validate_plan_capability_discovery(text: str, allow_placeholders: bool) -> 
             for capability_id in decision_ids
         ):
             return ["CAPABILITY_REUSE_UNPROVEN"]
-        decisions_by_id: dict[str, str] = {}
         for row in decision_rows:
             decision = _strip_inline_code(row[5])
             proven_gap = _strip_inline_code(row[6])
@@ -1092,53 +1093,76 @@ def _validate_plan_capability_discovery(text: str, allow_placeholders: bool) -> 
                 return ["CAPABILITY_REUSE_UNPROVEN"]
             decisions_by_id[_strip_inline_code(row[0])] = decision
 
-    candidate_values = [_strip_inline_code(row[0]) for row in candidate_rows]
-    sentinel_candidates = [row for row, value in zip(candidate_rows, candidate_values) if value == "NONE"]
-    real_candidates = [row for row, value in zip(candidate_rows, candidate_values) if value != "NONE"]
-    if sentinel_candidates:
-        if len(candidate_rows) != 1 or any(
-            _strip_inline_code(cell).lower() != "none" for cell in sentinel_candidates[0][1:]
-        ):
-            return ["CAPABILITY_REUSE_UNPROVEN"]
-    else:
-        candidate_ids: set[str] = set()
-        linked_capabilities: set[str] = set()
-        for row in real_candidates:
-            if allow_placeholders and _has_placeholder(row):
-                continue
-            normalized = [_strip_inline_code(cell) for cell in row]
-            if any(not cell or cell.lower() == "none" for cell in normalized):
-                return ["CAPABILITY_REUSE_UNPROVEN"]
-            if normalized[0] in candidate_ids or normalized[1] in linked_capabilities:
-                return ["CAPABILITY_REUSE_UNPROVEN"]
-            candidate_ids.add(normalized[0])
-            linked_capabilities.add(normalized[1])
-            if normalized[1] not in decision_ids:
-                return ["CAPABILITY_REUSE_UNPROVEN"]
-            if decisions_by_id.get(normalized[1]) != "MINIMAL_NEW_MODULE":
-                return ["CAPABILITY_REUSE_UNPROVEN"]
-        if {
-            capability_id for capability_id, decision in decisions_by_id.items()
-            if decision == "MINIMAL_NEW_MODULE"
-        } != linked_capabilities:
-            return ["CAPABILITY_REUSE_UNPROVEN"]
+    requires_new_module = any(
+        decision == "MINIMAL_NEW_MODULE" for decision in decisions_by_id.values()
+    )
 
-    rejected_values = [_strip_inline_code(row[0]) for row in rejected_rows]
-    sentinel_rejected = [row for row, value in zip(rejected_rows, rejected_values) if value == "NONE"]
-    if sentinel_rejected:
-        if len(rejected_rows) != 1 or any(
-            _strip_inline_code(cell).lower() != "none" for cell in sentinel_rejected[0][1:]
-        ):
+    optional_tables: dict[str, list[list[str]] | None] = {}
+    for title in ("New module candidates", "Rejected new tools"):
+        expected_columns = CAPABILITY_TABLE_COLUMNS[title]
+        if not _has_subsection_heading(section, title):
+            if requires_new_module:
+                return ["CAPABILITY_DISCOVERY_MISSING"]
+            optional_tables[title] = None
+            continue
+        parsed = _table_after_heading(section, title)
+        if parsed is None or tuple(parsed[0]) != expected_columns or not parsed[1]:
+            return ["CAPABILITY_DISCOVERY_MISSING"]
+        if any(len(row) != len(expected_columns) for row in parsed[1]):
             return ["CAPABILITY_REUSE_UNPROVEN"]
-    else:
-        for row in rejected_rows:
-            if allow_placeholders and _has_placeholder(row):
-                continue
-            normalized = [_strip_inline_code(cell) for cell in row]
-            if any(not cell or cell.lower() == "none" for cell in normalized):
+        optional_tables[title] = parsed[1]
+
+    candidate_rows = optional_tables["New module candidates"]
+    if candidate_rows is not None:
+        candidate_values = [_strip_inline_code(row[0]) for row in candidate_rows]
+        sentinel_candidates = [row for row, value in zip(candidate_rows, candidate_values) if value == "NONE"]
+        real_candidates = [row for row, value in zip(candidate_rows, candidate_values) if value != "NONE"]
+        if sentinel_candidates:
+            if len(candidate_rows) != 1 or any(
+                _strip_inline_code(cell).lower() != "none" for cell in sentinel_candidates[0][1:]
+            ):
                 return ["CAPABILITY_REUSE_UNPROVEN"]
-            if normalized[1] not in decision_ids:
+        else:
+            candidate_ids: set[str] = set()
+            linked_capabilities: set[str] = set()
+            for row in real_candidates:
+                if allow_placeholders and _has_placeholder(row):
+                    continue
+                normalized = [_strip_inline_code(cell) for cell in row]
+                if any(not cell or cell.lower() == "none" for cell in normalized):
+                    return ["CAPABILITY_REUSE_UNPROVEN"]
+                if normalized[0] in candidate_ids or normalized[1] in linked_capabilities:
+                    return ["CAPABILITY_REUSE_UNPROVEN"]
+                candidate_ids.add(normalized[0])
+                linked_capabilities.add(normalized[1])
+                if normalized[1] not in decision_ids:
+                    return ["CAPABILITY_REUSE_UNPROVEN"]
+                if decisions_by_id.get(normalized[1]) != "MINIMAL_NEW_MODULE":
+                    return ["CAPABILITY_REUSE_UNPROVEN"]
+            if {
+                capability_id for capability_id, decision in decisions_by_id.items()
+                if decision == "MINIMAL_NEW_MODULE"
+            } != linked_capabilities:
                 return ["CAPABILITY_REUSE_UNPROVEN"]
+
+    rejected_rows = optional_tables["Rejected new tools"]
+    if rejected_rows is not None:
+        rejected_values = [_strip_inline_code(row[0]) for row in rejected_rows]
+        sentinel_rejected = [row for row, value in zip(rejected_rows, rejected_values) if value == "NONE"]
+        if sentinel_rejected:
+            if len(rejected_rows) != 1 or any(
+                _strip_inline_code(cell).lower() != "none" for cell in sentinel_rejected[0][1:]
+            ):
+                return ["CAPABILITY_REUSE_UNPROVEN"]
+        else:
+            for row in rejected_rows:
+                if allow_placeholders and _has_placeholder(row):
+                    continue
+                normalized = [_strip_inline_code(cell) for cell in row]
+                if any(not cell or cell.lower() == "none" for cell in normalized):
+                    return ["CAPABILITY_REUSE_UNPROVEN"]
+                if normalized[1] not in decision_ids:
+                    return ["CAPABILITY_REUSE_UNPROVEN"]
     return []
 
 

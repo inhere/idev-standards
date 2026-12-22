@@ -660,13 +660,9 @@ class SupmodeGitNativeReliabilityTests(unittest.TestCase):
         rendered = self.producer.render_completion_markdown(completion, template)
         self.assertIn(f"- Plan candidate: {PLAN_CANDIDATE['git_root']} @ ", rendered)
 
-    def test_v1_routes_to_legacy_runtime(self) -> None:
+    def test_v1_artifact_is_rejected_as_unsupported_schema_version(self) -> None:
         errors = self.validator.validate_reliability_artifact({"schema_version": "1.0.0"})
-        self.assertEqual(1, len(errors))
-        self.assertTrue(errors[0].startswith("LEGACY_RUNTIME_REQUIRED:"))
-        legacy_version = ".".join(("0", "9", "0"))
-        self.assertIn(f"runtime-release-{legacy_version}", errors[0])
-        self.assertIn("b22857d6903ed01998665177184d4d607aa37331", errors[0])
+        self.assertEqual(["ARTIFACT_SCHEMA_VERSION_UNSUPPORTED"], errors)
 
     def test_v1_exports_and_cli_entries_are_absent(self) -> None:
         for name in FORBIDDEN_V1_EXPORTS:

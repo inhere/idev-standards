@@ -9,10 +9,12 @@
 - 运行 ID: {{run_id}}
 - 规范指纹: {{fingerprint}}
 - 仓库/工作树状态: {{state}}
-- Preparation record: {{preparation_record_identity_or_NOT_REQUIRED}}
-- Readiness record: {{readiness_record_identity_or_NOT_REQUIRED}}
-- Readiness Freshness: {{PASS_or_FAIL}}
-- Execution authority record: {{authority_record_identity_or_NOT_REQUIRED}}
+<!-- 仅当计划包含 Preparation / Readiness / Execution authority 时按需填写这 4 项（任一项出现或传入 --reliability-artifact-set 时 4 项均按严格合同校验）；无相关记录时可全部省略（等价于三项 NOT_REQUIRED + Readiness Freshness: PASS）：
+  - Preparation record: <record_id>@<rev> 或 NOT_REQUIRED
+  - Readiness record: <record_id>@<rev> 或 NOT_REQUIRED
+  - Readiness Freshness: PASS 或 FAIL
+  - Execution authority record: <record_id>@<rev> 或 NOT_REQUIRED
+-->
 - 上下文使用率: {{context_usage_percent}}
 - 上下文建议: {{continue_or_recommend_clear}}
 - 严重阻断状态: {{none_or_resolved_or_approved-safe-workaround_or_unresolved}}

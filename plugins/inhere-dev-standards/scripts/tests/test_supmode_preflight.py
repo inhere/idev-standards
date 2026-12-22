@@ -497,16 +497,54 @@ class SupmodePreflightTests(unittest.TestCase):
             MODULE.validate_reliability_artifact(artifact_v2),
         )
 
-    def test_v1_reliability_artifact_requires_frozen_legacy_runtime(self) -> None:
+    def test_v1_reliability_artifact_is_rejected_as_unsupported_schema_version(self) -> None:
         errors = MODULE.validate_reliability_artifact({"schema_version": "1.0.0"})
-        self.assertEqual(1, len(errors))
-        self.assertTrue(errors[0].startswith("LEGACY_RUNTIME_REQUIRED:"))
-        legacy_version = ".".join(("0", "9", "0"))
-        self.assertIn(f"plugin=inhere-dev-standards@{legacy_version}", errors[0])
-        self.assertIn(f"runtime=runtime-release-{legacy_version}", errors[0])
-        self.assertIn("b22857d6903ed01998665177184d4d607aa37331", errors[0])
+        self.assertEqual(["ARTIFACT_SCHEMA_VERSION_UNSUPPORTED"], errors)
         self.assertFalse(hasattr(MODULE, "_reliability_module"))
         self.assertFalse(hasattr(MODULE, "validate_legacy_v1_reliability_artifact"))
+
+    def test_slim_preflight_omitting_all_four_preparation_fields_passes(self) -> None:
+        content = artifact("20", "continue")
+        for line in (
+            "- Preparation record: NOT_REQUIRED\n",
+            "- Readiness record: NOT_REQUIRED\n",
+            "- Readiness freshness: PASS\n",
+            "- Execution authority record: NOT_REQUIRED\n",
+        ):
+            content = content.replace(line, "")
+        self.assertEqual([], self._validate(content))
+
+    def test_omitted_record_fields_still_enforce_explicit_readiness_freshness(self) -> None:
+        content = artifact("20", "continue")
+        for line in (
+            "- Preparation record: NOT_REQUIRED\n",
+            "- Readiness record: NOT_REQUIRED\n",
+            "- Execution authority record: NOT_REQUIRED\n",
+        ):
+            content = content.replace(line, "")
+        content = content.replace("- Readiness freshness: PASS", "- Readiness freshness: FAIL")
+        self.assertEqual(["READINESS_FRESHNESS_NOT_PASS"], self._validate(content))
+
+    def test_partial_preparation_record_without_other_fields_fails_closed(self) -> None:
+        content = artifact("20", "continue").replace(
+            "- Preparation record: NOT_REQUIRED",
+            "- Preparation record: prep-1@1",
+        )
+        for line in (
+            "- Readiness record: NOT_REQUIRED\n",
+            "- Readiness freshness: PASS\n",
+            "- Execution authority record: NOT_REQUIRED\n",
+        ):
+            content = content.replace(line, "")
+        errors = self._validate(content)
+        self.assertIn("SINGLETON_FIELD_COUNT_INVALID: Readiness receipt: count=0", errors)
+        self.assertIn("SINGLETON_FIELD_COUNT_INVALID: Readiness freshness: count=0", errors)
+        self.assertIn("SINGLETON_FIELD_COUNT_INVALID: Execution authority receipt: count=0", errors)
+        self.assertIn("READINESS_FRESHNESS_NOT_PASS", errors)
+        self.assertIn("RELIABILITY_ARTIFACT_SET_REQUIRED", errors)
+
+    def test_legacy_explicit_four_preparation_fields_still_pass(self) -> None:
+        self.assertEqual([], self._validate(artifact("20", "continue")))
 
     def test_reliability_artifact_json_rejects_duplicate_keys(self) -> None:
         with self.assertRaisesRegex(ValueError, "duplicate key: run_id"):
