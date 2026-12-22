@@ -17,7 +17,6 @@ from integration._support import create_plan_candidate, substitute_plan_candidat
 
 PLUGIN_ROOT = Path(__file__).resolve().parents[2]
 FIXTURE_ROOT = Path(__file__).parent / "fixtures" / "planning-reliability"
-V1_SCHEMA_PATH = PLUGIN_ROOT / "schemas" / "supmode-reliability-artifacts.schema.json"
 V2_SCHEMA_PATH = PLUGIN_ROOT / "schemas" / "supmode-reliability-artifacts-v2.schema.json"
 PRODUCER_PATH = (
     PLUGIN_ROOT / "skills" / "inhere-run-supmode" / "scripts" / "supmode_reliability.py"
@@ -661,12 +660,7 @@ class SupmodeGitNativeReliabilityTests(unittest.TestCase):
         rendered = self.producer.render_completion_markdown(completion, template)
         self.assertIn(f"- Plan candidate: {PLAN_CANDIDATE['git_root']} @ ", rendered)
 
-    def test_v1_is_frozen_evidence_and_routes_to_legacy_runtime(self) -> None:
-        v1_schema = load_json(V1_SCHEMA_PATH)
-        self.assertEqual(
-            "inhere-dev-standards://schema/inhere-run-supmode/supmode-reliability-artifacts/v1",
-            v1_schema["$id"],
-        )
+    def test_v1_routes_to_legacy_runtime(self) -> None:
         errors = self.validator.validate_reliability_artifact({"schema_version": "1.0.0"})
         self.assertEqual(1, len(errors))
         self.assertTrue(errors[0].startswith("LEGACY_RUNTIME_REQUIRED:"))

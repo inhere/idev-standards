@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import argparse
 import json
 import os
@@ -17,13 +16,9 @@ from typing import Iterable
 import path_placeholders
 
 
-REGISTRY_CONTRACT = "inhere-dev-standards://git-candidate-revision-compatibility/v1"
-HISTORICAL_REGISTRY_RELEASE = "0.11.1"
-REGISTRY_PATH = Path("references/git-candidate-revision-compatibility.json")
-MODULE_PATH = Path("scripts/git_candidate_revision.py")
 GIT_TIMEOUT_SECONDS = 10
 _WINDOWS_ENV_ALLOWLIST = ("SYSTEMROOT", "WINDIR", "COMSPEC", "TEMP", "TMP", "PATHEXT")
-PROOF_MODES = {"VERSIONED_STATUS", "LEGACY_RELEASE_REGISTRY"}
+PROOF_MODES = {"VERSIONED_STATUS"}
 PROOF_CODES = {
     "OK",
     "CANDIDATE_INVALID",
@@ -33,7 +28,6 @@ PROOF_CODES = {
     "COMMIT_NOT_FOUND",
     "SUBJECT_NOT_FOUND",
     "DOCUMENT_KIND_INVALID",
-    "REGISTRY_INVALID",
     "GIT_IO",
     "INTERNAL_ERROR",
     "STATUS_MISSING_OR_AMBIGUOUS",
@@ -41,25 +35,14 @@ PROOF_CODES = {
     "REVISION_MISMATCH",
     "TEMPLATE_METADATA_INVALID",
     "REVISION_TABLE_INVALID",
-    "CANDIDATE_NOT_REGISTERED",
     "SUBJECT_BLOB_MISMATCH",
 }
 _CANDIDATE_FIELDS = {"git_root", "commit", "subject_path", "document_revision"}
-_REGISTRY_FIELDS = {"contract", "release", "entries"}
-_ENTRY_FIELDS = {
-    "commit",
-    "subject_path",
-    "document_revision",
-    "document_kind",
-    "template_version",
-    "subject_blob_oid",
-}
 _REVISION_RE = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
 _METADATA_RE = re.compile(
     r"<!-- template_id: (design|plan); template_version: ((?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)) -->"
 )
 _STATUS_RE = re.compile(r"^>\s*(?:状态|Status)\s*[:：]", re.IGNORECASE)
-_LEGACY_STATUS = "> 状态：Draft / 待人工计划批准"
 
 
 @dataclass(frozen=True)
@@ -70,7 +53,6 @@ class CandidateProof:
     document_kind: str | None = None
     canonical_revision: str | None = None
     subject_blob_oid: str | None = None
-    registry_entry_id: str | None = None
     git_root: str | None = None
     commit: str | None = None
     subject_path: str | None = None
@@ -91,22 +73,9 @@ def _proof(code: str, **values: str | None) -> CandidateProof:
         or not proof.git_root
         or not re.fullmatch(r"[0-9a-f]{40,64}", proof.commit or "")
         or not _is_repo_relative_path(proof.subject_path)
-        or (proof.proof_mode == "LEGACY_RELEASE_REGISTRY" and not proof.registry_entry_id)
     ):
         return CandidateProof(False, "INTERNAL_ERROR")
     return proof
-
-
-def _strict_json_loads(raw: str) -> object:
-    def reject_duplicates(pairs: list[tuple[str, object]]) -> dict[str, object]:
-        value: dict[str, object] = {}
-        for key, item in pairs:
-            if key in value:
-                raise ValueError(f"duplicate key: {key}")
-            value[key] = item
-        return value
-
-    return json.loads(raw, object_pairs_hook=reject_duplicates)
 
 
 def _canonical_revision(value: object) -> str | None:
@@ -277,16 +246,6 @@ class _GitAuthority:
     def run(self, root: Path, *args: str) -> subprocess.CompletedProcess[str] | None:
         return self._run_raw(root, *args) if self._ensure_repository(root) is not None else None
 
-    def resolve_repository_root(self, start: Path) -> Path | None:
-        discovered = self._run_raw(start, "rev-parse", "--show-toplevel")
-        if discovered is None or discovered.returncode != 0:
-            return None
-        try:
-            root = Path(discovered.stdout.strip()).resolve(strict=True)
-        except OSError:
-            return None
-        return root if self._ensure_repository(root) is not None else None
-
     def finish(self) -> bool:
         # Read-only git commands are trusted not to mutate the object store;
         # only the executable identity is re-checked.
@@ -312,78 +271,6 @@ def _same_path(left: str | Path, right: str | Path) -> bool:
     return os.path.normcase(os.path.normpath(str(left))) == os.path.normcase(
         os.path.normpath(str(right))
     )
-
-
-def _tracked_clean_bytes(
-    authority: _GitAuthority, plugin_root: Path, relative_path: Path
-) -> str | None:
-    repository_root = authority.resolve_repository_root(plugin_root)
-    if repository_root is None:
-        return None
-    try:
-        tracked_path = (plugin_root / relative_path).resolve().relative_to(repository_root).as_posix()
-    except ValueError:
-        return None
-    tracked = authority.run(repository_root, "ls-files", "--error-unmatch", "--", tracked_path)
-    unstaged = authority.run(repository_root, "diff", "--quiet", "--", tracked_path)
-    staged = authority.run(repository_root, "diff", "--cached", "--quiet", "--", tracked_path)
-    blob = authority.run(repository_root, "show", f"HEAD:{tracked_path}")
-    if any(result is None for result in (tracked, unstaged, staged, blob)):
-        return None
-    if any(result.returncode != 0 for result in (tracked, unstaged, staged, blob)):
-        return None
-    try:
-        local = (plugin_root / relative_path).read_text(encoding="utf-8")
-    except (OSError, UnicodeError):
-        return None
-    return local if local == blob.stdout else None
-
-
-def _load_registry(
-    authority: _GitAuthority, plugin_root: Path
-) -> list[dict[str, str]] | None:
-    if plugin_root.resolve() != Path(__file__).resolve().parents[1]:
-        return None
-    registry_raw = _tracked_clean_bytes(authority, plugin_root, REGISTRY_PATH)
-    module_raw = _tracked_clean_bytes(authority, plugin_root, MODULE_PATH)
-    if registry_raw is None or module_raw is None:
-        return None
-    try:
-        registry = _strict_json_loads(registry_raw)
-    except (ValueError, json.JSONDecodeError):
-        return None
-    if (
-        not isinstance(registry, dict)
-        or set(registry) != _REGISTRY_FIELDS
-        or registry.get("contract") != REGISTRY_CONTRACT
-        or registry.get("release") != HISTORICAL_REGISTRY_RELEASE
-    ):
-        return None
-    entries = registry.get("entries")
-    if not isinstance(entries, list) or len(entries) != 4:
-        return None
-    normalized: list[dict[str, str]] = []
-    identities: set[tuple[str, ...]] = set()
-    for entry in entries:
-        if not isinstance(entry, dict) or set(entry) != _ENTRY_FIELDS:
-            return None
-        if not all(isinstance(entry.get(field), str) and entry[field] for field in _ENTRY_FIELDS):
-            return None
-        if (
-            not re.fullmatch(r"[0-9a-f]{40}", entry["commit"])
-            or not re.fullmatch(r"[0-9a-f]{40,64}", entry["subject_blob_oid"])
-            or not _is_repo_relative_path(entry["subject_path"])
-            or _canonical_revision(entry["document_revision"]) != entry["document_revision"]
-            or entry["document_kind"] not in {"design", "plan"}
-            or entry["template_version"] != "1.1.0"
-        ):
-            return None
-        identity = tuple(entry[field] for field in sorted(_ENTRY_FIELDS))
-        if identity in identities:
-            return None
-        identities.add(identity)
-        normalized.append(entry)
-    return normalized
 
 
 def _metadata(lines: list[str]) -> tuple[str, str] | None:
@@ -436,18 +323,10 @@ def _revision_rows(lines: list[str]) -> list[str] | None:
     return revisions
 
 
-def _entry_id(entry: dict[str, str]) -> str:
-    encoded = json.dumps(entry, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode(
-        "utf-8"
-    )
-    return f"sha256:{hashlib.sha256(encoded).hexdigest()}"
-
-
 def validate_document_identity(text: str, allowed_document_kinds: Iterable[str]) -> list[str]:
     """Check an uncommitted draft using the same identity parsers as Git proof.
 
-    Gather independent failures at once. Historical unversioned documents still
-    require the immutable compatibility registry in validate_candidate.
+    Gather independent failures at once.
     """
     lines = text.splitlines()
     errors: list[str] = []
@@ -481,7 +360,6 @@ REPAIR_HINTS = {
     "REVISION_INVALID": "使用数字修订号 0.1 或 Draft 0.1，不添加 v 前缀。",
     "REVISION_MISMATCH": "核对提交 blob 的唯一状态行和修订表最大版本；只在语义变化时升版。",
     "REVISION_TABLE_INVALID": "修订表使用合法数字版本、唯一行和一致顺序，最大版本与状态一致。",
-    "CANDIDATE_NOT_REGISTERED": "旧无版本文档需要既有兼容登记；新文档使用带版本模板，不能自行登记批准。",
     "SUBJECT_BLOB_MISMATCH": "重新读取批准的提交与文档 blob，禁止用当前工作树替换历史证据。",
     "COMMIT_NOT_FOUND": "从目标仓库 git rev-parse HEAD 读取完整提交号，不猜测 hash。",
     "SUBJECT_NOT_FOUND": "确认文件已提交且路径相对于目标 Git 根；已有本地提交授权时精确提交后重取 candidate。",
@@ -604,7 +482,7 @@ def _validate_candidate_with_authority(
         metadata = _metadata(lines)
         if metadata is None:
             return _proof("TEMPLATE_METADATA_INVALID")
-        document_kind, template_version = metadata
+        document_kind, _ = metadata
         if document_kind not in allowed:
             return _proof("DOCUMENT_KIND_INVALID")
         status_lines = [line for line in lines[:40] if _STATUS_RE.match(line)]
@@ -612,53 +490,17 @@ def _validate_candidate_with_authority(
             return _proof("STATUS_MISSING_OR_AMBIGUOUS")
 
         versioned = re.search(r"\bDraft ((?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))\b", status_lines[0])
-        if versioned:
-            if versioned.group(1) != canonical_revision:
-                return _proof("REVISION_MISMATCH")
-            revisions = _revision_rows(lines)
-            if revisions is None or max(revisions, key=_revision_tuple) != canonical_revision:
-                return _proof("REVISION_TABLE_INVALID")
-            return _proof(
-                "OK",
-                proof_mode="VERSIONED_STATUS",
-                document_kind=document_kind,
-                canonical_revision=canonical_revision,
-                subject_blob_oid=subject_blob_oid,
-                git_root=str(root),
-                commit=commit,
-                subject_path=subject_path,
-            )
-        if status_lines[0] != _LEGACY_STATUS:
+        if not versioned or versioned.group(1) != canonical_revision:
             return _proof("REVISION_MISMATCH")
-
-        plugin_path = Path(plugin_root).resolve()
-        entries = _load_registry(authority, plugin_path)
-        if entries is None:
-            return _proof("REGISTRY_INVALID")
-        matches = [
-            entry
-            for entry in entries
-            if entry["commit"] == commit
-            and entry["subject_path"] == subject_path
-            and entry["document_revision"] == canonical_revision
-            and entry["document_kind"] == document_kind
-            and entry["template_version"] == template_version
-        ]
-        if len(matches) != 1:
-            return _proof("CANDIDATE_NOT_REGISTERED")
-        entry = matches[0]
-        if entry["subject_blob_oid"] != subject_blob_oid:
-            return _proof("SUBJECT_BLOB_MISMATCH")
         revisions = _revision_rows(lines)
         if revisions is None or max(revisions, key=_revision_tuple) != canonical_revision:
             return _proof("REVISION_TABLE_INVALID")
         return _proof(
             "OK",
-            proof_mode="LEGACY_RELEASE_REGISTRY",
+            proof_mode="VERSIONED_STATUS",
             document_kind=document_kind,
             canonical_revision=canonical_revision,
             subject_blob_oid=subject_blob_oid,
-            registry_entry_id=_entry_id(entry),
             git_root=str(root),
             commit=commit,
             subject_path=subject_path,
@@ -674,7 +516,7 @@ def validate_candidate(
     allowed_document_kinds: Iterable[str],
     plugin_root: str | Path,
 ) -> CandidateProof:
-    """Validate one immutable Git candidate through the shared historical proof contract."""
+    """Validate one immutable Git candidate through the VERSIONED_STATUS proof contract."""
 
     authority = _GitAuthority.create()
     if authority is None:

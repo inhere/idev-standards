@@ -175,31 +175,6 @@ class ProjectContractIntegrationTests(unittest.TestCase):
         findings = validator.validate_project(PLUGIN_ROOT)
         self.assertEqual([], [item.as_dict() for item in findings])
 
-    def test_plugin_only_validator_recognizes_frozen_v1_registry_as_legacy_evidence(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            repository = Path(directory)
-            plugin = repository / "plugins" / "inhere-dev-standards"
-            shutil.copytree(PLUGIN_ROOT, plugin)
-
-            findings = validator.validate_legacy_version_surface_evidence(plugin)
-            self.assertEqual([], [item.as_dict() for item in findings])
-
-            registry_path = (
-                plugin
-                / "skills"
-                / "inhere-doc-workflow"
-                / "references"
-                / "version-surfaces.json"
-            )
-            registry = json.loads(registry_path.read_text(encoding="utf-8"))
-            registry["artifact_type"] = "not-a-version-surface-registry"
-            registry_path.write_text(json.dumps(registry), encoding="utf-8")
-            findings = validator.validate_legacy_version_surface_evidence(plugin)
-            self.assertIn(
-                "LEGACY_VERSION_SURFACE_EVIDENCE_INVALID",
-                [item.code for item in findings],
-            )
-
     def test_git_native_version_surface_registry_has_no_hash_baseline(self) -> None:
         registry_path = (
             PLUGIN_ROOT
@@ -222,31 +197,21 @@ class ProjectContractIntegrationTests(unittest.TestCase):
     def test_project_default_registry_consumer_is_v2_only(self) -> None:
         calls: list[str] = []
         active = validator.validate_version_surface_registry_v2
-        legacy_evidence = validator.validate_legacy_version_surface_evidence
 
         def observe_active(plugin_root: Path):
             calls.append("v2")
             return active(plugin_root)
 
-        def observe_legacy_evidence(plugin_root: Path):
-            calls.append("v1-evidence-only")
-            return legacy_evidence(plugin_root)
-
         validator.validate_version_surface_registry_v2 = observe_active
-        validator.validate_legacy_version_surface_evidence = observe_legacy_evidence
         try:
             self.assertEqual([], [
                 item.as_dict() for item in validator.validate_project(PLUGIN_ROOT)
             ])
         finally:
             validator.validate_version_surface_registry_v2 = active
-            validator.validate_legacy_version_surface_evidence = legacy_evidence
-        self.assertEqual(["v1-evidence-only", "v2"], calls)
+        self.assertEqual(["v2"], calls)
         self.assertFalse(hasattr(validator, "validate_version_surface_registry"))
-        self.assertEqual([], [
-            item.as_dict()
-            for item in validator.validate_legacy_version_surface_evidence(PLUGIN_ROOT)
-        ])
+        self.assertFalse(hasattr(validator, "validate_legacy_version_surface_evidence"))
 
     def test_unrelated_literal_count_must_match_exactly(self) -> None:
         with isolated_repository_with_plugin(PLUGIN_ROOT, "unrelated-literal-count") as (repository, plugin):

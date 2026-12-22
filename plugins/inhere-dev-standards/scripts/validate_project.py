@@ -75,11 +75,7 @@ V2_SAFE_PATH = re.compile(
     r"^(?!/)(?![A-Za-z]:)(?!.*\\)(?!.*:)(?!.*//)"
     r"(?!.*(?:^|/)(?:\.|\.\.)(?:/|$))[A-Za-z0-9._/-]+$"
 )
-HISTORICAL_PLUGIN_VERSION_LINE_PATTERNS = {
-    "plugins/inhere-dev-standards/scripts/git_candidate_revision.py": (
-        r'^HISTORICAL_REGISTRY_RELEASE = "0\.11\.1"$',
-    ),
-}
+HISTORICAL_PLUGIN_VERSION_LINE_PATTERNS: dict[str, tuple[str, ...]] = {}
 PLUGIN_VERSION_LITERAL = re.compile(
     r"0\.11\.1|0\.12\.0|0\.13\.0|0\.13\.1|0\.13\.2|0\.14\.0"
 )
@@ -1045,33 +1041,6 @@ def validate_context_budget(
     return findings
 
 
-def validate_legacy_version_surface_evidence(plugin_root: Path) -> list[Finding]:
-    """Recognize the frozen v1 registry without activating its producer or hash Gate."""
-
-    findings: list[Finding] = []
-    registry_path = (
-        plugin_root
-        / "skills"
-        / "inhere-doc-workflow"
-        / "references"
-        / "version-surfaces.json"
-    )
-    registry = _load_json(registry_path, plugin_root, findings)
-    if not isinstance(registry, dict):
-        return findings
-    if (
-        registry.get("artifact_type") != "version_surface_registry"
-        or registry.get("schema_version") != "1.0.0"
-        or not isinstance(registry.get("artifact_sha256"), str)
-    ):
-        findings.append(Finding(
-            "LEGACY_VERSION_SURFACE_EVIDENCE_INVALID",
-            _relative(registry_path, plugin_root),
-            "frozen v1 registry no longer identifies a legacy version-surface artifact",
-        ))
-    return findings
-
-
 def _v2_json_pointer(payload: object, pointer: str) -> object:
     if (
         not pointer.startswith("/")
@@ -1339,7 +1308,7 @@ def validate_version_surface_registry_v2(plugin_root: Path) -> list[Finding]:
 
     # A packaged Plugin has no repository-owned W8 documents or Git discovery
     # surface. Validate its schema/producer identity here and defer source-only
-    # availability checks, matching the existing v1 packaging seam.
+    # availability checks.
     repository_root = plugin_root.parent.parent
     if not (repository_root / ".git").exists():
         return findings
@@ -1390,15 +1359,12 @@ def validate_version_surface_registry_v2(plugin_root: Path) -> list[Finding]:
         "plugins/inhere-dev-standards/scripts/tests/fixtures/",
     )
     excluded_exact = {
-        "plugins/inhere-dev-standards/schemas/document-workflow-artifacts.schema.json",
         # Remaining files exercise immutable runtime or historical path/value
-        # fixtures. The candidate compatibility registry/module/test are scanned
-        # below through exact historical locators and are deliberately not excluded.
+        # fixtures.
         "plugins/inhere-dev-standards/scripts/tests/integration/test_resolver_profiles.py",
         "plugins/inhere-dev-standards/scripts/tests/test_planning_reliability.py",
         "plugins/inhere-dev-standards/scripts/tests/test_schema_contracts.py",
         "plugins/inhere-dev-standards/skills/inhere-doc-workflow/scripts/planning_reliability.py",
-        "plugins/inhere-dev-standards/skills/inhere-doc-workflow/references/version-surfaces.json",
         "plugins/inhere-dev-standards/skills/inhere-doc-workflow/references/version-surfaces-v2.json",
     }
     try:
@@ -1503,7 +1469,6 @@ def validate_project(plugin_root: Path) -> list[Finding]:
     findings.extend(validate_skill_self_containment(plugin_root))
     findings.extend(validate_release_tag_versions(plugin_root))
     findings.extend(validate_context_budget(plugin_root, SOURCE_REPOSITORY_ROOT))
-    findings.extend(validate_legacy_version_surface_evidence(plugin_root))
     findings.extend(validate_version_surface_registry_v2(plugin_root))
     findings.extend(validate_secrets(plugin_root))
     return sorted(findings, key=lambda item: (item.code, item.path, item.message))

@@ -79,8 +79,7 @@ plan 和人工计划 Gate。
 ## Validator
 
 Git-native versioned artifact 使用 `validate_document.py --companion <artifact.json>` 进入当前 schema
-2.0.0/2.1.0/2.2.0 strict validator。v1 artifact 只由其批准的 historical runtime 只读处理；当前 runtime
-对 v1 返回 `LEGACY_RUNTIME_REQUIRED`。人类 Markdown 使用 `--kind`，模板 bundle 使用
+2.0.0/2.1.0/2.2.0 strict validator。人类 Markdown 使用 `--kind`，模板 bundle 使用
 `--check-bundle`；versioned JSON 不是位置参数输入。
 
 ```text

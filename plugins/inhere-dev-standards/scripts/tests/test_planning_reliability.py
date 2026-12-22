@@ -40,8 +40,6 @@ PRODUCER_PATH = PLUGIN_ROOT / "skills/inhere-doc-workflow/scripts/planning_relia
 VALIDATOR_PATH = PLUGIN_ROOT / "skills/inhere-doc-workflow/scripts/validate_document.py"
 PROJECT_VALIDATOR_PATH = PLUGIN_ROOT / "scripts/validate_project.py"
 V2_SCHEMA_PATH = PLUGIN_ROOT / "schemas/document-workflow-artifacts-v2.schema.json"
-V1_SCHEMA_PATH = PLUGIN_ROOT / "schemas/document-workflow-artifacts.schema.json"
-V1_REGISTRY_PATH = PLUGIN_ROOT / "skills/inhere-doc-workflow/references/version-surfaces.json"
 V2_REGISTRY_PATH = PLUGIN_ROOT / "skills/inhere-doc-workflow/references/version-surfaces-v2.json"
 FIXTURE_FILES = (
     "document-workflow-cases.json",
@@ -59,10 +57,6 @@ FORBIDDEN_V1_EXPORTS = {
     "validate_bootstrap_companion",
     "verify_version_surface_gate",
     "validate_version_surface_lifecycle",
-}
-HISTORICAL_ONLY_SHA256 = {
-    "plugins/inhere-dev-standards/skills/inhere-doc-workflow/references/version-surfaces.json":
-        "f48800ea92cc8a9bdd7279221ba071993477591870c7d59f356f5d821e8ae936",
 }
 
 
@@ -1511,7 +1505,7 @@ class GitNativeDocumentWorkflowTests(unittest.TestCase):
             for surface in plugin_surfaces
             if surface["target_value"] == current
         }
-        self.assertEqual(8, len(active_plugin_surfaces))
+        self.assertEqual(13, len(active_plugin_surfaces))
         active_plugin_paths = {
             surface["path"]
             for surface in plugin_surfaces
@@ -1522,6 +1516,7 @@ class GitNativeDocumentWorkflowTests(unittest.TestCase):
                 "README.md",
                 "plugins/inhere-dev-standards/.claude-plugin/plugin.json",
                 "plugins/inhere-dev-standards/.codex-plugin/plugin.json",
+                "plugins/inhere-dev-standards/scripts/tests/test_resolver_core.py",
                 "plugins/inhere-dev-standards/scripts/tests/test_schema_contracts.py",
                 "plugins/inhere-dev-standards/scripts/validate_project.py",
                 "plugins/inhere-dev-standards/standards-catalog.json",
@@ -1560,39 +1555,27 @@ class GitNativeDocumentWorkflowTests(unittest.TestCase):
         )
 
         repository_root = PLUGIN_ROOT.parents[1]
-        historical_literals = {
-            "plugins/inhere-dev-standards/scripts/git_candidate_revision.py": 1,
-        }
-        for relative, expected_count in historical_literals.items():
-            text = (repository_root / relative).read_text(encoding="utf-8")
-            self.assertEqual(
-                expected_count,
-                len(self.project_validator._v2_historical_plugin_version_spans(relative, text)),
-                relative,
-            )
-            self.assertEqual(
-                {},
-                self.project_validator._v2_unclassified_version_counts(
-                    relative, text, {"0.13.1", "0.13.2"}
-                ),
-                relative,
-            )
-        historical_test = next(
-            relative
-            for relative in historical_literals
-            if relative.endswith("git_candidate_revision.py")
+        historical_target = "plugins/inhere-dev-standards/scripts/git_candidate_revision.py"
+        text = (repository_root / historical_target).read_text(encoding="utf-8")
+        self.assertEqual(
+            0,
+            len(self.project_validator._v2_historical_plugin_version_spans(historical_target, text)),
+            historical_target,
         )
-        stale = (repository_root / historical_test).read_text(encoding="utf-8")
-        stale += '\nACTIVE_PLUGIN_VERSION = "0.13.1"\n'
+        self.assertEqual(
+            {},
+            self.project_validator._v2_unclassified_version_counts(
+                historical_target, text, {"0.11.1", "0.13.1", "0.13.2"}
+            ),
+            historical_target,
+        )
+        stale = text + '\nACTIVE_PLUGIN_VERSION = "0.13.1"\n'
         self.assertEqual(
             {"0.13.1": 1},
             self.project_validator._v2_unclassified_version_counts(
-                historical_test, stale, {"0.13.1", "0.13.2"}
+                historical_target, stale, {"0.13.1", "0.13.2"}
             ),
         )
-        for relative, expected in HISTORICAL_ONLY_SHA256.items():
-            actual = hashlib.sha256((repository_root / relative).read_bytes()).hexdigest()
-            self.assertEqual(expected, actual, relative)
 
     def test_v2_schema_and_active_fixtures_have_no_generic_hash_identity(self) -> None:
         schema = load_json(V2_SCHEMA_PATH)
@@ -1715,8 +1698,10 @@ class GitNativeDocumentWorkflowTests(unittest.TestCase):
             self.assertEqual(0, accepted.returncode, accepted.stdout + accepted.stderr)
             self.assertEqual({"ok": True, "errors": []}, json.loads(accepted.stdout))
 
+            legacy_path = root / "legacy.json"
+            legacy_path.write_text(json.dumps({"schema_version": "1.0.0"}), encoding="utf-8")
             legacy = subprocess.run(
-                [sys.executable, str(VALIDATOR_PATH), "--companion", str(V1_REGISTRY_PATH)],
+                [sys.executable, str(VALIDATOR_PATH), "--companion", str(legacy_path)],
                 capture_output=True, text=True, encoding="utf-8", check=False,
             )
             self.assertEqual(1, legacy.returncode, legacy.stdout + legacy.stderr)
@@ -1733,8 +1718,7 @@ class GitNativeDocumentWorkflowTests(unittest.TestCase):
             )
 
     def test_v1_artifact_routes_to_frozen_runtime_and_production_exports_are_absent(self) -> None:
-        legacy = load_json(V1_REGISTRY_PATH)
-        errors = self.validator.validate_default_companion_artifact(legacy)
+        errors = self.validator.validate_default_companion_artifact({"schema_version": "1.0.0"})
         self.assertEqual(1, len(errors))
         self.assertTrue(errors[0].startswith("LEGACY_RUNTIME_REQUIRED:"))
         self.assertIn("runtime-release-0.9.0", errors[0])
@@ -1746,11 +1730,7 @@ class GitNativeDocumentWorkflowTests(unittest.TestCase):
         self.assertNotIn("bootstrap-companion", source)
         self.assertNotIn("verify_version_surface_gate", source)
 
-    def test_frozen_v1_contract_files_remain_identifiable_and_v2_registry_rebuilds(self) -> None:
-        legacy_schema = load_json(V1_SCHEMA_PATH)
-        legacy_registry = load_json(V1_REGISTRY_PATH)
-        self.assertEqual("1.0.0", legacy_schema["$defs"]["subject_manifest"]["properties"]["schema_version"]["const"])
-        self.assertEqual("1.0.0", legacy_registry["schema_version"])
+    def test_v2_registry_rebuilds(self) -> None:
         active = self.producer.strict_json_loads(V2_REGISTRY_PATH.read_bytes())
         rebuilt = self.producer.build_version_surface_registry_v2(
             registry_version=active["registry_version"],
