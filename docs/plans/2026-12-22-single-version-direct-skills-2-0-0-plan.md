@@ -34,7 +34,7 @@
 ## 范围、排除项与授权
 
 - 范围：中央仓库 `idev-standards-public` 内的 Skill 文件、Templates、Schemas、Python Runtime/脚本/测试、Go CLI 源码/测试、发版与项目校验脚本、架构与运维文档。
-- 排除项：不修改 `idev-std/inhere-rules` 与 `idev-std/company-rules` 仓库源码；不修改业务工作区（含 WP）的 `standards.json`；不自动删除本机 `D:\work\inhere\runtime\idev-std-releases`；不修改 `hooks.go` / `hooks_git.go` 与 `rule_lint.py` 的既有核心语义。
+- 排除项：不修改 `idev-std/inhere-rules` 与 `idev-std/company-rules` 仓库源码；不修改业务工作区（含 WP）的 `standards.json`；不自动删除本机历史 `<releases-root>` 目录；不修改 `hooks.go` / `hooks_git.go` 与 `rule_lint.py` 的既有核心语义。
 - 授权边界：批准本计划仅授权波次 A、B、C、D 在 `idev-standards-public` 内的本地代码/文档实施、本地测试验证（含只写 `tmp/` 的演练）及按功能点本地提交。波次 F（打 `2.0.0` tag、覆盖安装主机 `D:/env/bin/idevstd.exe`、写入 `$HOME/.idevstd` 及各 Agent 全局 skills 目录、push 远端）须经「人工 Gate」第 2 项另行点名授权。
 - `host_or_non_offline_action=REQUIRED`
 
@@ -46,7 +46,7 @@
 
 ## Workspace baseline
 
-- Git root：`D:\work\inhere\my-tools-dev\idev-standards-public`（远端 `origin = https://github.com/inhere/idev-standards.git`）。
+- Git root：中央仓库（远端 `origin = https://github.com/inhere/idev-standards.git` 的本地检出）。
 - Branch / HEAD：`main`，`9ddfafa`（`docs(plans): record 1.6.0 implementation and release results`）；`cmd/idevstd/VERSION` 当前为 `0.8.0`；`standards-catalog.json` 当前 `plugin_version = 1.6.0`、`standards_version = 2.0.0`。
 - `git status --short`：仅含本轮新建的 `?? docs/design/2026-12-22-single-version-direct-skills-design.md`（in-scope）及本计划文件；无其他 dirty / untracked 文件。
 - Expected paths / symbols：
@@ -124,9 +124,9 @@
 
 ## 前置检查与 fail-closed 条件
 
-- 实施前确认 `git -C D:\work\inhere\my-tools-dev\idev-standards-public status --short` 只含本设计与本计划文档；先在干净基线上跑一次 `go test ./internal/...` 与 `python scripts/run_tests.py` 记录基线通过数。
+- 实施前确认 `git status --short`（中央仓库根）只含本设计与本计划文档；先在干净基线上跑一次 `go test ./internal/...` 与 `python scripts/run_tests.py` 记录基线通过数。
 - 实施期间本仓仍 pin `1.6.0`，工作树脚本测试一律直接调用 `python <脚本路径>` 或 `go test`，不通过已安装的旧版 `idevstd` 跑新逻辑。
-- 涉及 `git` 操作的测试全部在临时目录（`t.TempDir()` 或 `tmp/`）创建独立仓库，禁止操作真实 `$HOME`、真实 `D:\work\inhere\runtime\idev-std-releases` 或业务工作区。
+- 涉及 `git` 操作的测试全部在临时目录（`t.TempDir()` 或 `tmp/`）创建独立仓库，禁止操作真实 `$HOME`、真实历史 `<releases-root>` 或业务工作区。
 - 任何波次开始前遵守 `SR1210`（Go 缓存固定到仓内 `tmp/_cache/main/`）与单仓库精确 pathspec 提交（禁止 `git add -A` / `--no-verify` / amend / reset）。
 
 ## 波次与依赖
@@ -310,7 +310,7 @@
 
 - **波次 A–D（本地实施期）**：未改动主机 `D:/env/bin/idevstd.exe`、`$HOME/.idevstd` 和任何 Agent skills 目录；按波次原子提交，任意问题直接 `git revert` 对应提交或切回基线 `9ddfafa` 即可。
 - **波次 F（本机安装后）**：
-  - 保留备份 `D:/env/bin/idevstd-1.6.0.exe.bak` 与历史 `D:\work\inhere\runtime\idev-std-releases\` 不删除；
+  - 保留备份 `D:/env/bin/idevstd-1.6.0.exe.bak` 与历史 `<releases-root>` 目录不删除；
   - 若需回退，执行 `idevstd skills uninstall` 清理 4 个受管 Skill，恢复旧 `idevstd.exe`，重新运行旧版 `idevstd setup` 恢复旧 shim 即可完整退回 `1.6.0`。
 - 任何回滚操作均需单独取得用户确认。
 
@@ -338,4 +338,4 @@
 
 - D2 全绿后汇报 A–D 波次成果与 `tmp/single-ver-2-0/verify.log` 摘要，进入外部动作 Gate（F1–F3）。
 - F2（及已授权的 F3）完成后，在进度记录中写不超过 8 行的完成总结（主旨、最终状态、自主决策、commit 数与区间、耗时、剩余项），并在首次唯一 `COMPLETE` 时按 `plan-closure.md` 询问一次 retrospective。
-- 剩余项（deferred）：存量业务工作区 `standards.json` 中冗余旧 pin 字段的按需清理；历史 `D:\work\inhere\runtime\idev-std-releases` 目录的手动删除（留给用户观察确认稳定后再删）。
+- 剩余项（deferred）：存量业务工作区 `standards.json` 中冗余旧 pin 字段的按需清理；历史 `<releases-root>` 目录的手动删除（留给用户观察确认稳定后再删）。

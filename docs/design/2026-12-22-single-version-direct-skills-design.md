@@ -64,7 +64,7 @@
 
 暴露度：本机工具档。可核实正向事实（2026-12-22 主机 `gh repo view inhere/idev-standards` 实测）：
 - 远端仓库 `inhere/idev-standards` 为 `isPrivate: true`，`stargazerCount: 0`，`forkCount: 0`，仅维护者个人使用；安装渠道为本机 `scripts/build-idevstd.ps1` / `build-idevstd.sh` 构建二进制放入 `D:/env/bin/idevstd.exe`。
-- 可廉价回滚：保留旧二进制或 `git revert` 即可退回 `v1.6.0`；不自动删除现有 `D:\work\inhere\runtime\idev-std-releases`。
+- 可廉价回滚：保留旧二进制或 `git revert` 即可退回 `v1.6.0`；不自动删除现有的历史 `<releases-root>` 目录。
 - 不迁移不可逆持久数据：存量 `standards.json` 向下兼容，Agent 目录写入受 `.idevstd-skills.json` 清单约束且可 `skills uninstall` 还原。
 - 不新增或改变对 Secret、凭据的处理，不新增出机器动作（`git` 拉取 `core.source`/`packs.<name>.source` 为既有行为）。
 - 边界说明：本次移除了多版本 pin 校验与（拟移除）`trusted_launcher`，但保留了核心防篡改边界（`session_fingerprint`、payload `sha256`、`local_rules` 命令显式授权 `--allow-local-commands`、目标目录 reparse/symlink 拒绝检查）；因仅限维护者本机使用，按本机工具档执行一轮合并轴评审。
@@ -182,7 +182,7 @@ idevstd（PATH 固定入口，Go）
 ### 3. Skill 自包含改造（解决 3 处路径耦合）
 
 1. **消除 `inhere-run-supmode` 越界链接**：
-   - 将 [supmode-continuation-hooks-contract.md](supmode-continuation-hooks-contract.md) 移至 `plugins/inhere-dev-standards/skills/inhere-run-supmode/references/continuation-hooks-contract.md`（原位置可删除或改为一行指向说明，避免双真源）。
+   - 将 [supmode-continuation-hooks-contract.md](supmode-continuation-hooks-contract.md) 移至 [continuation-hooks-contract.md](../../plugins/inhere-dev-standards/skills/inhere-run-supmode/references/continuation-hooks-contract.md)（原位置可删除或改为一行指向说明，避免双真源）。
    - 更新 [inhere-run-supmode/SKILL.md](../../plugins/inhere-dev-standards/skills/inhere-run-supmode/SKILL.md#L77) 与 [supervision.md](../../plugins/inhere-dev-standards/skills/inhere-run-supmode/references/supervision.md#L36) 为 skill 内部相对链接。
 2. **所有 Skill 脚本统一经 `idevstd script` 调用**：
    - 在 `internal/route/dispatch.go` 的 `ScriptPaths` 白名单中补齐：
@@ -338,7 +338,7 @@ Agent 读取本地 ~/.claude/skills/inhere-load-standards/SKILL.md（或其他 3
 - **数据与迁移**：
   - **存量工作区**：无需立即修改 `standards.json`，新版直接兼容旧 pin 字段；用户可按需清理多余字段。
   - **旧 shim 迁移**：首次运行 `idevstd setup` / `idevstd update` / `idevstd skills sync` 自动识别 `.inhere-dev-standards-loader.json`，验证后移除旧 shim 并升级为全量 4 个 Skill。
-  - **历史 releases 目录**：`idevstd` 不自动删除 `D:\work\inhere\runtime\idev-std-releases`；`idevstd check` 若检测到环境变量 `IDEV_STD_RELEASES_ROOT` 仍存在，输出一条提示性 `WARN` 引导清理。
+  - **历史 releases 目录**：`idevstd` 不自动删除历史 `<releases-root>` 目录；`idevstd check` 若检测到环境变量 `IDEV_STD_RELEASES_ROOT` 仍存在，输出一条提示性 `WARN` 引导清理。
   - **Codex 旧 plugin 缓存**：不再强依赖；若本机曾安装 Codex plugin，可在迁移后手动 `codex plugin remove inhere-dev-standards@...` 避免 Codex 里出现双份同名 Skill。
 - **运维**：
   - 维护者日常改完规范后：`release_flow prepare --apply` → `tag --apply` → `build-idevstd.ps1 -HostOnly -BundleTag vX.Y.Z` → 覆盖 `idevstd.exe` → `idevstd update`，不再需要维护多版本目录和几十个工作区的 pin 提交。
