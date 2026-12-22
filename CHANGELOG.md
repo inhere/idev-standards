@@ -7,6 +7,19 @@
 
 ## [Unreleased]
 
+## [2.1.1] - 2026-12-22
+
+### 修复
+
+- 修复 `internal/cli/skills_test.go` 在 Linux 下的大小写去重用例路径假设，改为跨平台绝对路径。
+- 修复 `validate_document.py` 分卷计划回链比对在 Windows 8.3 短路径（如 `RUNNER~1`）下的误报。
+- 修复 `scripts/run_tests.py` 在 Windows CI Runner 上的 8.3 临时目录与编码问题（展开仓库外系统临时目录、固定 `PYTHONUTF8=1` 并在失败时输出尾部 traceback）。
+- 修复 `.github/workflows/ci.yml` 与 `release.yml` 在 detached HEAD 检出时的分支挂载问题，确保 `validate_project.py` 在 PR 与 Tag Release 场景稳定通过。
+
+### 变更
+
+- 升级 GitHub Actions（`actions/checkout`、`actions/setup-go`、`actions/setup-python`）至 `v7`（适配 Node.js 24 运行时）。
+
 ## [2.1.0] - 2026-12-22
 
 ### 新增
