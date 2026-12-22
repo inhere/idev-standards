@@ -76,6 +76,8 @@ class FailClosedIntegrationTests(unittest.TestCase):
 
     def test_unreadable_managed_entry_fails_closed(self) -> None:
         # An entry we cannot read must not look like an absent one.
+        if os.name == "nt":
+            self.skipTest("POSIX chmod(0o000) does not make files unreadable on Windows")
         if os.geteuid() == 0:
             self.skipTest("root bypasses the permission bits this case relies on")
         with isolated_copy(PLUGIN_ROOT, "locked-marker-plugin", clean_git=True) as plugin:

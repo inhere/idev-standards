@@ -37,7 +37,7 @@ class ResolverCoreTests(unittest.TestCase):
     def setUp(self) -> None:
         self._runtime_selection_environment = {
             name: os.environ.pop(name, None)
-            for name in ("IDEV_STD_RELEASES_ROOT", "INHERE_DEV_STANDARDS_ROOT")
+            for name in ("IDEV_STD_PACKS_ROOT", "INHERE_DEV_STANDARDS_ROOT")
         }
 
     def tearDown(self) -> None:
@@ -45,64 +45,7 @@ class ResolverCoreTests(unittest.TestCase):
             if value is not None:
                 os.environ[name] = value
             else:
-                # A test (or the in-process dispatch path) may have exported it.
                 os.environ.pop(name, None)
-
-    def _bound_dispatch_args(self, directory: str, releases_root: str | None) -> object:
-        workspace = Path(directory) / "ws"
-        workspace.mkdir()
-        (workspace / "standards.json").write_text(json.dumps({
-            "$schema": "inhere-dev-standards://workspace-manifest/v1",
-            "profiles": ["go-tools"], "local_context": [], "exceptions": [],
-            "standards_release": "0.19.0", "standards_revision": "a" * 40,
-        }), encoding="utf-8")
-        import argparse
-        return argparse.Namespace(
-            command="load", workspace=str(workspace), releases_root=releases_root, release=None,
-            standards_root=None, expected_revision=None,
-        )
-
-    def test_in_process_dispatch_exports_absolute_releases_root(self) -> None:
-        selected = mock.Mock(dispatch_required=False, plugin_root="/runtime/plugin")
-        with tempfile.TemporaryDirectory() as directory, mock.patch.dict(os.environ, {}, clear=False):
-            os.environ.pop("IDEV_STD_RELEASES_ROOT", None)
-            relative = os.path.relpath(directory)
-            args = self._bound_dispatch_args(directory, relative)
-            with mock.patch.object(resolver.runtime_locator.RuntimeLocator, "resolve", return_value=selected):
-                self.assertIsNone(resolver._dispatch_collection_target([], args))
-            self.assertEqual(str(Path(relative).resolve()), os.environ["IDEV_STD_RELEASES_ROOT"])
-            self.assertEqual("/runtime/plugin", args.standards_root)
-
-    def test_subprocess_dispatch_passes_releases_root_in_child_environment(self) -> None:
-        selected = mock.Mock(dispatch_required=True, plugin_root="/runtime/plugin", resolver_path="/runtime/s.py")
-        with tempfile.TemporaryDirectory() as directory, mock.patch.dict(os.environ, {}, clear=False):
-            os.environ.pop("IDEV_STD_RELEASES_ROOT", None)
-            args = self._bound_dispatch_args(directory, directory)
-            completed = mock.Mock(returncode=0)
-            with mock.patch.object(resolver.runtime_locator.RuntimeLocator, "resolve", return_value=selected), \
-                    mock.patch.object(resolver.subprocess, "run", return_value=completed) as run:
-                self.assertEqual(0, resolver._dispatch_collection_target(["load", "--releases-root", directory], args))
-            env = run.call_args.kwargs["env"]
-            self.assertEqual(str(Path(directory).resolve()), env["IDEV_STD_RELEASES_ROOT"])
-            self.assertNotIn("IDEV_STD_RELEASES_ROOT", os.environ)
-
-    def test_user_scope_skill_shims_ignore_the_working_directory_pin(self) -> None:
-        with tempfile.TemporaryDirectory() as directory, mock.patch.dict(os.environ, {}, clear=False):
-            os.environ["IDEV_STD_RELEASES_ROOT"] = directory
-            args = self._bound_dispatch_args(directory, directory)
-            args.command, args.scope, args.workspace = "skill-shims", "user", None
-            with mock.patch.object(resolver.runtime_locator.RuntimeLocator, "resolve") as locate:
-                self.assertIsNone(resolver._dispatch_collection_target([], args))
-            locate.assert_not_called()
-            args.scope = "workspace"
-            self.assertTrue(resolver._collection_dispatch_applicable(args))
-
-    def test_dispatch_without_collection_input_exports_nothing(self) -> None:
-        with tempfile.TemporaryDirectory() as directory, mock.patch.dict(os.environ, {}, clear=False):
-            os.environ.pop("IDEV_STD_RELEASES_ROOT", None)
-            args = self._bound_dispatch_args(directory, None)
-            self.assertIsNone(resolver._dispatch_collection_target([], args))
-            self.assertNotIn("IDEV_STD_RELEASES_ROOT", os.environ)
 
     def isolated_plugin_and_workspace(self, directory: str, profile: str = "go-tools") -> tuple[Path, Path]:
         root = Path(directory)
@@ -134,7 +77,7 @@ class ResolverCoreTests(unittest.TestCase):
         parser = resolver.build_parser()
         subparsers = next(action for action in parser._actions if action.dest == "command")
         self.assertEqual(
-            {"probe", "init", "pin", "pack-diff", "skill-shims", "resolve", "load", "validate", "render", "audit", "doctor", "pickup-status"},
+            {"probe", "init", "pack-use", "resolve", "load", "validate", "render", "audit", "doctor"},
             set(subparsers.choices),
         )
 
@@ -593,61 +536,6 @@ class ResolverCoreTests(unittest.TestCase):
             with self.assertRaises(resolver.StandardsError) as caught:
                 resolver.resolve_workspace(workspace, ["design"], str(plugin))
             self.assertEqual("SKILL_RESOURCE_ROUTING_INVALID", caught.exception.code)
-
-    def test_pickup_status_is_available_through_shared_cli(self) -> None:
-        layers = [
-            {
-                "layer_id": layer_id,
-                "status": "MATCH",
-                "evidence": {"id": layer_id},
-                "freshness": "fresh",
-                "reason": "OBSERVED",
-            }
-            for layer_id in (
-                "source", "tag", "release", "persisted-root", "plugin-cache",
-                "universal-shim", "process-root", "conversation-inventory",
-                "resolver-identity",
-            )
-        ]
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "layers.json"
-            path.write_text(json.dumps(layers), encoding="utf-8")
-            output = io.StringIO()
-            with contextlib.redirect_stdout(output):
-                exit_code = resolver.main([
-                    "pickup-status",
-                    "--expected-release", "C:/idev/runtime/idev-std-releases/target",
-                    "--adapter", "universal",
-                    "--layers", str(path),
-                ])
-            self.assertEqual(0, exit_code)
-            payload = json.loads(output.getvalue())
-            self.assertEqual("runtime_pickup_output", payload["artifact_type"])
-            self.assertEqual("MATCH", payload["overall_status"])
-
-    def test_shared_pickup_cli_reuses_strict_canonical_json_parser(self) -> None:
-        invalid_inputs = [
-            (b"[NaN]", "CANONICAL_JSON_INVALID"),
-            (b"[Infinity]", "CANONICAL_JSON_INVALID"),
-            (b"\xef\xbb\xbf[]", "CANONICAL_JSON_INVALID"),
-            (b"[\xff]", "CANONICAL_JSON_INVALID"),
-            (b'[{"layer_id":"source","layer_id":"duplicate"}]', "DUPLICATE_JSON_KEY"),
-        ]
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "layers.json"
-            for raw, expected_code in invalid_inputs:
-                with self.subTest(raw=raw):
-                    path.write_bytes(raw)
-                    output = io.StringIO()
-                    with contextlib.redirect_stdout(output):
-                        exit_code = resolver.main([
-                            "pickup-status",
-                            "--expected-release", "C:/idev/runtime/idev-std-releases/target",
-                            "--adapter", "universal",
-                            "--layers", str(path),
-                        ])
-                    self.assertEqual(2, exit_code)
-                    self.assertEqual(expected_code, json.loads(output.getvalue())["code"])
 
     def test_alias_order_preserves_v1_arrays_but_not_set_semantics(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -1529,20 +1417,21 @@ class ResolverCoreTests(unittest.TestCase):
             (workspace / "AGENTS.md").write_text("# 项目 Agent 说明\n", encoding="utf-8")
 
             preview = resolver.init_workspace(
-                str(workspace), ["go-tools"], ["codex", "claude"], str(plugin), True, False
+                str(workspace), ["go-tools"], ["codex", "claude"], str(plugin), apply=False
             )
             self.assertEqual("PREVIEW", preview["status"])
             self.assertEqual(4, len(preview["changed_paths"]))
             self.assertEqual(["AGENTS.md"], [item.name for item in workspace.iterdir()])
 
             applied = resolver.init_workspace(
-                str(workspace), ["go-tools"], ["codex", "claude"], str(plugin), True, True
+                str(workspace), ["go-tools"], ["codex", "claude"], str(plugin), apply=True,
+                expected_revision=preview["expected_revision"],
             )
-            revision, _, _ = resolver._git_identity(plugin)
             self.assertEqual("APPLIED", applied["status"])
             manifest = json.loads((workspace / "standards.json").read_text(encoding="utf-8"))
             self.assertEqual(["go-tools"], manifest["profiles"])
-            self.assertEqual(revision, manifest["standards_revision"])
+            self.assertNotIn("standards_release", manifest)
+            self.assertNotIn("standards_revision", manifest)
             self.assertTrue((workspace / "workspace.md").is_file())
             local_context = (workspace / "workspace.md").read_text(encoding="utf-8")
             self.assertIn("## 项目概况", local_context)
@@ -1552,13 +1441,13 @@ class ResolverCoreTests(unittest.TestCase):
             self.assertTrue((workspace / "AGENTS.md").read_text(encoding="utf-8").startswith("# 项目 Agent 说明\n"))
 
             second = resolver.init_workspace(
-                str(workspace), ["go-tools"], ["codex", "claude"], str(plugin), True, True
+                str(workspace), ["go-tools"], ["codex", "claude"], str(plugin), apply=True
             )
             self.assertEqual("UNCHANGED", second["status"])
             self.assertEqual([], second["changed_paths"])
             self.assertEqual(4, len(second["unchanged_paths"]))
 
-    def test_release_pin_resolves_by_version_and_reports_versions_on_mismatch(self) -> None:
+    def test_legacy_release_and_revision_pins_are_ignored_on_resolve(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             plugin, workspace = self.isolated_plugin_and_workspace(directory)
             catalog = json.loads((plugin / "standards-catalog.json").read_text(encoding="utf-8"))
@@ -1571,12 +1460,10 @@ class ResolverCoreTests(unittest.TestCase):
             self.assertEqual(catalog["plugin_version"], resolved["plugin_version"])
 
             manifest["standards_release"] = "0.1.0"
+            manifest["standards_revision"] = "0" * 40
             manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
-            with self.assertRaises(resolver.StandardsError) as caught:
-                resolver.resolve_workspace(workspace, ["explain"], str(plugin))
-            self.assertEqual("SESSION_FINGERPRINT_CHANGED", caught.exception.code)
-            self.assertIn("0.1.0", str(caught.exception))
-            self.assertIn(catalog["plugin_version"], str(caught.exception))
+            resolved_legacy = resolver.resolve_workspace(workspace, ["explain"], str(plugin))
+            self.assertEqual(catalog["plugin_version"], resolved_legacy["plugin_version"])
 
             manifest["standards_release"] = "not-a-version"
             manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
@@ -1584,29 +1471,30 @@ class ResolverCoreTests(unittest.TestCase):
                 resolver.resolve_workspace(workspace, ["explain"], str(plugin))
             self.assertEqual("WORKSPACE_MANIFEST_INVALID", caught.exception.code)
 
-    def test_init_pin_flags_write_release_and_revision(self) -> None:
+    def test_init_expected_revision_rejects_mismatch_and_writes_no_pins(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             plugin, _ = self.isolated_plugin_and_workspace(directory)
-            catalog = json.loads((plugin / "standards-catalog.json").read_text(encoding="utf-8"))
             revision, _, _ = resolver._git_identity(plugin)
 
-            exact = Path(directory) / "exact-workspace"
-            exact.mkdir()
-            resolver.init_workspace(str(exact), ["go-tools"], None, str(plugin), True, True)
-            manifest = json.loads((exact / "standards.json").read_text(encoding="utf-8"))
-            self.assertEqual(catalog["plugin_version"], manifest["standards_release"])
-            self.assertEqual(revision, manifest["standards_revision"])
+            target = Path(directory) / "clean-workspace"
+            target.mkdir()
+            with self.assertRaises(resolver.StandardsError) as caught:
+                resolver.init_workspace(
+                    str(target), ["go-tools"], None, str(plugin), apply=True,
+                    expected_revision="0" * 40,
+                )
+            self.assertEqual("SESSION_FINGERPRINT_CHANGED", caught.exception.code)
+            self.assertFalse((target / "standards.json").exists())
 
-            versioned = Path(directory) / "versioned-workspace"
-            versioned.mkdir()
             resolver.init_workspace(
-                str(versioned), ["go-tools"], None, str(plugin), False, True, pin_release=True
+                str(target), ["go-tools"], None, str(plugin), apply=True,
+                expected_revision=revision,
             )
-            manifest = json.loads((versioned / "standards.json").read_text(encoding="utf-8"))
-            self.assertEqual(catalog["plugin_version"], manifest["standards_release"])
+            manifest = json.loads((target / "standards.json").read_text(encoding="utf-8"))
+            self.assertNotIn("standards_release", manifest)
             self.assertNotIn("standards_revision", manifest)
-            resolved = resolver.resolve_workspace(versioned, ["explain"], str(plugin))
-            self.assertEqual(catalog["plugin_version"], resolved["plugin_version"])
+            resolved = resolver.resolve_workspace(target, ["explain"], str(plugin))
+            self.assertTrue(resolved["session_fingerprint"].startswith("s2:"))
 
     def test_init_aliases_share_one_universal_managed_entry(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -1616,7 +1504,7 @@ class ResolverCoreTests(unittest.TestCase):
 
             preview = resolver.init_workspace(
                 str(workspace), ["go-tools"],
-                ["codex", "universal", "kimi", "pi"], str(plugin), False, False,
+                ["codex", "universal", "kimi", "pi"], str(plugin), apply=False,
             )
             self.assertEqual(["universal"], preview["agents"])
             self.assertEqual(
@@ -1627,7 +1515,7 @@ class ResolverCoreTests(unittest.TestCase):
 
             with self.assertRaises(resolver.StandardsError) as caught:
                 resolver.init_workspace(
-                    str(workspace), ["go-tools"], ["unknown-agent"], str(plugin), False, False
+                    str(workspace), ["go-tools"], ["unknown-agent"], str(plugin), apply=False
                 )
             self.assertEqual("AGENT_ADAPTER_UNKNOWN", caught.exception.code)
 
@@ -1638,22 +1526,22 @@ class ResolverCoreTests(unittest.TestCase):
             workspace.mkdir()
 
             with self.assertRaises(resolver.StandardsError) as caught:
-                resolver.init_workspace("relative/workspace", ["go-tools"], ["codex"], str(plugin), False, False)
+                resolver.init_workspace("relative/workspace", ["go-tools"], ["codex"], str(plugin), apply=False)
             self.assertEqual("INIT_WORKSPACE_INVALID", caught.exception.code)
 
             with self.assertRaises(resolver.StandardsError) as caught:
-                resolver.init_workspace(str(workspace), ["missing-profile"], ["codex"], str(plugin), False, False)
+                resolver.init_workspace(str(workspace), ["missing-profile"], ["codex"], str(plugin), apply=False)
             self.assertEqual("PROFILE_INVALID", caught.exception.code)
 
             (workspace / "standards.json").write_text("{}\n", encoding="utf-8")
             with self.assertRaises(resolver.StandardsError) as caught:
-                resolver.init_workspace(str(workspace), ["go-tools"], ["codex"], str(plugin), False, False)
+                resolver.init_workspace(str(workspace), ["go-tools"], ["codex"], str(plugin), apply=False)
             self.assertEqual("INIT_TARGET_CONFLICT", caught.exception.code)
 
             (workspace / "standards.json").unlink()
             (workspace / "AGENTS.md").write_text("<!-- BEGIN INHERE DEV STANDARDS v:1 -->\n", encoding="utf-8")
             with self.assertRaises(resolver.StandardsError) as caught:
-                resolver.init_workspace(str(workspace), ["go-tools"], ["codex"], str(plugin), False, False)
+                resolver.init_workspace(str(workspace), ["go-tools"], ["codex"], str(plugin), apply=False)
             self.assertEqual("INIT_TARGET_CONFLICT", caught.exception.code)
 
     def test_init_preserves_unmanaged_entry_bytes_with_bom_and_crlf(self) -> None:
@@ -1666,7 +1554,7 @@ class ResolverCoreTests(unittest.TestCase):
             agents.write_bytes(prefix)
 
             resolver.init_workspace(
-                str(workspace), ["go-tools"], ["codex"], str(plugin), False, True
+                str(workspace), ["go-tools"], ["codex"], str(plugin), apply=True
             )
             appended = agents.read_bytes()
             self.assertTrue(appended.startswith(prefix))
@@ -1676,7 +1564,7 @@ class ResolverCoreTests(unittest.TestCase):
             suffix = b"\r\nUser suffix\r\n"
             agents.write_bytes(prefix + begin + b"\r\nold managed body\r\n" + end + suffix)
             resolver.init_workspace(
-                str(workspace), ["go-tools"], ["codex"], str(plugin), False, True
+                str(workspace), ["go-tools"], ["codex"], str(plugin), apply=True
             )
             replaced = agents.read_bytes()
             self.assertEqual(prefix, replaced[: replaced.index(begin)])
@@ -1695,7 +1583,7 @@ class ResolverCoreTests(unittest.TestCase):
             with mock.patch.object(resolver, "_path_is_link_or_reparse", side_effect=classify):
                 with self.assertRaises(resolver.StandardsError) as caught:
                     resolver.init_workspace(
-                        str(workspace), ["go-tools"], ["codex"], str(plugin), False, False
+                        str(workspace), ["go-tools"], ["codex"], str(plugin), apply=False
                     )
             self.assertEqual("INIT_WORKSPACE_INVALID", caught.exception.code)
 
@@ -1716,7 +1604,7 @@ class ResolverCoreTests(unittest.TestCase):
                 ):
                     with self.assertRaises(resolver.StandardsError) as caught:
                         resolver.init_workspace(
-                            str(workspace), ["go-tools"], ["codex"], str(plugin), False, apply
+                            str(workspace), ["go-tools"], ["codex"], str(plugin), apply=apply
                         )
                 self.assertEqual("INIT_TARGET_CONFLICT", caught.exception.code)
                 self.assertFalse(manifest.exists())
@@ -1795,7 +1683,6 @@ class ResolverCoreTests(unittest.TestCase):
             commands = [
                 ["probe", "--workspace", str(workspace), "--standards-root", str(plugin)],
                 ["init", "--workspace", str(workspace), "--profile", "go-tools", "--standards-root", str(plugin)],
-                ["skill-shims", "preview", "--scope", "workspace", "--workspace", str(workspace), "--standards-root", str(plugin)],
                 ["resolve", "--workspace", str(workspace), "--standards-root", str(plugin), "--task", "explain"],
                 ["validate", "--catalog", str(plugin)],
                 ["render", "--workspace", str(workspace), "--standards-root", str(plugin), "--task", "explain", "--output", str(output)],
@@ -1875,32 +1762,6 @@ class ResolverCoreTests(unittest.TestCase):
                 self.assertEqual(baseline, invoke("--thinking-mode", mode))
             verify = invoke("--response", "verify")
             self.assertEqual(verify, invoke("--response", "verify", "--thinking-mode", "rigorous"))
-
-    def test_skill_shim_verify_rejects_attached_source_before_inspecting_target(self) -> None:
-        target = Path(PLUGIN_ROOT.anchor) / f"idev-std-shim-target-{uuid.uuid4().hex}" / ".agents" / "skills"
-        self.assertFalse(target.exists())
-        completed = subprocess.run(
-            [
-                sys.executable,
-                str(SCRIPT),
-                "skill-shims",
-                "verify",
-                "--scope",
-                "user",
-                "--target",
-                str(target),
-                "--standards-root",
-                str(PLUGIN_ROOT),
-            ],
-            capture_output=True,
-            text=True,
-            timeout=30,
-            encoding="utf-8",
-            errors="replace",
-        )
-        self.assertNotEqual(0, completed.returncode)
-        self.assertEqual("SKILL_SHIM_RUNTIME_REQUIRED", json.loads(completed.stdout)["code"])
-        self.assertFalse(target.exists())
 
     def test_trusted_launcher_does_not_change_resolver_output_contract(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

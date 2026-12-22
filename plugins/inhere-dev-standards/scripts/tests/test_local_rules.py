@@ -28,7 +28,6 @@ def _load(name: str, path: Path):
 
 
 resolver = _load("standards_local_rules", SCRIPTS / "standards.py")
-launcher = _load("trusted_launcher_local_rules", SCRIPTS / "trusted_launcher.py")
 
 CHECK = {
     "kind": "forbid_pattern", "files": ["**/*.go"], "level": "warn",
@@ -73,7 +72,7 @@ class LocalRulesTestCase(unittest.TestCase):
         (self.ws / "docs").mkdir(parents=True)
         (self.ws / "CLAUDE.md").write_text("# entry\n", encoding="utf-8")
         self.rules_path = self.ws / "docs" / "local-rules.md"
-        self.rules_path.write_text(RULES, encoding="utf-8")
+        self.rules_path.write_text(RULES, encoding="utf-8", newline="\n")
 
     def write_manifest(self, **extra) -> None:
         manifest = {
@@ -270,21 +269,6 @@ class LocalRuleExceptionTests(LocalRulesTestCase):
                 self.assertEqual("EXCEPTION_NOT_APPLICABLE", codes(self.resolve))
 
 
-class TrustedBundleTests(LocalRulesTestCase):
-    def test_bundle_contains_the_local_rule_file_as_read(self) -> None:
-        self.write_manifest()
-        result = self.resolve()
-        resolver_path = self.root / "resolver.json"
-        raw = json.dumps(result).encode("utf-8")
-        resolver_path.write_bytes(raw)
-        resources = launcher._build_resources(self.ws, PLUGIN_ROOT, resolver_path, raw, result)
-        local = [item for item in resources if item["role"] == "local_rule"]
-        self.assertEqual(1, len(local))
-        self.assertEqual("docs/local-rules.md", local[0]["logical_path"])
-        self.assertEqual(RULES, local[0]["content"])
-        self.assertEqual(launcher.sha256_bytes(RULES.encode("utf-8")), local[0]["sha256"])
-
-
 class CollectLintSourcesTests(LocalRulesTestCase):
     def test_bound_workspace_lists_core_and_local_files(self) -> None:
         self.write_manifest()
@@ -327,9 +311,11 @@ class CollectLintSourcesTests(LocalRulesTestCase):
         }
         self.assertEqual(baseline, {item["path"] for item in sources["rule_files"]})
 
-    def test_pin_mismatch_is_reported(self) -> None:
-        self.write_manifest(standards_release="0.0.1")
-        self.assertEqual("SESSION_FINGERPRINT_CHANGED", codes(lambda: resolver.collect_lint_sources(self.ws, str(PLUGIN_ROOT))))
+    def test_legacy_pin_mismatch_is_ignored(self) -> None:
+        self.write_manifest(standards_release="0.0.1", standards_revision="0" * 40)
+        sources = resolver.collect_lint_sources(self.ws, str(PLUGIN_ROOT))
+        self.assertTrue(sources["bound"])
+        self.assertIn("LR001", sources["effective_rules"])
 
 
 if __name__ == "__main__":

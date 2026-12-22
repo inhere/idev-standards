@@ -33,9 +33,6 @@ if str(LOADER_SCRIPTS) not in sys.path:
 
 import schema_validator
 from schema_validator import SchemaValidationError, validate_instance
-import runtime_pickup
-import runtime_locator
-import universal_skill_shims
 
 MANAGED_RENDER_MARKER = "<!-- GENERATED FILE: DO NOT EDIT -->"
 MANAGED_BLOCK_BEGIN = "<!-- BEGIN INHERE DEV STANDARDS v:1 -->"
@@ -64,16 +61,7 @@ STABLE_ERROR_CODES = {
     "INIT_WORKSPACE_INVALID", "INIT_TARGET_CONFLICT",
     "CONTEXT_DELIVERY_INVALID", "CONTEXT_DELIVERY_IO_ERROR",
     "AGENT_ADAPTER_UNKNOWN",
-    "SKILL_SHIM_TARGET_INVALID", "SKILL_SHIM_CONFLICT",
-    "SKILL_SHIM_OWNERSHIP_INVALID", "SKILL_SHIM_DRIFT",
-    "SKILL_SHIM_RUNTIME_REQUIRED", "SKILL_SHIM_IO_ERROR",
-    "SKILL_RESOURCE_ROUTING_INVALID", "RUNTIME_PICKUP_INPUT_INVALID",
-    "RUNTIME_PICKUP_OUTPUT_INVALID",
-    "STANDARDS_SELECTION_CONFLICT", "STANDARDS_RELEASES_ROOT_MISSING",
-    "STANDARDS_RELEASE_PIN_REQUIRED", "STANDARDS_RUNTIME_NOT_FOUND",
-    "STANDARDS_RUNTIME_PATH_UNSAFE", "STANDARDS_RUNTIME_VERSION_MISMATCH",
-    "STANDARDS_RUNTIME_VERSION_CONFLICT", "STANDARDS_ENTRYPOINT_MISMATCH",
-    "STANDARDS_DISPATCH_LOOP",
+    "SKILL_RESOURCE_ROUTING_INVALID",
     "RULE_PACK_MISSING", "RULE_PACK_IDENTITY_MISMATCH", "RULE_PACK_INVALID", "RULE_PACK_CORE_TOO_OLD",
     "LOCAL_RULES_INVALID",
 }
@@ -114,10 +102,13 @@ class RulePack:
     rules: dict[str, tuple[str, list[dict[str, Any]]]]
 
 
+HOME_ENV = "IDEV_STD_HOME"
+PACKS_ROOT_ENV = "IDEV_STD_PACKS_ROOT"
 RULE_PACK_DIR = "packs"
 # A workspace profile is a core profile id or ``<pack>:<profile id>``.
 PROFILE_REFERENCE_RE = re.compile(r"(?:[a-z][a-z0-9-]*:)?[a-z][a-z0-9-]*")
 RULE_PACK_MANIFEST = "rule-pack.json"
+RULE_PACK_NAME_RE = re.compile(r"[a-z][a-z0-9-]*")
 RULE_PACK_SPEC_RE = re.compile(r"([a-z][a-z0-9-]*)@(\d+\.\d+\.\d+)")
 # Payload section markers that pack text must never contain, so a pack cannot
 # masquerade as a core resource section of the semantic delivery.
@@ -269,51 +260,6 @@ def read_json(path: Path, code: str) -> dict[str, Any]:
     if not isinstance(value, dict):
         raise StandardsError(code, f"JSON root must be an object: {path}")
     return value
-
-
-def _validate_consolidated_schema(
-    instance: Any, schema_path: Path, instance_name: str
-) -> None:
-    """Validate a local $defs schema without weakening the shared validator."""
-
-    schema = read_json(schema_path, "RUNTIME_PICKUP_OUTPUT_INVALID")
-    definitions = schema.get("$defs")
-    if not isinstance(definitions, dict):
-        raise StandardsError(
-            "RUNTIME_PICKUP_OUTPUT_INVALID", "consolidated schema has no local definitions"
-        )
-
-    active: set[str] = set()
-
-    def expand(node: Any) -> Any:
-        if isinstance(node, list):
-            return [expand(item) for item in node]
-        if not isinstance(node, dict):
-            return node
-        reference = node.get("$ref")
-        if reference is not None:
-            if set(node) != {"$ref"} or not isinstance(reference, str):
-                raise StandardsError(
-                    "RUNTIME_PICKUP_OUTPUT_INVALID", "local schema reference is not exact"
-                )
-            prefix = "#/$defs/"
-            if not reference.startswith(prefix):
-                raise StandardsError(
-                    "RUNTIME_PICKUP_OUTPUT_INVALID", f"unsupported schema reference: {reference}"
-                )
-            name = reference[len(prefix):]
-            if name not in definitions or name in active:
-                raise StandardsError(
-                    "RUNTIME_PICKUP_OUTPUT_INVALID", f"missing or cyclic schema definition: {name}"
-                )
-            active.add(name)
-            expanded = expand(definitions[name])
-            active.remove(name)
-            return expanded
-        return {key: expand(value) for key, value in node.items() if key != "$defs"}
-
-    expanded_schema = expand(schema)
-    schema_validator._validate(instance, expanded_schema, instance_name, schema_path)
 
 
 def normalize_rule_text(text: str) -> str:
@@ -876,6 +822,19 @@ def _preflight_task_argument_shape(values: Sequence[str] | None) -> None:
                 )
 
 
+def _manifest_pack_name(manifest: dict[str, Any]) -> str | None:
+    """Return the configured rule pack name from either string or legacy object form."""
+    rule_pack = manifest.get("rule_pack")
+    if rule_pack is None:
+        return None
+    if isinstance(rule_pack, str):
+        return rule_pack
+    if isinstance(rule_pack, dict):
+        name = rule_pack.get("name")
+        return name if isinstance(name, str) else None
+    return None
+
+
 def validate_workspace_manifest(manifest: dict[str, Any], root: Path = PLUGIN_ROOT) -> None:
     try:
         validate_instance(
@@ -905,11 +864,11 @@ def validate_workspace_manifest(manifest: dict[str, Any], root: Path = PLUGIN_RO
     if (not profiles or not all(isinstance(item, str) and PROFILE_REFERENCE_RE.fullmatch(item) for item in profiles)
             or len(profiles) != len(set(profiles))):
         raise StandardsError("WORKSPACE_MANIFEST_INVALID", "profiles must be unique valid IDs")
-    pack_name = (manifest.get("rule_pack") or {}).get("name")
+    pack_name = _manifest_pack_name(manifest)
     for item in profiles:
         if ":" in item and item.split(":", 1)[0] != pack_name:
             raise StandardsError(
-                "PROFILE_INVALID", f"profile {item} names a rule pack the workspace does not pin"
+                "PROFILE_INVALID", f"profile {item} names a rule pack the workspace does not configure"
             )
     if not all(isinstance(item, str) and item for item in local_context) or len(local_context) != len(set(local_context)):
         raise StandardsError("WORKSPACE_MANIFEST_INVALID", "local_context must contain unique non-empty paths")
@@ -1430,26 +1389,50 @@ def _read_rule_pack_dir(
     return RulePack(name, version, "", root, manifest, modules, profiles, rules)
 
 
-def _rule_pack_dir(name: str, release: str, *, exact_root: bool = False) -> Path:
-    """``<releases root>/packs/<name>/<release>``; RULE_PACK_MISSING when it cannot be located."""
-    releases_root = os.environ.get(runtime_locator.RELEASES_ROOT_ENV)
-    if not releases_root and not exact_root:
-        try:
-            fallback = runtime_locator.default_releases_root()
-        except runtime_locator.LocatorError as exc:
-            raise StandardsError("RULE_PACK_MISSING", f"rule pack {name}@{release}: {exc}") from exc
-        releases_root = fallback[0] if fallback else None
-    if not releases_root or not Path(releases_root).is_absolute():
-        raise StandardsError(
-            "RULE_PACK_MISSING",
-            f"rule pack {name}@{release} needs an absolute {runtime_locator.RELEASES_ROOT_ENV}",
-        )
-    root = Path(releases_root) / RULE_PACK_DIR / name / release
+def _global_home() -> Path:
+    """Resolve ``IDEV_STD_HOME`` (must be absolute when set) or ``~/.idevstd``."""
+    raw = os.environ.get(HOME_ENV)
+    if raw:
+        if not _is_absolute_any_platform(raw):
+            raise StandardsError("RULE_PACK_MISSING", f"{HOME_ENV} must be an absolute path: {raw}")
+        return Path(raw)
+    return Path.home() / ".idevstd"
+
+
+def _packs_root() -> Path:
+    """Resolve ``IDEV_STD_PACKS_ROOT`` (must be absolute when set) or ``<home>/packs``."""
+    raw = os.environ.get(PACKS_ROOT_ENV)
+    if raw:
+        if not _is_absolute_any_platform(raw):
+            raise StandardsError("RULE_PACK_MISSING", f"{PACKS_ROOT_ENV} must be an absolute path: {raw}")
+        return Path(raw)
+    return _global_home() / RULE_PACK_DIR
+
+
+def _rule_pack_spec_name(spec: str) -> str:
+    """Accept ``<name>`` or legacy ``<name>@<release>`` and return ``<name>``."""
+    match = RULE_PACK_SPEC_RE.fullmatch(spec)
+    if match is not None:
+        return match.group(1)
+    if RULE_PACK_NAME_RE.fullmatch(spec):
+        return spec
+    raise StandardsError(
+        "RULE_PACK_INVALID",
+        f"--rule-pack must be <name> (or legacy <name>@<release>), got {spec!r}",
+    )
+
+
+def _rule_pack_dir(name: str, *, exact_root: bool = False) -> Path:
+    """``<packs_root>/<name>``; RULE_PACK_MISSING when it cannot be located."""
+    del exact_root
+    if not RULE_PACK_NAME_RE.fullmatch(name):
+        raise StandardsError("RULE_PACK_INVALID", f"invalid rule pack name: {name!r}")
+    root = _packs_root() / name
     if not root.is_dir():
         raise StandardsError(
             "RULE_PACK_MISSING",
-            f"rule pack not found: {root} (next: idevstd sync)",
-            {"rule_pack_root": str(root), "next": "idevstd sync"},
+            f"rule pack not found: {root} (next: idevstd pack add <git url> or idevstd update)",
+            {"rule_pack_root": str(root), "next": "idevstd update"},
         )
     return root
 
@@ -1458,20 +1441,18 @@ def _load_rule_pack(
     manifest: dict[str, Any], *, core: dict[str, Any], consumer_mode: bool, mutating: bool,
     exact_root: bool = False,
 ) -> tuple[RulePack | None, list[str]]:
-    """Locate, read and identity-check the workspace's pinned rule pack.
+    """Locate, read and validate the workspace's configured rule pack.
 
-    Returns the pack (or None when the manifest pins none) and warnings. The
-    pack lives at ``<releases root>/packs/<name>/<release>`` and must meet the
-    same Git identity bar as the runtime release. The releases root is
-    ``IDEV_STD_RELEASES_ROOT``; without it (and without an exact root) the
-    global config and ``~/.idevstd/releases`` apply, as for the Go binary.
+    Returns the pack (or None when the manifest configures none) and warnings.
+    Legacy object-form ``rule_pack`` pins (``release``/``revision``) are ignored;
+    the pack is always loaded from ``<packs_root>/<name>`` and its actual
+    version and Git revision are recorded on the returned ``RulePack``.
     """
-    pin = manifest.get("rule_pack")
-    if pin is None:
+    name = _manifest_pack_name(manifest)
+    if name is None:
         return None, []
-    name, release, revision = pin["name"], pin["release"], pin["revision"]
-    root = _rule_pack_dir(name, release, exact_root=exact_root)
-    pack = _read_rule_pack_dir(root, core=core, expect_name=name, expect_version=release)
+    root = _rule_pack_dir(name, exact_root=exact_root)
+    pack = _read_rule_pack_dir(root, core=core, expect_name=name)
 
     def mismatch(message: str) -> StandardsError:
         return StandardsError("RULE_PACK_IDENTITY_MISMATCH", message, {"rule_pack_root": str(root)})
@@ -1489,86 +1470,30 @@ def _load_rule_pack(
         if Path(toplevel).resolve() != root.resolve():
             raise mismatch(f"rule pack must be its own repository root, found {toplevel}")
         actual, dirty, source = _git_identity(root)
-        if source != "git" or actual != revision:
-            raise mismatch(f"rule pack {name}@{release} is at {actual}, the workspace pins {revision}")
+        if source != "git":
+            raise mismatch(f"rule pack {name} has no Git revision" + _git_identity_detail())
         warnings: list[str] = []
         if dirty:
             if consumer_mode or mutating:
-                raise mismatch(f"rule pack {name}@{release} has uncommitted changes")
-            warnings.append(f"rule pack {name}@{release} checkout is dirty")
+                raise mismatch(f"rule pack {name} has uncommitted changes")
+            warnings.append(f"rule pack {name} checkout is dirty")
         if consumer_mode and _git_root_role(root, source) != "runtime-release":
-            raise mismatch(f"rule pack {name}@{release} is not a detached self-contained checkout")
+            raise mismatch(f"rule pack {name} is not a detached self-contained checkout")
     finally:
         _LAST_GIT_IDENTITY_ERROR = saved_error
-    return RulePack(name, release, revision, root, pack.manifest, pack.modules, pack.profiles, pack.rules), warnings
+    return RulePack(name, pack.release, actual, root, pack.manifest, pack.modules, pack.profiles, pack.rules), warnings
 
 
 def _installed_rule_pack(
     spec: str, *, core: dict[str, Any], consumer_mode: bool, exact_root: bool = False,
-) -> tuple[dict[str, str], RulePack]:
-    """Resolve ``<name>@<release>`` to its installed pack and the ``rule_pack`` pin for it.
-
-    The revision is the installed directory's HEAD. The pack then goes through
-    ``_load_rule_pack`` with that pin, so it meets the same content and Git
-    identity bar (own repository, clean, detached when consumer mode) as when
-    a workspace later loads it.
-    """
-    match = RULE_PACK_SPEC_RE.fullmatch(spec)
-    if match is None:
-        raise StandardsError("RULE_PACK_INVALID", f"--rule-pack must be <name>@<release>, got {spec!r}")
-    name, release = match.groups()
-    root = _rule_pack_dir(name, release, exact_root=exact_root)
-    revision, _, source = _git_identity(root)
-    if source != "git":
-        raise StandardsError(
-            "RULE_PACK_IDENTITY_MISMATCH",
-            f"rule pack {name}@{release} has no Git revision" + _git_identity_detail(),
-            {"rule_pack_root": str(root)},
-        )
-    pin = {"name": name, "release": release, "revision": revision}
+) -> tuple[str, RulePack]:
+    """Resolve ``<name>`` (or legacy ``<name>@<release>``) to its installed pack."""
+    name = _rule_pack_spec_name(spec)
     pack, _ = _load_rule_pack(
-        {"rule_pack": pin}, core=core, consumer_mode=consumer_mode, mutating=True, exact_root=exact_root,
+        {"rule_pack": name}, core=core, consumer_mode=consumer_mode, mutating=True, exact_root=exact_root,
     )
     assert pack is not None
-    return pin, pack
-
-
-def pack_diff(from_dir: str, to_dir: str, standards_root: str | None = None) -> dict[str, Any]:
-    """Compare two rule pack directories by rule ID and profile definition.
-
-    Read-only: it reads only the manifest and the files the manifest declares,
-    through the same validation a load applies, and needs no Git identity.
-    """
-    core = validate_catalog(resolve_standards_root(standards_root))
-    packs = [
-        _read_rule_pack_dir(Path(directory).resolve(strict=False), core=core)
-        for directory in (from_dir, to_dir)
-    ]
-    old, new = packs
-
-    if old.name != new.name:
-        raise StandardsError(
-            "RULE_PACK_INVALID", f"cannot compare different rule packs: {old.name} and {new.name}",
-        )
-
-    def by_rule(pack: RulePack) -> dict[str, str]:
-        return {
-            item["rule_id"]: item["normalized_hash"]
-            for _, module_rules in pack.rules.values() for item in module_rules
-        }
-
-    before, after = by_rule(old), by_rule(new)
-    profile_ids = sorted(set(old.profiles) | set(new.profiles))
-    return {
-        "command": "pack-diff",
-        "pack": new.name,
-        "from_version": old.release,
-        "to_version": new.release,
-        "added": sorted(set(after) - set(before), key=_rule_sort_key),
-        "removed": sorted(set(before) - set(after), key=_rule_sort_key),
-        "changed": sorted((rid for rid in set(before) & set(after) if before[rid] != after[rid]), key=_rule_sort_key),
-        "profiles_changed": [pid for pid in profile_ids if old.profiles.get(pid) != new.profiles.get(pid)],
-    }
+    return name, pack
 
 
 def _merge_rule_pack(core_rules: dict[str, str], pack: RulePack) -> dict[str, str]:
@@ -2061,21 +1986,6 @@ def _select_modules(
     return modules, all_rules
 
 
-def _check_manifest_pins(manifest: dict[str, Any], current_release: str, revision: str) -> None:
-    release_pin = manifest.get("standards_release")
-    if release_pin is not None and release_pin != current_release:
-        raise StandardsError(
-            "SESSION_FINGERPRINT_CHANGED",
-            f"manifest pins release {release_pin}, current release is {current_release} (revision {revision})",
-        )
-    pin = manifest.get("standards_revision")
-    if pin is not None and pin != revision:
-        raise StandardsError(
-            "SESSION_FINGERPRINT_CHANGED",
-            f"manifest pins revision {pin}, current is {revision} (release {current_release})",
-        )
-
-
 @_with_read_cache
 def _build_resolution_snapshot(
     workspace: str | Path | None,
@@ -2196,8 +2106,6 @@ def _build_resolution_snapshot(
     all_rules = _merge_local_rules(all_rules, local_rule_files)
     if any(rule_id.startswith("LR") for rule_id in catalog.get("rule_policies", {})):
         raise StandardsError("CATALOG_INVALID", "catalog rule_policies must not define LR rules")
-    current_release = catalog["plugin_version"]
-    _check_manifest_pins(manifest, current_release, revision)
     required_rule_files: list[str] = []
     required_resources: list[dict[str, str]] = []
     semantic_resources: list[dict[str, str]] = []
@@ -2558,8 +2466,6 @@ def collect_lint_sources(
         local_files = _load_local_rules(workspace_root, manifest)
         policies = {**catalog.get("rule_policies", {}), **_local_rule_policies(local_files)}
         all_rules = _merge_local_rules(all_rules, local_files)
-        revision = _git_identity(root)[0] if manifest.get("standards_revision") is not None else ""
-        _check_manifest_pins(manifest, catalog["plugin_version"], revision)
         rule_files: list[dict[str, str]] = []
         selected: set[str] = set()
         for module_id in modules:
@@ -2968,13 +2874,12 @@ def _managed_entry_payload(existing: bytes, managed: bytes, path: Path) -> bytes
 def init_workspace(
     workspace: str,
     profiles: Sequence[str],
-    agents: Sequence[str] | None,
-    standards_root: str | None,
-    pin_current_revision: bool,
-    apply: bool,
+    agents: Sequence[str] | None = None,
+    standards_root: str | None = None,
+    apply: bool = False,
     consumer_mode: bool = False,
-    pin_release: bool = False,
     rule_pack: str | None = None,
+    expected_revision: str | None = None,
 ) -> dict[str, Any]:
     if not workspace or not _is_absolute_any_platform(workspace):
         raise StandardsError(
@@ -2994,26 +2899,31 @@ def init_workspace(
     root_role = _git_root_role(root, revision_source)
     if consumer_mode:
         _require_runtime_release(root, revision_source, root_role, dirty)
+    if expected_revision is not None and (revision_source == "unavailable" or expected_revision != revision):
+        raise StandardsError(
+            "SESSION_FINGERPRINT_CHANGED",
+            f"expected runtime revision {expected_revision}, executing {revision}",
+        )
     validated = validate_catalog(root)
     selected_profiles = list(dict.fromkeys(profiles))
     if rule_pack is None and any(":" in item for item in selected_profiles):
         raise StandardsError(
             "PROFILE_INVALID",
-            "init accepts core profiles only unless --rule-pack <name>@<release> names the pack",
+            "init accepts core profiles only unless --rule-pack <name> names the pack",
         )
     if not selected_profiles:
         raise StandardsError("PROFILE_INVALID", "at least one profile is required")
-    pack_pin: dict[str, str] | None = None
+    pack_name: str | None = None
     if rule_pack is None:
         expand_profiles(selected_profiles, validated["profiles"], validated["catalog"]["modules"])
     else:
-        pack_pin, installed_pack = _installed_rule_pack(
+        pack_name, installed_pack = _installed_rule_pack(
             rule_pack, core=validated, consumer_mode=consumer_mode, exact_root=bool(standards_root),
         )
-        foreign = [item for item in selected_profiles if ":" in item and item.split(":", 1)[0] != pack_pin["name"]]
+        foreign = [item for item in selected_profiles if ":" in item and item.split(":", 1)[0] != pack_name]
         if foreign:
             raise StandardsError(
-                "PROFILE_INVALID", f"profile {foreign[0]} names a rule pack other than {pack_pin['name']}"
+                "PROFILE_INVALID", f"profile {foreign[0]} names a rule pack other than {pack_name}"
             )
         _expand_with_pack(selected_profiles, validated["profiles"], validated["catalog"]["modules"], installed_pack)
 
@@ -3024,7 +2934,7 @@ def init_workspace(
         if adapter not in selected_agents:
             selected_agents.append(adapter)
 
-    if apply or pin_current_revision or pin_release:
+    if apply:
         if revision_source == "unavailable":
             raise StandardsError(
                 "REVISION_UNAVAILABLE",
@@ -3042,12 +2952,8 @@ def init_workspace(
         "local_context": ["workspace.md"],
         "exceptions": [],
     }
-    if pin_current_revision or pin_release:
-        manifest["standards_release"] = validated["catalog"]["plugin_version"]
-    if pin_current_revision:
-        manifest["standards_revision"] = revision
-    if pack_pin is not None:
-        manifest["rule_pack"] = pack_pin
+    if pack_name is not None:
+        manifest["rule_pack"] = pack_name
     validate_workspace_manifest(manifest, root)
 
     desired: dict[Path, bytes] = {workspace_root / "standards.json": _json_bytes(manifest)}
@@ -3133,62 +3039,29 @@ def init_workspace(
         "profiles": selected_profiles,
         "requested_agents": requested_agents,
         "agents": selected_agents,
-        "pin_current_revision": pin_current_revision,
+        "expected_revision": revision,
         "apply": apply,
         "actions": actions,
         "changed_paths": changed,
         "unchanged_paths": unchanged,
-        **({"rule_pack": pack_pin} if pack_pin is not None else {}),
+        **({"rule_pack": pack_name} if pack_name is not None else {}),
     }
 
 
-def _pin_manifest_text(raw: str, release: str, revision: str) -> str:
-    """Set the release and revision pin in place, keeping the file's formatting.
-
-    Same edit as ``release_flow._pin_manifest_text``; the two are locked
-    together by an equivalence test because the Plugin cannot import release_flow.
-    """
-    text = re.sub(r'("standards_release"\s*:\s*)"[^"]*"', lambda m: m.group(1) + f'"{release}"', raw, count=1)
-    if '"standards_revision"' in text:
-        text = re.sub(r'("standards_revision"\s*:\s*)"[^"]*"', lambda m: m.group(1) + f'"{revision}"', text, count=1)
-    else:
-        text = text.replace(
-            f'"standards_release": "{release}"', f'"standards_release": "{release}",\n  "standards_revision": "{revision}"', 1
-        )
-    return text.rstrip("\n") + "\n"
-
-
-def _render_pin_manifest(raw: str, updates: dict[str, Any]) -> str:
-    """Rewrite standards.json as two-space JSON, keeping key order, with updates applied.
-
-    Same output as ``release_flow._render_manifest_json`` (equivalence-tested).
-    """
-    manifest = json.loads(raw)
-    for key, value in updates.items():
-        if value is None:
-            manifest.pop(key, None)
-        else:
-            manifest[key] = value
-    return json.dumps(manifest, ensure_ascii=False, indent=2) + "\n"
-
-
-def pin_workspace(
+def pack_use_workspace(
     workspace: str,
-    standards_root: str | None,
-    release: str | None,
-    expected_revision: str | None,
-    profiles: Sequence[str] | None,
-    rule_pack: str | None,
-    apply: bool,
+    profiles: Sequence[str] | None = None,
+    rule_pack: str | None = None,
+    standards_root: str | None = None,
+    apply: bool = False,
+    consumer_mode: bool = False,
 ) -> dict[str, Any]:
-    """Rewrite the pin of an already bound workspace to the release executing this code.
+    """Update a bound workspace's ``rule_pack`` and pack profiles (preview by default).
 
-    The release that runs this is the pin target, so the Locator must have
-    selected it (migration-target mode) and it must itself be a clean,
-    detached, self-contained runtime release. It never dispatches by the
-    workspace's old pin. ``profiles`` replace the pack profiles when any is
-    namespaced and the core profiles when any is not; a category not named is
-    kept.
+    Keeps the workspace's existing core profiles and all other manifest fields
+    (``local_context``, ``local_rules``, ``exceptions``, ``path_placeholders``),
+    replaces pack profiles with the requested ones, writes ``rule_pack`` as a
+    string name, and removes legacy ``standards_release``/``standards_revision``.
     """
     if not workspace or not _is_absolute_any_platform(workspace):
         raise StandardsError("INIT_WORKSPACE_INVALID", "workspace must be an explicit absolute path")
@@ -3202,165 +3075,99 @@ def pin_workspace(
     if _path_is_link_or_reparse(manifest_path):
         raise StandardsError("INIT_TARGET_CONFLICT", f"manifest target is a link or reparse point: {manifest_path}")
     if not manifest_path.is_file():
-        raise StandardsError("WORKSPACE_NOT_BOUND", f"pin needs an existing standards.json: {manifest_path}")
+        raise StandardsError("WORKSPACE_NOT_BOUND", f"pack-use needs an existing standards.json: {manifest_path}")
 
-    root = _require_consumer_resolver_origin(standards_root)
+    root = _require_consumer_resolver_origin(standards_root) if consumer_mode else resolve_standards_root(standards_root)
     revision, dirty, revision_source = _git_identity(root)
     root_role = _git_root_role(root, revision_source)
-    _require_runtime_release(root, revision_source, root_role, dirty)
+    if consumer_mode:
+        _require_runtime_release(root, revision_source, root_role, dirty)
     validated = validate_catalog(root)
     catalog = validated["catalog"]
-    running_release = catalog["plugin_version"]
 
-    raw = manifest_path.read_bytes().decode("utf-8")
+    raw_bytes = manifest_path.read_bytes()
+    raw = raw_bytes.decode("utf-8")
     try:
-        current = json.loads(raw)
+        current = json.loads(raw, object_pairs_hook=_strict_object)
     except ValueError as exc:
         raise StandardsError("WORKSPACE_MANIFEST_INVALID", f"standards.json is not valid JSON: {exc}") from exc
     if not isinstance(current, dict):
         raise StandardsError("WORKSPACE_MANIFEST_INVALID", "standards.json must be a JSON object")
     validate_workspace_manifest(current, root)
 
-    if release is not None and release != running_release:
-        raise StandardsError(
-            "STANDARDS_RUNTIME_VERSION_MISMATCH",
-            f"pin target {release} is not the executing runtime release {running_release}",
-        )
-    if expected_revision is not None:
-        if release is None:
-            raise StandardsError("SESSION_VERIFICATION_INVALID", "--expected-revision needs --release")
-        if expected_revision != revision:
-            raise StandardsError(
-                "SESSION_FINGERPRINT_CHANGED",
-                f"expected runtime revision {expected_revision}, executing {revision}",
-            )
-    if apply and release is not None and expected_revision is None:
-        raise StandardsError("SESSION_VERIFICATION_INVALID", "pin --apply requires --expected-revision from preview")
-    if release is None and (
-        current.get("standards_release") != running_release or current.get("standards_revision") != revision
-    ):
-        # The profiles and pack are validated by the executing release, so it
-        # must also be the one that will load them.
-        raise StandardsError(
-            "STANDARDS_RUNTIME_VERSION_MISMATCH",
-            f"without --release the workspace pin must already be {running_release}@{revision}",
-        )
-
-    target_release = running_release if release is not None else current.get("standards_release")
-    target_revision = revision if release is not None else current.get("standards_revision")
-
-    new_profiles = list(current["profiles"])
-    if profiles:
-        requested = list(dict.fromkeys(profiles))
-        core_requested = [item for item in requested if ":" not in item]
-        pack_requested = [item for item in requested if ":" in item]
-        kept_core = [item for item in current["profiles"] if ":" not in item]
-        kept_pack = [item for item in current["profiles"] if ":" in item]
-        new_profiles = (core_requested or kept_core) + (pack_requested or kept_pack)
-    new_pack = current.get("rule_pack")
+    requested = list(dict.fromkeys(profiles or ()))
+    core_requested = [item for item in requested if ":" not in item]
+    pack_requested = [item for item in requested if ":" in item]
     if rule_pack is not None:
-        new_pack, _ = _installed_rule_pack(
-            rule_pack, core=validated, consumer_mode=True, exact_root=bool(standards_root),
-        )
-    target: dict[str, Any] = {
-        **current, "profiles": new_profiles,
-        "standards_release": target_release, "standards_revision": target_revision,
-    }
-    if new_pack is not None:
-        target["rule_pack"] = new_pack
-    validate_workspace_manifest(target, root)
-    loaded_pack, _ = _load_rule_pack(
-        target, core=validated, consumer_mode=True, mutating=True, exact_root=bool(standards_root),
-    )
-    _expand_with_pack(new_profiles, validated["profiles"], catalog["modules"], loaded_pack)
-
-    extended = profiles or rule_pack is not None
-    if extended:
-        updates: dict[str, Any] = {"rule_pack": new_pack, "profiles": new_profiles}
-        if release is not None:
-            updates = {"standards_release": target_release, "standards_revision": target_revision, **updates}
-        # An unchanged manifest keeps its bytes, as release_flow adopt does.
-        manifest_text = raw if target == current else _render_pin_manifest(raw, updates)
-    elif release is not None and '"standards_release"' in raw:
-        manifest_text = _pin_manifest_text(raw, target_release, target_revision)
-    elif release is not None:
-        manifest_text = _render_pin_manifest(
-            raw, {"standards_release": target_release, "standards_revision": target_revision}
-        )
+        pack_name = _rule_pack_spec_name(rule_pack)
     else:
-        manifest_text = raw
-    desired: dict[Path, bytes] = {manifest_path: manifest_text.encode("utf-8")}
-
-    blocks: dict[str, str] = {}
-    for adapter, metadata in sorted(catalog["agent_adapters"].items()):
-        target_name = metadata["managed_entry"]
-        entry = workspace_root / target_name
-        if _path_is_link_or_reparse(entry) or (entry.exists() and not entry.is_file()):
-            raise StandardsError("INIT_TARGET_CONFLICT", f"managed entry is not a regular file: {entry}")
-        if not entry.exists():
-            blocks[target_name] = "SKIPPED_ABSENT"
-            continue
-        existing = entry.read_bytes()
-        if MANAGED_BLOCK_BEGIN.encode("ascii") not in existing and MANAGED_BLOCK_END.encode("ascii") not in existing:
-            blocks[target_name] = "SKIPPED_NO_BLOCK"
-            continue
-        template = safe_join(root, metadata["bootstrap_template"], "CATALOG_INVALID").read_bytes()
-        stripped = template.strip()
-        if not (
-            stripped.startswith(MANAGED_BLOCK_BEGIN.encode("ascii"))
-            and stripped.endswith(MANAGED_BLOCK_END.encode("ascii"))
-            and stripped.count(MANAGED_BLOCK_BEGIN.encode("ascii")) == 1
-        ):
+        prefixes = sorted({item.split(":", 1)[0] for item in pack_requested})
+        if not prefixes:
             raise StandardsError(
-                "CATALOG_INVALID", f"release template is not exactly one managed block: {metadata['bootstrap_template']}"
+                "PROFILE_INVALID",
+                "pack-use requires --rule-pack <name> or at least one <pack>:<profile>",
             )
-        rendered = _managed_entry_payload(existing, template, entry)
-        blocks[target_name] = "UNCHANGED" if rendered == existing else "UPDATE"
-        desired[entry] = rendered
+        if len(prefixes) > 1:
+            raise StandardsError(
+                "PROFILE_INVALID",
+                f"pack-use accepts profiles from a single rule pack, got: {', '.join(prefixes)}",
+            )
+        pack_name = prefixes[0]
+    foreign = [item for item in pack_requested if item.split(":", 1)[0] != pack_name]
+    if foreign:
+        raise StandardsError(
+            "PROFILE_INVALID", f"profile {foreign[0]} names a rule pack other than {pack_name}"
+        )
 
-    actions: list[dict[str, str]] = []
-    changed: list[str] = []
-    for path, payload in desired.items():
-        relative = path.relative_to(workspace_root).as_posix()
-        same = path.read_bytes() == payload
-        actions.append({"path": relative, "action": "unchanged" if same else "update", "sha256": _sha256(payload)})
-        if not same:
-            changed.append(relative)
+    kept_core = [item for item in current["profiles"] if ":" not in item]
+    new_profiles = (core_requested or kept_core) + pack_requested
+    installed_name, installed_pack = _installed_rule_pack(
+        pack_name, core=validated, consumer_mode=consumer_mode, exact_root=bool(standards_root),
+    )
 
-    originals = {path: path.read_bytes() for path in desired}
+    target: dict[str, Any] = {
+        key: value for key, value in current.items()
+        if key not in {"standards_release", "standards_revision"}
+    }
+    target["profiles"] = new_profiles
+    target["rule_pack"] = installed_name
+    validate_workspace_manifest(target, root)
+    _expand_with_pack(new_profiles, validated["profiles"], catalog["modules"], installed_pack)
+
+    if target == current and not any(k in current for k in ("standards_release", "standards_revision")):
+        payload = raw_bytes
+    else:
+        payload = (json.dumps(target, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+    changed = [] if payload == raw_bytes else ["standards.json"]
+    actions = [{
+        "path": "standards.json",
+        "action": "update" if changed else "unchanged",
+        "sha256": _sha256(payload),
+    }]
     if apply and changed:
-        try:
-            for path, payload in desired.items():
-                if originals[path] != payload:
-                    _atomic_write(path, payload)
-        except BaseException:
-            for path, before in originals.items():
-                if path.read_bytes() != before:
-                    _atomic_write(path, before)
-            raise
-    status = "PREVIEW" if not apply else ("APPLIED" if changed else "UNCHANGED")
+        _atomic_write(manifest_path, payload)
+
+    before: dict[str, Any] = {
+        "profiles": current["profiles"],
+        "rule_pack": current.get("rule_pack"),
+    }
+    for legacy_key in ("standards_release", "standards_revision"):
+        if legacy_key in current:
+            before[legacy_key] = current[legacy_key]
     return {
-        "command": "pin",
-        "status": status,
+        "command": "pack-use",
+        "status": "PREVIEW" if not apply else ("APPLIED" if changed else "UNCHANGED"),
         "workspace_root": str(workspace_root),
         "standards_root": str(root),
-        "standards_release": running_release,
-        "standards_revision": revision,
-        "expected_revision": revision,
+        "rule_pack": installed_name,
+        "rule_pack_version": installed_pack.release,
+        "rule_pack_revision": installed_pack.revision,
         "apply": apply,
-        "before": {
-            "standards_release": current.get("standards_release"),
-            "standards_revision": current.get("standards_revision"),
-            "profiles": current["profiles"],
-            "rule_pack": current.get("rule_pack"),
-        },
+        "before": before,
         "after": {
-            "standards_release": target_release,
-            "standards_revision": target_revision,
             "profiles": new_profiles,
-            "rule_pack": new_pack,
+            "rule_pack": installed_name,
         },
-        "managed_blocks": blocks,
         "actions": actions,
         "changed_paths": changed,
     }
@@ -3470,8 +3277,6 @@ def _add_resolution_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--workspace", help="workspace root or a path below it")
     parser.add_argument("--task", action="append", help="task class; repeat or use comma/plus separated values")
     parser.add_argument("--standards-root", help="absolute Plugin root")
-    parser.add_argument("--releases-root", help="absolute IDEV-STD runtime collection root")
-    parser.add_argument("--release", help="explicit strict SemVer runtime for supported unbound commands")
     parser.add_argument("--expected-fingerprint")
     parser.add_argument("--agent", default="codex", help="agent name or canonical adapter ID")
     parser.add_argument("--mutating", action="store_true", help="declare side effects when task class alone is insufficient")
@@ -3502,68 +3307,32 @@ def build_parser() -> argparse.ArgumentParser:
     init.add_argument("--profile", action="append", required=True, help="central profile ID; repeat as needed")
     init.add_argument("--agent", action="append", help="agent name or canonical adapter ID; default: universal and claude")
     init.add_argument("--standards-root", help="absolute Plugin root")
-    init.add_argument("--releases-root", help="absolute IDEV-STD runtime collection root")
-    init.add_argument("--release", help="strict SemVer runtime selected from the collection root")
     init.add_argument(
         "--expected-revision",
-        help="preview-selected 40-hex Git revision required by collection apply",
+        help="optional preview-selected 40-hex Git revision to verify on apply",
     )
     init.add_argument(
-        "--pin-current-revision", action="store_true",
-        help="pin the exact revision and its release version in standards.json",
-    )
-    init.add_argument(
-        "--pin-release", action="store_true",
-        help="pin only the human-readable release version in standards.json",
-    )
-    init.add_argument(
-        "--rule-pack", metavar="NAME@RELEASE",
-        help="installed rule pack to pin; allows <name>:<profile> profiles",
-    )
-    init.add_argument(
-        "--migration-target", action="store_true",
-        help="select --release as a migration target; it need not equal the workspace pin",
+        "--rule-pack", metavar="NAME",
+        help="installed rule pack name (legacy NAME@RELEASE accepted); allows <name>:<profile> profiles",
     )
     init.add_argument("--apply", action="store_true", help="apply the previewed workspace writes")
     init.add_argument("--consumer-mode", action="store_true", help="require a detached clean runtime release root")
-    pin = sub.add_parser("pin", help="rewrite the pin of a bound workspace to this runtime release (preview by default)")
-    pin.add_argument("--workspace", required=True, help="existing absolute workspace root holding standards.json")
-    pin.add_argument("--standards-root", help="absolute Plugin root of the executing runtime release")
-    pin.add_argument("--releases-root", help="absolute IDEV-STD runtime collection root, used to find rule packs")
-    pin.add_argument("--release", help="strict SemVer of the executing runtime release to pin")
-    pin.add_argument("--expected-revision", help="runtime revision from preview; required by --apply with --release")
-    pin.add_argument(
-        "--profile", action="append",
-        help="replace the pack profiles (namespaced) or the core profiles (plain); repeat as needed",
+    pack_use = sub.add_parser("pack-use", help="switch a bound workspace's rule pack and pack profiles (preview by default)")
+    pack_use.add_argument("--workspace", required=True, help="existing absolute workspace root holding standards.json")
+    pack_use.add_argument(
+        "--profile", action="append", default=[],
+        help="pack profile <pack>:<profile> (and optional core profile); repeat as needed",
     )
-    pin.add_argument("--rule-pack", metavar="NAME@RELEASE", help="installed rule pack to pin")
-    pin.add_argument("--apply", action="store_true", help="apply the previewed workspace writes")
-    pin.add_argument("--consumer-mode", action="store_true", help="accepted for symmetry; pin always requires a runtime release")
-    pack_diff_parser = sub.add_parser("pack-diff", help="compare two installed rule pack directories (read only)")
-    pack_diff_parser.add_argument("--from", dest="from_dir", required=True, help="absolute rule pack directory (older)")
-    pack_diff_parser.add_argument("--to", dest="to_dir", required=True, help="absolute rule pack directory (newer)")
-    pack_diff_parser.add_argument("--standards-root", help="absolute Plugin root whose core the packs are read against")
-    shims = sub.add_parser("skill-shims", help="preview or manage the Universal Loader discovery shim")
-    shim_sub = shims.add_subparsers(dest="skill_shim_operation", required=True)
-    for operation in ("preview", "install", "verify", "uninstall"):
-        shim = shim_sub.add_parser(operation)
-        shim.add_argument("--scope", required=True, choices=("workspace", "user"))
-        shim.add_argument(
-            "--adapter", choices=("universal", "claude"), default="universal",
-            help="discovery layout: universal .agents/skills or claude .claude/skills",
-        )
-        shim.add_argument("--workspace", help="absolute workspace root; required for workspace scope")
-        shim.add_argument("--target", help="explicit absolute user-scope target")
-        shim.add_argument("--standards-root", help="absolute Plugin root")
-        shim.add_argument("--releases-root", help="absolute IDEV-STD runtime collection root")
-        shim.add_argument("--release", help="strict SemVer runtime for user-scope selection")
-        if operation in {"install", "uninstall"}:
-            shim.add_argument("--apply", action="store_true", help="apply the previewed mutation")
+    pack_use.add_argument(
+        "--rule-pack", metavar="NAME",
+        help="installed rule pack name (legacy NAME@RELEASE accepted); inferred from --profile when omitted",
+    )
+    pack_use.add_argument("--standards-root", help="absolute Plugin root")
+    pack_use.add_argument("--apply", action="store_true", help="apply the previewed standards.json update")
+    pack_use.add_argument("--consumer-mode", action="store_true", help="require a detached clean runtime release root")
     probe = sub.add_parser("probe", help="probe optional IDEV-STD workspace binding")
     probe.add_argument("--workspace", help="workspace root or a path below it")
     probe.add_argument("--standards-root", help="absolute Plugin root")
-    probe.add_argument("--releases-root", help="absolute IDEV-STD runtime collection root")
-    probe.add_argument("--release", help="explicit strict SemVer runtime")
     probe.add_argument("--require-bound", action="store_true", help="fail when the workspace is unbound")
     resolve = sub.add_parser("resolve", help="resolve effective standards for a workspace")
     _add_resolution_args(resolve)
@@ -3611,14 +3380,7 @@ def build_parser() -> argparse.ArgumentParser:
     audit.add_argument("--root", required=True)
     doctor_parser = sub.add_parser("doctor", help="check runtime and central standards health")
     doctor_parser.add_argument("--standards-root")
-    doctor_parser.add_argument("--releases-root")
-    doctor_parser.add_argument("--workspace")
-    doctor_parser.add_argument("--release")
     doctor_parser.add_argument("--consumer", action="store_true", help="require a detached clean runtime release root")
-    pickup = sub.add_parser("pickup-status", help="diagnose layered runtime pickup without mutation")
-    pickup.add_argument("--expected-release", required=True)
-    pickup.add_argument("--adapter", required=True, choices=sorted(runtime_pickup.REQUIRED))
-    pickup.add_argument("--layers", required=True, type=Path)
     return parser
 
 
@@ -3636,196 +3398,15 @@ def _text_result(result: dict[str, Any]) -> str:
     ])
 
 
-def _collection_dispatch_applicable(args: argparse.Namespace) -> bool:
-    if args.command in {"audit", "pickup-status"}:
-        return False
-    # pin runs from the release it pins to. That release is chosen by the
-    # caller through the Locator's migration-target mode and checks itself
-    # (_require_runtime_release), so the workspace's old pin must not route it.
-    if args.command in {"pin", "pack-diff"}:
-        return False
-    # User-scope shims belong to the user, not to a workspace. The caller has
-    # already chosen the release through its own Locator, so the working
-    # directory's pin must not re-route (or reject) the shim content.
-    if args.command == "skill-shims" and getattr(args, "scope", None) == "user":
-        return False
-    if (
-        args.command == "validate"
-        and (args.catalog is not None or getattr(args, "rule_pack", None))
-        and args.workspace is None
-    ):
-        return False
-    collection_requested = bool(
-        getattr(args, "releases_root", None)
-        or getattr(args, "release", None)
-        or os.environ.get(runtime_locator.RELEASES_ROOT_ENV)
-    )
-    # Exact-only maintenance remains the compatibility path unless callers
-    # explicitly combine it with a collection input, which the Locator rejects.
-    return collection_requested
-
-
-def _without_options(argv: Sequence[str], names: set[str]) -> list[str]:
-    result: list[str] = []
-    index = 0
-    while index < len(argv):
-        item = argv[index]
-        matched = next((name for name in names if item == name or item.startswith(name + "=")), None)
-        if matched is None:
-            result.append(item)
-            index += 1
-            continue
-        index += 1
-        if item == matched and index < len(argv):
-            index += 1
-    return result
-
-
-def _target_argv(
-    raw_argv: Sequence[str], args: argparse.Namespace, selected: runtime_locator.SelectedRuntime
-) -> list[str]:
-    removed = {"--releases-root", "--release", "--expected-revision", "--standards-root"}
-    if args.command == "doctor":
-        removed.add("--workspace")
-    projected = _without_options(raw_argv, removed)
-    projected.extend(["--standards-root", selected.plugin_root])
-    return projected
-
-
-def _effective_releases_root(args: argparse.Namespace) -> str | None:
-    """The releases root this invocation resolved from, as an absolute path.
-
-    Rule packs are located only through ``IDEV_STD_RELEASES_ROOT``; the
-    dispatch paths below export the value so a target Resolver, which never
-    sees ``--releases-root``, still finds ``<root>/packs``.
-    """
-    value = getattr(args, "releases_root", None) or os.environ.get(runtime_locator.RELEASES_ROOT_ENV)
-    return str(Path(value).resolve()) if value else None
-
-
-def _dispatch_collection_target(
-    raw_argv: Sequence[str], args: argparse.Namespace
-) -> int | None:
-    migration_target = bool(getattr(args, "migration_target", False))
-    if migration_target:
-        marker = os.environ.get(runtime_locator.DISPATCH_MARKER_ENV)
-        if (
-            marker
-            and args.standards_root
-            and Path(marker).resolve(strict=False) == Path(args.standards_root).resolve(strict=False)
-        ):
-            # Already dispatched to the migration target; this process is the
-            # target and validates its own root as a runtime release.
-            releases_root = _effective_releases_root(args)
-            if releases_root:
-                os.environ[runtime_locator.RELEASES_ROOT_ENV] = releases_root
-            return None
-        if not args.release or args.standards_root:
-            raise StandardsError(
-                "STANDARDS_SELECTION_CONFLICT",
-                "--migration-target requires --release and excludes --standards-root",
-            )
-    if not _collection_dispatch_applicable(args):
-        return None
-    if args.command == "probe" and not args.release and not args.standards_root:
-        binding = locate_workspace_binding(args.workspace)
-        if binding["binding_status"] == "UNBOUND":
-            if args.require_bound:
-                raise StandardsError(
-                    "WORKSPACE_NOT_BOUND",
-                    f"IDEV-STD binding is required but no standards.json was found from "
-                    f"{binding['workspace_search_start']}",
-                )
-            result = {
-                "command": "probe",
-                "binding_status": "UNBOUND",
-                "action": "BASELINE",
-                "workspace_search_start": str(binding["workspace_search_start"]),
-                "workspace_root": str(binding["workspace_root"]),
-                "manifest_path": None,
-                "managed_entry_files": [],
-            }
-            try:
-                validate_instance(
-                    result,
-                    PLUGIN_ROOT / "schemas" / "workspace-probe-output.schema.json",
-                    instance_name="workspace_probe_output",
-                )
-            except SchemaValidationError as exc:
-                raise StandardsError("WORKSPACE_PROBE_OUTPUT_INVALID", str(exc)) from exc
-            print(json.dumps(result, ensure_ascii=False, sort_keys=True))
-            return 0
-    if (
-        args.command in {"resolve", "load"}
-        and not args.release
-        and not args.standards_root
-        and locate_workspace_binding(getattr(args, "workspace", None))["binding_status"] == "UNBOUND"
-    ):
-        # No pin means there is no other revision to dispatch to. The release
-        # that was invoked is the one to answer with, so run it in process and
-        # let the baseline branch decide what it delivers. A caller that wants
-        # a specific runtime still passes --release.
-        return None
-    if args.command == "init" and args.apply and not args.expected_revision:
-        raise StandardsError(
-            "SESSION_VERIFICATION_INVALID",
-            "collection init --apply requires --expected-revision from preview",
-        )
-    try:
-        selected = runtime_locator.RuntimeLocator.resolve(
-            getattr(args, "workspace", None),
-            explicit_plugin_root=getattr(args, "standards_root", None),
-            releases_root=getattr(args, "releases_root", None),
-            requested_release=getattr(args, "release", None),
-            expected_revision=getattr(args, "expected_revision", None),
-            entry_mode="universal",
-            command_mode=args.command,
-            migration_target=migration_target,
-        )
-    except runtime_locator.LocatorError as exc:
-        raise StandardsError(exc.code, str(exc), exc.resolved_paths) from exc
-    releases_root = _effective_releases_root(args)
-    if not selected.dispatch_required:
-        args.standards_root = selected.plugin_root
-        if releases_root:
-            os.environ[runtime_locator.RELEASES_ROOT_ENV] = releases_root
-        return None
-    environment = os.environ.copy()
-    environment[runtime_locator.DISPATCH_MARKER_ENV] = selected.plugin_root
-    if releases_root:
-        environment[runtime_locator.RELEASES_ROOT_ENV] = releases_root
-    completed = subprocess.run(
-        [sys.executable, selected.resolver_path, *_target_argv(raw_argv, args, selected)],
-        env=environment,
-        check=False,
-    )
-    return completed.returncode
-
-
 def main(argv: Sequence[str] | None = None) -> int:
     raw_argv = list(argv) if argv is not None else sys.argv[1:]
     args = build_parser().parse_args(raw_argv)
     try:
-        if args.command == "init" and getattr(args, "migration_target", False):
-            # A migration target is never an arbitrary checkout: it always gets
-            # the clean, detached, self-contained check of consumer mode, even
-            # when the caller forgot the flag.
-            args.consumer_mode = True
         _preflight_task_argument_shape(getattr(args, "task", None))
-        dispatched = _dispatch_collection_target(raw_argv, args)
-        if dispatched is not None:
-            return dispatched
         consumer_requested = bool(
             getattr(args, "consumer_mode", False)
             or getattr(args, "bootstrap_source", False)
             or (args.command == "doctor" and getattr(args, "consumer", False))
-            or (
-                args.command == "skill-shims"
-                and (
-                    getattr(args, "apply", False)
-                    or getattr(args, "skill_shim_operation", None) == "verify"
-                )
-            )
         )
         if consumer_requested:
             selected_root = (
@@ -3840,52 +3421,20 @@ def main(argv: Sequence[str] | None = None) -> int:
                 args.profile,
                 args.agent,
                 args.standards_root,
-                args.pin_current_revision,
                 args.apply,
                 args.consumer_mode,
-                pin_release=getattr(args, "pin_release", False),
                 rule_pack=getattr(args, "rule_pack", None),
+                expected_revision=getattr(args, "expected_revision", None),
             )
-        elif args.command == "pack-diff":
-            result = pack_diff(args.from_dir, args.to_dir, args.standards_root)
-        elif args.command == "pin":
-            if args.releases_root:
-                releases_root = Path(args.releases_root)
-                if not releases_root.is_absolute():
-                    raise StandardsError(
-                        "STANDARDS_RELEASES_ROOT_MISSING", f"releases root must be absolute: {args.releases_root}"
-                    )
-                os.environ[runtime_locator.RELEASES_ROOT_ENV] = str(releases_root.resolve())
-            result = pin_workspace(
-                args.workspace, args.standards_root, args.release, args.expected_revision,
-                args.profile, args.rule_pack, args.apply,
+        elif args.command == "pack-use":
+            result = pack_use_workspace(
+                args.workspace,
+                args.profile,
+                args.rule_pack,
+                args.standards_root,
+                args.apply,
+                args.consumer_mode,
             )
-        elif args.command == "skill-shims":
-            root = resolve_standards_root(args.standards_root)
-            revision, dirty, revision_source = _git_identity(root)
-            root_role = _git_root_role(root, revision_source)
-            catalog = validate_catalog(root)["catalog"]
-            try:
-                result = universal_skill_shims.manage(
-                    args.skill_shim_operation,
-                    args.scope,
-                    args.workspace,
-                    args.target,
-                    root,
-                    catalog["plugin_version"],
-                    root_role,
-                    dirty,
-                    getattr(args, "apply", False),
-                    adapter=getattr(args, "adapter", universal_skill_shims.DEFAULT_ADAPTER),
-                )
-            except universal_skill_shims.SkillShimError as exc:
-                raise StandardsError(exc.code, str(exc), exc.resolved_paths) from exc
-            except OSError as exc:
-                raise StandardsError(
-                    "SKILL_SHIM_IO_ERROR",
-                    str(exc),
-                    {"target": str(getattr(args, "target", "") or "")},
-                ) from exc
         elif args.command == "probe":
             result = probe_workspace(args.workspace, args.standards_root, args.require_bound)
         elif args.command == "resolve":
@@ -3975,33 +3524,6 @@ def main(argv: Sequence[str] | None = None) -> int:
             result = render_workspace(resolved, Path(args.output))
         elif args.command == "audit":
             result = audit_root(Path(args.root))
-        elif args.command == "pickup-status":
-            try:
-                # The shared Resolver entry must consume the same strict JCS-safe
-                # parser as the direct runtime-pickup CLI.  A parallel json.loads
-                # seam previously admitted NaN/Infinity and mapped invalid UTF-8
-                # to a different error code.
-                raw_layers = runtime_pickup.strict_json_loads(args.layers.read_bytes())
-                if not isinstance(raw_layers, list):
-                    raise ValueError("layers root must be an array")
-                result = runtime_pickup.pickup_status(
-                    expected_release=args.expected_release,
-                    adapter=args.adapter,
-                    layers=raw_layers,
-                )
-                _validate_consolidated_schema(
-                    result,
-                    PLUGIN_ROOT / "schemas" / "runtime-pickup-output.schema.json",
-                    "runtime_pickup_output",
-                )
-            except runtime_pickup.PickupError as exc:
-                raise StandardsError(exc.code, str(exc)) from exc
-            except SchemaValidationError as exc:
-                raise StandardsError("RUNTIME_PICKUP_OUTPUT_INVALID", str(exc)) from exc
-            except ValueError as exc:
-                raise StandardsError("RUNTIME_PICKUP_INPUT_INVALID", str(exc)) from exc
-            print(json.dumps(result, ensure_ascii=False, sort_keys=True, separators=(",", ":")))
-            return int(result["exit_code"])
         else:
             result = doctor(args.standards_root, args.consumer)
             if result["status"] != "PASS":

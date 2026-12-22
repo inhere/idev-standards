@@ -39,7 +39,8 @@ def _normalize(text: str, plugin: Path, workspace: Path) -> str:
     for path, token in ((workspace, "<WS>"), (plugin, "<ROOT>")):
         for form in {str(path), str(path.resolve()), path.as_posix(), path.resolve().as_posix()}:
             text = text.replace(form, token)
-    return text
+    # Normalize separator right after path tokens so Windows and POSIX match.
+    return text.replace("<WS>\\", "<WS>/").replace("<ROOT>\\", "<ROOT>/")
 
 
 def _case(plugin: Path, workspace: Path, tasks: list[str]) -> dict[str, object]:
@@ -50,7 +51,7 @@ def _case(plugin: Path, workspace: Path, tasks: list[str]) -> dict[str, object]:
     resources = []
     for item in agent["required_resources"]:
         entry = dict(item)
-        entry["path"] = _normalize(str(entry["path"]), plugin, workspace)
+        entry["path"] = _normalize(str(entry["path"]), plugin, workspace).replace("\\", "/")
         resources.append(entry)
     verify = resolver.resolve_workspace_response(
         workspace, tasks, root, consumer_mode=True, agent="claude", response="verify",
@@ -76,7 +77,7 @@ def _case(plugin: Path, workspace: Path, tasks: list[str]) -> dict[str, object]:
 def collect() -> dict[str, object]:
     observed: dict[str, object] = {}
     with mock.patch.dict(os.environ, {}, clear=False):
-        os.environ.pop("IDEV_STD_RELEASES_ROOT", None)
+        os.environ.pop("IDEV_STD_PACKS_ROOT", None)
         os.environ.pop("INHERE_DEV_STANDARDS_ROOT", None)
         with isolated_repository_with_plugin(PLUGIN_ROOT, "rule-pack-characterization", detached=True) as (_, plugin):
             for name in WORKSPACES:
