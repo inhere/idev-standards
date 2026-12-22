@@ -20,14 +20,14 @@
 - Runtime 根：`--runtime-root` > `IDEV_STD_RUNTIME_ROOT` > `config.json` 的 `runtime_root` > `$IDEV_STD_HOME/runtime` > `~/.idevstd/runtime`。
 - Packs 根：`IDEV_STD_PACKS_ROOT` > `$IDEV_STD_HOME/packs` > `~/.idevstd/packs`；规则包目录为 `<PacksRoot>/<name>`。
 
-`config.json` 允许 `python`、`runtime_root`、`core.source`、`packs.<name>.source`、`skills.targets`；旧键 `releases_root`、`default_release` 读取时忽略，由 `idevstd check` 输出清理 WARN。`--release` 与 `stable` 指针已废弃。
+`config.json` 允许 `python`、`runtime_root`、`core.source`、`packs.<name>.source`、`skills.targets`，未知键或类型错误报 `IDEV_STD_CONFIG_INVALID`。`--release` 与 `stable` 指针已废弃。
 
 ## 生命周期命令
 
 - `idevstd setup [--pack <url>] [--agent <list>] [--no-skills]`：首次初始化 `~/.idevstd`，安装内嵌最新 `runtime/`，可选登记并拉取 pack，全量安装 4 个 Skills 到目标 Agent 目录，最后运行 `check`。
 - `idevstd install [--from <dir>]`：安装或替换 `runtime/`（默认内嵌 bundle；`--from` 支持维护者从本地源码仓库安装），先 staging 校验再原子替换。
 - `idevstd update [--core-only | --packs-only | --skills-only]`：一站式更新 core、已登记 packs，并同步全部目标 Agent 目录的 Skills。
-- `idevstd skills install|sync|verify|uninstall [--agent <list>] [--target <dir>] [--force]`：Go 原生把 4 个自包含 Skill（跳过 `scripts/`）物理复制到目标 Agent skills 目录，并以目录根的 `.idevstd-skills.json` 清单校验所有权；首次运行自动接管旧 `.inhere-dev-standards-loader.json` shim；未受管的同名 `inhere-*` 目录按冲突拒写（`IDEV_STD_SKILL_INSTALL_CONFLICT`），只写清单内文件，不触碰用户其他 Skill。
+- `idevstd skills install|sync|verify|uninstall [--agent <list>] [--target <dir>] [--force]`：Go 原生把 4 个自包含 Skill（跳过 `scripts/`）物理复制到目标 Agent skills 目录，并以目录根的 `.idevstd-skills.json` 清单校验所有权；未受管的同名 `inhere-*` 目录按冲突拒写（`IDEV_STD_SKILL_INSTALL_CONFLICT`），只写清单内文件，不触碰用户其他 Skill。
 - `idevstd pack add|update|use|list`、`idevstd init`、`idevstd check`：管理规则包、初始化工作区与只读自检；`check` 逐项给出修复命令。
 
 先运行 `idevstd doctor --consumer --standards-root <runtime-plugin-root>`（等价于直接调用该 runtime 的 `standards.py doctor`）。consumer 对所有任务都要求 Git identity、clean tree、自包含真实 `.git` object database，以及 Resolver code root 与 standards root 一致。`source-checkout` 只用于中央维护；`unavailable` 或 linked/外部 object store 均不能消费。`--consumer-mode` 依然要求干净副本，防止开发态脏改动污染会话；已经加载的 conversation/context 不会自动替换，必须新加载并重做 session Gate。
