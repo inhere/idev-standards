@@ -15,7 +15,8 @@
 ## 核心亮点
 
 - **规则单一真源与语义 DELTA 加载**：规范正文只在 `references/` 维护。`idevstd load --delivery semantic` 以短 receipt（≤ 1,024 UTF-8 bytes）与单一 `payload.md` 按 `FULL | REUSED | DELTA` 交付，校验 `payload_sha256` 与阶段 fingerprint Gate，显著降低多轮会话的上下文开销。
-- **单版本 Runtime + 8 大 Agent 原生直装**：本机只保留一份最新 `~/.idevstd/runtime/` 与规则包副本，Go 原生安装器把 4 个自包含 Skill 物理同步到 `.agents`、`.claude`、`.codex`、`.cursor`、`.kimi-code`、`.suga`、`.pi`、`.gemini` 的 `skills/` 目录，并用 `.idevstd-skills.json` 校验文件 `sha256`。
+- **4 个场景化工作流 Skill（按需路由）**：把长、低频且带模板与门禁的研发流程抽成独立 Skill——`inhere-load-standards`（绑定探测与加载诊断）、`inhere-doc-workflow`（前置澄清 Grill、设计/计划/评审/Runbook 与人工 Gate）、`inhere-run-supmode`（推荐干净上下文委派的受监督多阶段实施与完成前黑盒核对）、`inhere-create-handoff`（跨会话脱敏交接）；日常对话保持轻盈，触发场景再精准载入。
+- **单版本 Runtime + 8 大 Agent 原生直装**：本机只保留一份最新 `~/.idevstd/runtime/` 与规则包副本，Go 原生安装器把这 4 个自包含 Skill 物理同步到 `.agents`、`.claude`、`.codex`、`.cursor`、`.kimi-code`、`.suga`、`.pi`、`.gemini` 的 `skills/` 目录，并用 `.idevstd-skills.json` 校验文件 `sha256`。
 - **规则即 Lint 与自动门禁**：通过 `idevstd-check` JSON 块声明式执行规则检查，内置 Go 结构规则（`GR104` / `GR107` / `GR109`）、`SR1206` Commit 风格、`SR1103` 文档结构与 `SR1301` 高置信私钥/密钥扫描，配合 `idevstd hooks --git` 自动接入 `pre-commit` / `commit-msg`。
 - **外部规则包（轻量核心）**：核心仓库只保留通用规范；领域/团队规则放在独立 Git 仓库中，按 `<pack>:<profile>` 组合使用，并通过 `core_min` 声明最低核心版本。
 
