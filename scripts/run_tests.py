@@ -32,6 +32,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -152,10 +153,8 @@ def main() -> int:
     log_dir.mkdir(parents=True, exist_ok=True)
     home = log_dir / "idev-std-home"
     home.mkdir(exist_ok=True)
-    tmp_dir = REPO / "tmp" / "_t"
-    if tmp_dir.exists():
-        _remove_tree(tmp_dir)
-    tmp_dir.mkdir(parents=True, exist_ok=True)
+    # Resolve Windows 8.3 short paths (e.g. RUNNER~1 -> runneradmin) while staying outside the repo.
+    tmp_dir = Path(tempfile.gettempdir()).resolve()
     environment = isolated_environment(home, tmp_dir)
 
     results: list[tuple[str, int, float, str]] = []
@@ -183,11 +182,6 @@ def main() -> int:
         print(f"--- tail of {rel} ---\n{tail}")
     print(f"{total} tests in {len(results)} files, {len(failures)} failing; "
           f"snapshot {prepared:.1f}s, total {time.monotonic() - started:.1f}s; logs {log_dir.relative_to(REPO)}")
-    if tmp_dir.exists():
-        try:
-            _remove_tree(tmp_dir)
-        except OSError:
-            pass
     if not args.in_place and not args.keep:
         try:
             _remove_tree(root)
