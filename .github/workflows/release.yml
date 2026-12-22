@@ -65,7 +65,9 @@ jobs:
           fi
 
       - name: Validate project
-        run: python plugins/inhere-dev-standards/scripts/validate_project.py --format json
+        run: |
+          git symbolic-ref -q HEAD >/dev/null || git checkout -B "release-${VERSION}"
+          python plugins/inhere-dev-standards/scripts/validate_project.py --format json
 
       - name: Build release archives
         run: bash scripts/build-idevstd.sh --bundle-tag "${RELEASE_TAG}" --archive

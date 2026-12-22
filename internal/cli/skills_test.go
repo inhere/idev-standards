@@ -285,12 +285,14 @@ func TestSkillsConfigAndExplicitAgentOverrideAndDedupe(t *testing.T) {
 		t.Fatalf("unexpected deduped labels: %+v", rep.Targets)
 	}
 
-	// Windows case-insensitive dedupe keeps first label.
-	winTargets, err := resolveSkillTargetsWithHome(`C:\Users\Alice`, "windows", nil, nil, []string{`C:\Skills\One`, `c:\skills\one`})
+	// Windows case-insensitive dedupe keeps first label (use host-absolute paths so this runs on Linux/macOS too).
+	upperTarget := filepath.Join(t.TempDir(), "Skills", "One")
+	lowerTarget := strings.ToLower(upperTarget)
+	winTargets, err := resolveSkillTargetsWithHome(f.home, "windows", nil, nil, []string{upperTarget, lowerTarget})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(winTargets) != 1 || winTargets[0].Label != `C:\Skills\One` {
+	if len(winTargets) != 1 || winTargets[0].Label != upperTarget {
 		t.Fatalf("expected case-insensitive dedupe keeping first label, got %+v", winTargets)
 	}
 

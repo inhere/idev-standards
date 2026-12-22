@@ -47,7 +47,9 @@ jobs:
         run: go test ./cmd/... ./internal/...
 
       - name: Validate project
-        run: python plugins/inhere-dev-standards/scripts/validate_project.py --format json
+        run: |
+          git symbolic-ref -q HEAD >/dev/null || git checkout -B ci-head
+          python plugins/inhere-dev-standards/scripts/validate_project.py --format json
 
       - name: Run plugin tests
         run: python scripts/run_tests.py --in-place
