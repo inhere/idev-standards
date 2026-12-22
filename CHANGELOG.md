@@ -7,6 +7,8 @@
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-22
+
 ### 新增
 
 - `SR1301` 安全密钥扫描 Lint 规则：以 `idevstd-check`（`error`）检测高置信私钥头与常见凭据前缀（AKIA、GitHub token 等），排除测试、testdata、文档与 Markdown 文件。
