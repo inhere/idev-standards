@@ -1,7 +1,7 @@
 # Session 复用合同
 
 本合同只管理当前上下文的 semantic delivery 驻留提示，不是规则真源；交付必须来自 canonical Loader
-所在的同一 Git-backed clean runtime release。
+所在的本机唯一 clean runtime（`~/.idevstd/runtime/` 或 `IDEV_STD_RUNTIME_ROOT`）。
 
 ## 阶段复核
 

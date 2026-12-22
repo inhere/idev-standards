@@ -23,10 +23,14 @@ If a required capability is unavailable or cannot be verified, fail the affected
 - `universal` is the canonical capability Adapter for Codex, Kimi, Pi, and other
   products that consume `AGENTS.md + .agents/skills`; `codex`, `kimi`, and `pi`
   are aliases and must not change Rules, required Skills, exceptions, or fingerprint.
-- The workspace `AGENTS.md` managed block is the correctness entry. An optional
-  workspace/user `.agents/skills/inhere-load-standards` shim improves discovery only.
-- The shim routes to the active runtime release's canonical Loader. It never carries
-  Rules, other Workflow Skills, a fixed revision, or a physical release path.
+- The workspace `AGENTS.md` managed block is the correctness entry. `idevstd skills`
+  physically installs all four self-contained Skills (`inhere-load-standards`,
+  `inhere-doc-workflow`, `inhere-run-supmode`, `inhere-create-handoff`) into
+  `~/.agents/skills` and the other target Agent skill directories, skipping each
+  Skill's `scripts/`; there is no shim or fixed release path.
+- Installed Skills call `idevstd load` and `idevstd script <name>` for every
+  executable action; the single runtime at `~/.idevstd/runtime/` owns scripts, rules,
+  and schemas.
 - Semantic delivery emits one payload file; a hash mismatch or partial read means
   no downgrade and no resident identity.
 - Kimi Code `0.28.1` exposed `--skills-dir` when checked on 2026-07-28. This is a
@@ -37,8 +41,9 @@ If a required capability is unavailable or cannot be verified, fail the affected
 
 - The Plugin manifest exposes Skills from `./skills/`.
 - Core routes use explicit `$inhere-*` Skill names.
-- Resolver requests using `agent=codex` normalize to the `universal` Adapter; the
-  Codex Plugin remains a Codex-specific discovery and distribution surface.
+- `idevstd skills` installs the same four Skills directly into `~/.codex/skills`, so
+  consumption no longer depends on the Plugin marketplace cache.
+- Resolver requests using `agent=codex` normalize to the `universal` Adapter.
 - Plugin installation, marketplace registration, cachebusting, and reinstall are separate authorized operations; the standards Resolver does not perform them.
 
 ### Claude Adapter
@@ -46,48 +51,43 @@ If a required capability is unavailable or cannot be verified, fail the affected
 Claude does not rely on reading the Codex manifest or automatic Skill discovery. The workspace `CLAUDE.md` Bootstrap must:
 
 1. read the nearest `standards.json`;
-2. call the central Loader `load` command with workspace, the finite task classes that apply to the current request, and `agent=claude`; the CLI verifies every resource hash and emits one verified semantic payload;
+2. call `idevstd load` with workspace, the finite task classes that apply to the current request, and `agent=claude`; the CLI verifies every resource hash and emits one verified semantic payload;
 3. check both process exit status and the stable JSON error code;
 4. read the emitted payload completely and verify the receipt's `payload_sha256`;
 5. apply the delivered rule overlays and verify `session_fingerprint` before each mutating stage;
 6. fail closed when a required resource is missing, a route does not match, or the fingerprint changes.
 
 A hash mismatch, corrupt payload, or partial read has no downgrade and cannot establish resident state.
-Source, runtime promotion, Adapter refresh with a fresh Process, and workspace adoption are separate
-evidence gates.
+`idevstd skills` installs the four self-contained Skills directly into `~/.claude/skills`.
 
 Catalog name-to-path mapping is the Claude equivalent of Codex `$skill-name` routing.
 
 ### Docker Claude
 
-The image must contain the fixed Bootstrap Locator Adapter at
-`/opt/idev-std-bootstrap/runtime_locator.py`. Build that Adapter from the Plugin
-root using the canonical `skills/inhere-load-standards/scripts/runtime_locator.py`;
-do not copy a second implementation or a full Resolver into the image. The
-release-independent PATH entry `idevstd` (built from `cmd/idevstd`) may be
-added at `/opt/idev-std-bootstrap/idevstd`; it only routes to the selected
-release's own Locator and Loader.
-
-Mount the runtime release collection read-only at `/opt/idev-std-releases` and set:
+The image needs only the `idevstd` binary in `PATH`; it no longer embeds a Bootstrap
+Adapter or Locator. Mount the host runtime read-only at `/opt/idev-std/runtime`
+(optionally mount `~/.idevstd/packs` at `/opt/idev-std/packs`) and set:
 
 ```text
-IDEV_STD_RELEASES_ROOT=/opt/idev-std-releases
+IDEV_STD_RUNTIME_ROOT=/opt/idev-std/runtime
+IDEV_STD_PACKS_ROOT=/opt/idev-std/packs
 ```
 
-Each pure-SemVer child selected by the workspace pin must be a complete runtime
-repository, including its `.git` object database. Universal selection starts
-with `idevstd locate --workspace /workspace`, or `python3
-/opt/idev-std-bootstrap/runtime_locator.py select --workspace /workspace --entry
-universal` when the binary is absent; Trusted mode starts with `idevstd trusted`
-or the same Adapter's `exec-trusted` command. The selected release's full Loader or Trusted Launcher
-then owns schema, Resolver, compatibility, Git provenance, and evidence.
+The mounted runtime must be a complete clean runtime repository, including its `.git`
+object database. Universal selection starts with `idevstd load --delivery semantic
+--agent universal --workspace /workspace`; Claude uses `--agent claude`. The runtime's
+own Loader then owns schema, Resolver, Git provenance, and delivery.
 
-A caller that can mount only one release may continue to use the exact
-`INHERE_DEV_STANDARDS_ROOT` compatibility mode. Exact mode does not turn the
-image Adapter or mount path into revision truth and must match the workspace pin.
+Do not mount a development source checkout as the runtime. Mount the caller's
+workspace separately at its normal development path. Resolver output and other
+inspectable artifacts must go to the workspace's `tmp/idev-std/`, never to the
+read-only runtime mount or container system `/tmp`.
 
-Mount the caller's workspace separately at its normal development path. Resolver output and other inspectable artifacts must go to the workspace's `tmp/idev-std/`, never to the read-only Plugin mount or container system `/tmp`.
+Do not pass Windows host paths to container Claude. The Resolver must emit
+container-visible paths. Adapter acceptance evidence records the Agent/container/Python
+versions, actual bind mounts, Resolver command and exit code, required files, and
+session fingerprint. Automatic Skill discovery is not a v1 prerequisite.
 
-Do not pass Windows host paths to container Claude. The Resolver must emit container-visible paths. Adapter acceptance evidence records the Agent/container/Python versions, actual bind mounts, Resolver command and exit code, required files, and session fingerprint. Automatic Skill discovery is not a v1 prerequisite.
-
-The reusable Compose merge fragment is `templates/docker-compose.readonly.mount.yml`; it intentionally does not invent an image, command, credential source, or container lifecycle policy. The focused image fixture is `scripts/tests/fixtures/runtime-locator-image/Dockerfile`, whose build context is the Plugin root.
+The reusable Compose merge fragment is `templates/docker-compose.readonly.mount.yml`;
+it intentionally does not invent an image, command, credential source, or container
+lifecycle policy.

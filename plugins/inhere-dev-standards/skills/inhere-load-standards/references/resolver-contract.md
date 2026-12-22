@@ -2,15 +2,15 @@
 
 ## 接口
 
-`scripts/standards.py` 是仅使用 Python 3.11+ 标准库的 CLI，固定提供十个命令：
-`probe`、`init`、`skill-shims`、`resolve`、`load`、`validate`、`render`、`audit`、`doctor` 和 `pickup-status`。
+`scripts/standards.py` 是仅使用 Python 3.11+ 标准库的 CLI，固定提供九个命令：
+`probe`、`init`、`pack-use`、`resolve`、`load`、`validate`、`render`、`audit` 和 `doctor`。
 成功时机器输出为单个 JSON 对象。失败时返回非零退出码，并输出包含稳定
 `code`、`message` 和 `resolved_paths` 的单个 JSON 对象。
 
 有限任务分类为 `explain`、`diagnose`、`bugfix`、`design`、`plan`、`implement`、`test`、
 `review`、`git`、`database`、`deploy`、`hardware`、`handoff` 和
 `unknown`。`diagnose` 只读，`bugfix` 属于 mutating intent；复合任务使用模块并集。`router-gates` 始终加载。未知的修改意图返回
-`TASK_CLASS_UNSAFE_UNKNOWN`。CLI 的 `--task` 是有限 task class/alias 标识，不接受用户原始自然语言；自然语言请求必须留在 prompt 中。任一 token 未知（即使同时有有效 class/alias）都返回 `TASK_CLASS_UNSAFE_UNKNOWN`，消息列出全部 class 与 alias，并提示讨论/问答用 `explain`；不静默丢弃，以免少加载规则。CLI 遇到未知参数（如 `--task-class`）时，argparse 错误后追加一行 `--task <class>` 用法提示，退出码不变。Loader 在 collection dispatch 前先拒绝包含空白、非 ASCII 或其他不符合 task ID 形状的值，并返回一个恢复提示；随后 Resolver 再按 Catalog alias 做完整规范化和未知值校验。
+`TASK_CLASS_UNSAFE_UNKNOWN`。CLI 的 `--task` 是有限 task class/alias 标识，不接受用户原始自然语言；自然语言请求必须留在 prompt 中。任一 token 未知（即使同时有有效 class/alias）都返回 `TASK_CLASS_UNSAFE_UNKNOWN`，消息列出全部 class 与 alias，并提示讨论/问答用 `explain`；不静默丢弃，以免少加载规则。CLI 遇到未知参数（如 `--task-class`）时，argparse 错误后追加一行 `--task <class>` 用法提示，退出码不变。Loader 在 dispatch 前先拒绝包含空白、非 ASCII 或其他不符合 task ID 形状的值，并返回一个恢复提示；随后 Resolver 再按 Catalog alias 做完整规范化和未知值校验。
 
 Catalog 顶层 `task_aliases` 是 raw task 规范化的唯一机器真源：`problem-analysis|problem_analysis|diagnosis|analysis -> diagnose`、
 `inspect -> diagnose`、`bug-fix|bug_fix|fix -> bugfix`、`explanation|read-only -> explain`、
@@ -21,20 +21,15 @@ Task Set 按中央 taxonomy order 只服务 scope、module、rule 和 reminder �
 
 ## 双入口边界
 
-固定 `runtime_locator.py` 只做 Bootstrap Parse、runtime selection 和目标 entry dispatch，不选择 Profile/rules/exceptions，也不生成可信 session fingerprint。正常 bound consumer 以 `IDEV_STD_RELEASES_ROOT + standards.json.standards_release` 选择 `{releases-root}/{strict-semver}/plugins/inhere-dev-standards`；exact `--standards-root` / `INHERE_DEV_STANDARDS_ROOT` 只用于兼容、诊断或同 pin recovery。Locator 选中后必须运行目标 release 自己的完整 Loader/Resolver 或 Trusted Launcher，禁止由 outer/discovery 代码跨 revision 解释目标 Catalog/schema。PATH 入口 `idevstd` 只是该固定 Locator 的 dispatcher：子命令与 `standards.py` 一一对应、参数与退出码原样透传，不参与 Profile/rule 选择，也不生成 fingerprint。
+PATH 入口 `idevstd` 直接把子命令派发到本机唯一 runtime 的 `standards.py`：子命令与 `standards.py` 一一对应、参数与退出码原样透传，不参与 Profile/rule 选择，也不生成 fingerprint。`idevstd` 不经过 Locator 二次启动，不选择或校验多版本 release。
 
-Resolver 仍是 `autonomous_resolver` 与 `trusted_launcher` 的唯一规则选择真源。trusted launcher 只能显式消费 `--response full` 的现有 `resolver-output/v1`，不得复制 Profile、module、Skill route、exception 或 fingerprint 算法，也不得改变返回顺序。collection dispatch 必须早于 compatibility 读取和 evidence 目录创建；target launcher 必须以 consumer mode 调用同 release Resolver，并验证 Resolver exit 0、完整 central revision、`standards_identity_source=git`、`standards_root_role=runtime-release`、`consumer_mode=true`、`standards_dirty=false`、workspace/task/agent 输入、fingerprint 与输入 hash；失败后不得重试第二套解析器或自动回退 autonomous。
-
-trusted bundle、manifest 和 evidence 只是在 Resolver 输出外增加 content/transport attestation，不进入 Resolver fingerprint，也不改变 `effective_rules`。bundle 中的 manifest binding digest对 `prompt_sha256` 与 Claude argv digest 做明确归零，以打破 prompt包含bundle而bundle引用manifest的递归；prompt 经 stdin 传入，其确切字节与完整固定 argv 另由 evidence index逐字节绑定。
+Resolver 是规则选择的唯一真源。它不提供 trusted launcher 或多版本 collection dispatch；outer 代码不得跨 revision 解释另一份 Catalog/schema。显式 `--standards-root` 与 `INHERE_DEV_STANDARDS_ROOT` 是维护或诊断用的 exact Plugin root；正常 consumer 使用由 `--runtime-root`/`IDEV_STD_RUNTIME_ROOT`/`config.json` 的 `runtime_root`/`$IDEV_STD_HOME/runtime`/`~/.idevstd/runtime` 解析出的唯一 runtime。
 
 ## 解析
 
-workspace-aware consumer 先执行 selection contract `inhere-dev-standards://runtime-selection/v1`：显式 `--standards-root` 与 `INHERE_DEV_STANDARDS_ROOT` 是 exact Plugin root；否则使用显式 `--releases-root` 或 `IDEV_STD_RELEASES_ROOT` 集合根，并从最近的有效 workspace manifest 读取 strict SemVer `standards_release`。未绑定调用必须显式提供 `--release`。显式 exact 与 collection/release 输入冲突返回 `STANDARDS_SELECTION_CONFLICT`；任一显式无效输入都不得 fallback。
+workspace-aware consumer 只传 `--workspace`；runtime 由 `idevstd` 与 Resolver 共用的单版本优先级解析（`--runtime-root`/`--standards-root` > `IDEV_STD_RUNTIME_ROOT`/`INHERE_DEV_STANDARDS_ROOT` > `config.json` 的 `runtime_root` > `$IDEV_STD_HOME/runtime` > `~/.idevstd/runtime`），`standards.json` 不再 pin 版本或 revision。显式 exact root 供维护/诊断/兼容/recovery 使用，显式无效输入不得 fallback。
 
-consumer 只传 `--workspace`；manifest + `IDEV_STD_RELEASES_ROOT` 选 runtime；exact root
-供维护/诊断/兼容/recovery/shim 使用。
-
-Locator 校验 absolute/containment/reparse safety、Plugin manifest、Catalog、required entries、目录 release 与 Plugin/Catalog version、Git HEAD/revision、clean detached self-contained runtime role和目标 entry origin。workspace-aware `probe|resolve|load|render|workspace validate|doctor --consumer|init|skill-shims` 将 outer-only collection 参数消费后投影为目标 release 支持的 exact-root argv，并原样透传目标 stdout、stderr 与 exit code。catalog-only validate/audit 继续保持 source/exact 语义。
+Resolver 校验 absolute/containment/reparse safety、Plugin manifest、Catalog、required entries、Plugin/Catalog version、Git HEAD/revision 与 clean detached self-contained runtime role。各子命令原样透传 stdout、stderr 与 exit code；catalog-only validate/audit 继续保持 source/exact 语义。
 
 `probe` 先查找最近祖先目录中的 `standards.json`，同时检查路径链上的 IDEV-STD
 managed bootstrap marker。普通无 manifest/marker 目录返回 `UNBOUND/BASELINE`；marker
@@ -134,12 +129,9 @@ Resolver 根据完整 Git provenance 报告三种 `standards_root_role`：
 source checkout 返回 `STANDARDS_RELEASE_REQUIRED`，detached release 内容漂移返回
 `STANDARDS_DIRTY`。
 
-consumer CLI 还必须由所选 runtime release 内的 `standards.py` 执行；discovery cache
-中的 Loader 只能定位该脚本，不得跨 revision 解析另一 release 的 Catalog/rules。
-Resolver 代码根与 `--standards-root` 不同返回 `STANDARDS_RELEASE_REQUIRED`。
-`standards.json` 不记录物理 standards root；它只记录 `standards_release` 与可选
-`standards_revision`。正常物理路径由 `IDEV_STD_RELEASES_ROOT` 拼接 release 选择；
-`INHERE_DEV_STANDARDS_ROOT` 不参与 collection 拼接，只是 exact compatibility/recovery。
+consumer CLI 还必须由唯一 runtime 内的 `standards.py` 执行；不得跨 revision 解析另一份 Catalog/rules。
+Resolver 代码根与选中的 runtime root 不同返回 `STANDARDS_RELEASE_REQUIRED`。
+`standards.json` 不记录物理 standards root，也不再记录版本或 revision；旧 `standards_release`/`standards_revision` 读取时忽略。正常物理路径由单一 runtime 根与 `<packs-root>/<name>` 决定；`INHERE_DEV_STANDARDS_ROOT` 只是 exact compatibility/recovery。
 
 非 consumer 的 source mode 仅用于中央规范维护和诊断，保留既有语义：只读任务可在
 dirty 时返回 warning，修改型任务仍以 `STANDARDS_DIRTY` fail closed。源码仓 dirty
@@ -204,28 +196,23 @@ source scope 时仍有歧义，不得自动改写。
 
 ## 规则包
 
-工作区可以 pin 一个外部规则包，只能新增规则模块与 Profile，不能覆盖、排除或修改核心规则、
+工作区可以声明一个外部规则包，只能新增规则模块与 Profile，不能覆盖、排除或修改核心规则、
 路由、Gate、Skill 与 exceptions 政策。
 
-- manifest：`rule_pack: {name, release, revision}`；`profiles` 中 `<pack>:<id>` 引用包 Profile，
-  前缀必须等于 `rule_pack.name`。包 Profile 的 `extends` 只能是核心 Profile，`modules` 只能是本包模块。
-  `rule_pack` 与包 Profile 由 adopt 写入，`init` 不接受 `<pack>:`。
-- 位置：包在 `<releases-root>/packs/<name>/<release>`。releases root 取 `IDEV_STD_RELEASES_ROOT`；
-  未设置且没有 exact root（`--standards-root`/`INHERE_DEV_STANDARDS_ROOT`）时，按与 `idevstd` 相同的顺序回落：
-  配置 `releases_root`（`IDEV_STD_CONFIG` > `$IDEV_STD_HOME/config.json` > 旧 `~/.config/idev-std/config.json`）>
-  `$IDEV_STD_HOME/releases` > `~/.idevstd/releases`（内置默认目录存在才生效）。
-  `standards.py` 消费 `--releases-root` 时把绝对路径导出到该变量。
+- manifest：`rule_pack` 为包名字符串（兼容旧对象 `{name, release?, revision?}`，只取 `name` 并忽略 `release`/`revision`）；`profiles` 中 `<pack>:<id>` 引用包 Profile，
+  前缀必须等于包名。包 Profile 的 `extends` 只能是核心 Profile，`modules` 只能是本包模块。
+  `rule_pack` 与包 Profile 由 `idevstd pack use` 写入，`init` 不接受已有包前缀。
+- 位置：包固定在 `<packs-root>/<name>`；packs root 取 `IDEV_STD_PACKS_ROOT` > `$IDEV_STD_HOME/packs` >
+  `~/.idevstd/packs`，Go 与 Resolver 使用同一规则。
 - 包仓库：根目录 `rule-pack.json`（`schemas/rule-pack.schema.json`），`rule_namespace` 限
   `SR/GR/JR/FR/PR`，`load_for` 不含 `baseline`/`all`；每个模块至少一条规则，包内与核心的当前规则 ID
   都不得重复（带 scope 的 legacy alias 可以重合）；包内文件不得含 `$inhere-*` 路由提及或 payload 段落标记。
-- 身份：与 runtime 同级——包必须是自身仓库根、HEAD 等于 pin revision；consumer 或修改任务要求干净；
-  consumer 还要求 detached、self-contained。非 consumer 只读任务的 dirty 只告警。
+- 身份：与 runtime 同级——包必须是自身仓库根，consumer 或修改任务要求干净，
+  consumer 还要求 detached、self-contained；不再比对版本或 revision pin。非 consumer 只读任务的 dirty 只告警。
 - 交付：包模块排在核心模块之后，命名 `pack:<name>/<module>`；资源 kind `pack_rule`、路径
   `pack/<name>/references/...`；fingerprint 文件键 `pack/<name>/...`，并含包身份；full 响应增
   `rule_pack` 与 `pack_rule_files`。semantic payload 在第一个包规则前插入 `pack_notice`
   伪资源，说明与核心规则冲突时以核心为准；它与 overlay 一样进入 delta 和 delivery_id。
-- trusted 模式不支持规则包：manifest 含 `rule_pack`/`<pack>:`，或 Resolver 输出含包，均返回
-  `TRUSTED_RULE_PACK_UNSUPPORTED`。
 - 发布前用目标核心版本校验：`standards.py validate --rule-pack <dir> --consumer-mode`。
 
 ## 受管渲染与审计
@@ -241,11 +228,7 @@ snapshot、approval ledger 和 sibling repository 扫描不再属于 Loader 或 
 
 ## 稳定错误码
 
-v1 稳定集合包括 `STANDARDS_ROOT_MISSING`、`STANDARDS_RELEASES_ROOT_MISSING`、
-`STANDARDS_RELEASE_PIN_REQUIRED`、`STANDARDS_SELECTION_CONFLICT`、
-`STANDARDS_RUNTIME_NOT_FOUND`、`STANDARDS_RUNTIME_PATH_UNSAFE`、
-`STANDARDS_RUNTIME_VERSION_MISMATCH`、`STANDARDS_ENTRYPOINT_MISMATCH`、
-`STANDARDS_DISPATCH_LOOP`、`CATALOG_INVALID`、
+v1 稳定集合包括 `STANDARDS_ROOT_MISSING`、`CATALOG_INVALID`、
 `PROFILE_INVALID`、`PROFILE_CYCLE`、`WORKSPACE_MANIFEST_INVALID`、
 `WORKSPACE_NOT_BOUND`、`WORKSPACE_BINDING_BROKEN`、`WORKSPACE_PROBE_OUTPUT_INVALID`、
 `REQUIRED_RULE_FILE_MISSING`、`REQUIRED_SKILL_MISSING`、
@@ -257,11 +240,10 @@ v1 稳定集合包括 `STANDARDS_ROOT_MISSING`、`STANDARDS_RELEASES_ROOT_MISSIN
 `UNSAFE_PATH`、`RENDER_TARGET_UNMANAGED`、`REVISION_UNAVAILABLE`、
 `CONTEXT_DELIVERY_INVALID`、`CONTEXT_DELIVERY_IO_ERROR`。
 
-规则包错误码与唯一恢复动作：`RULE_PACK_MISSING`——把已发布的包放到
-`<releases-root>/packs/<name>/<release>`（包发布需单独授权）；`RULE_PACK_IDENTITY_MISMATCH`——
-把包目录恢复为已发布的 revision；`RULE_PACK_INVALID`——按 `validate --rule-pack` 输出修包并发布新版本。
+规则包错误码与唯一恢复动作：`RULE_PACK_MISSING`——运行 `idevstd pack update <name>`
+拉取已发布的包；`RULE_PACK_INVALID`——按 `validate --rule-pack` 输出修包并发布新版本。
 `RULE_PACK_CORE_TOO_OLD`——包的可选 `core_min`（`x.y.z`）高于所用核心版本，改用不低于 `core_min` 的核心
-（`validate --rule-pack` 与 promotion `--pack` 同样以此码失败）。不含该字段的旧核心其 schema 拒绝未知字段，
+（`idevstd update` 或 `validate --rule-pack` 同样以此码失败）。不含该字段的旧核心其 schema 拒绝未知字段，
 带 `core_min` 的包只能由支持该字段的核心验证与加载。
 
 本地规则：manifest 可选字段 `local_rules`（工作区相对路径数组，校验同 `local_context`）。文件只能定义 `LR` 编号的规则，

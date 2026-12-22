@@ -45,7 +45,7 @@ commit/push/deploy 权限。恢复后的会话必须重新读取当前规则并�
 校验已渲染的文件，或 gofer/Beads memory 内容的临时渲染：
 
 ```text
-python scripts/validate_handoff.py <handoff-path>
+idevstd script validate_handoff <handoff-path>
 ```
 
 持久化前解决全部 finding。然后返回简短的恢复提示，说明保存目标和下个会话的

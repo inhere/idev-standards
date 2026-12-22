@@ -1,15 +1,48 @@
 # Runtime Consumer
 
-仅在定位 runtime root、运行 consumer doctor 或配置 Docker 时读取本文件。PATH 入口 `idevstd` 是等价的 managed Bootstrap Adapter：它只定位 releases root、工作区 pin 与 Python 解释器，然后 exec 所选 release 自己的 `runtime_locator.py select` 与 `standards.py`，子命令与 Loader 一一对应，不核对 release 身份、不解析 Profile。二进制放在宿主已有的 PATH 工具目录（Docker 为 `/opt/idev-std-bootstrap/idevstd`），不新增 PATH 项，版本独立于 release；无绑定目录按配置键 `default_release`（默认 `stable`）选择 runtime，`stable` 由 releases root 下的 `stable` 指针文件解析，该指针只能由发版流程的 `release_flow promote-stable` 写入，绝不扫描最高版本；`--release` 仅 `locate|which|doctor|pickup-status|validate` 接受。二进制缺失或返回 `IDEV_STD_*`/`LOCATOR_DISPATCH_FAILED` 时，唯一恢复动作是直接运行 managed Locator。正常 bound workspace consumer 使用 `IDEV_STD_RELEASES_ROOT` 集合根与 `standards.json.standards_release` 选择 `{releases-root}/{strict-semver}/plugins/inhere-dev-standards`。显式 `--standards-root` 与 `INHERE_DEV_STANDARDS_ROOT` 都是 exact Plugin root，只用于中央维护、显式诊断、单 release 兼容或同 pin physical recovery；显式无效输入不得 fallback。未绑定 collection 调用必须显式给出 `--release`，不得扫描最高版本。
+仅在定位 runtime root、运行 consumer doctor、更新本机 runtime/规则包或配置 Docker 时读取本文件。PATH 入口 `idevstd` 直接派发到本机唯一的 runtime，不再经过 Locator 二次启动，也不核对 release 身份或解析 Profile。二进制放在宿主已有的 PATH 工具目录（Docker 镜像内同样提供 `idevstd`），不新增 PATH 项。
 
-先用所选 release 自己的 Resolver 执行 `idevstd doctor --consumer --standards-root <release-plugin-root>`（等价于直接调用该 release 的 `standards.py doctor`）。consumer 对所有任务都要求 Git identity、detached `runtime-release`、clean tree、自包含真实 `.git` object database，以及 Resolver code root 与 standards root 属于同一 release。`source-checkout` 只用于中央维护；`unavailable` 或 linked/外部 object store 均不能消费。cache/shim 只能发现 release，不能读取另一 revision。
+## 单版本目录布局
 
-collection 下 canonical release 目录必须是严格 SemVer，形如 `<major>.<minor>.<patch>/`；Locator 仍会逐项核对目录版本、Plugin/Catalog version、Git revision、root role、required entries 和 entry origin，绝不只凭目录名信任身份。legacy 或 recovery checkout 可以保留其他人类可读名称，但只能通过 exact root 选择，不进入正常 collection pin 解析。
+本机只保留一份最新核心 runtime 与每个规则包一份最新副本：
 
-Docker collection 模式必须把整个 releases root 只读挂载到 `/opt/idev-std-releases`，image 从固定 `/opt/idev-std-bootstrap/runtime_locator.py` 开始选择目标完整 Loader/Trusted 入口；单 release compatibility 才把 exact Plugin root 暴露为 legacy `/opt/inhere-dev-standards`。不得挂载开发中的 source checkout。工作区与中央目录分离，运行产物仅写工作区 `tmp/idev-std/`。host/container 可有不同物理 scope/domain digest，但相同可信内容应保持既定 fingerprint parity；不得用环境变量、mtime 或目录 hash 替代 Resolver 校验。
+```text
+~/.idevstd/                 # IDEV_STD_HOME 可覆盖
+  config.json               # 全局配置
+  runtime/                  # 唯一最新核心 checkout（含 plugins/inhere-dev-standards/）
+  packs/<name>/             # 每个外部规则包唯一最新 checkout
+  cache/                    # bare mirror（仅 core.source / packs.<name>.source 更新时用）
+  locks/                    # 更新串行锁
+```
 
-首个 runtime release 晋级前的冷启动：`resolve --bootstrap-source` 表达 consumer 意图，仅当根为 Git provenance 完整的 `source-checkout` 且任务全部只读时降级放行；输出如实报告 `consumer_mode=false`、`standards_root_role=source-checkout` 和 `STANDARDS_BOOTSTRAP_SOURCE` warning，必须向用户披露。mutating 任务仍返回 `STANDARDS_RELEASE_REQUIRED`；已有可用 release 时该旗标不产生降级。bootstrap 不是长期档位，release 晋级并采用后必须去掉该旗标重新 resolve。
+路径解析优先级（Go 与 Python 一致）：
 
-首次从 exact 模式启用 collection 模式，需要相应 Plugin/managed shim 已包含固定 Locator，并由 fresh Process 读取 `IDEV_STD_RELEASES_ROOT`。此后工作区 `standards_release` 的普通变化在下一次 `load` 生效，不要求仅为 pin 变化重启 App；已经加载的 conversation/context 不会自动替换，必须新加载并重做 session Gate。需要判断“当前是否已采用新版本”时转到 [Runtime Pickup](runtime-pickup.md)；consumer doctor只证明指定 release可消费，不证明 persisted env、Process、Plugin cache、shim、Resolver 或 conversation inventory 已切换。
+- Runtime 根：`--runtime-root` > `IDEV_STD_RUNTIME_ROOT` > `config.json` 的 `runtime_root` > `$IDEV_STD_HOME/runtime` > `~/.idevstd/runtime`。
+- Packs 根：`IDEV_STD_PACKS_ROOT` > `$IDEV_STD_HOME/packs` > `~/.idevstd/packs`；规则包目录为 `<PacksRoot>/<name>`。
 
-默认全局目录与写入探测：releases root 优先级为 `--releases-root`、`IDEV_STD_RELEASES_ROOT`、配置 `releases_root`、`$IDEV_STD_HOME/releases`、`~/.idevstd/releases`，Locator 与规则包加载使用同一规则；已设置环境变量的机器行为不变。`load`/`resolve` 等只读命令从不联网、不探测目录；`install`、`setup`、`init`、`pack install|use|update`、`upgrade`、`sync` 在写 releases root 之前先做原子创建探测，不支持时（容器里的只读或挂载目录）报 `IDEV_STD_HOST_EXECUTION_REQUIRED`，`next` 是主机上可直接运行的同一命令，不得在容器内绕过。缺核心或规则包的唯一恢复是 `idevstd sync`；自检用 `idevstd check`（只读，逐项给出修复命令）。规则包 `core_min` 仅具备 `pin` 能力的核心可用。
+`config.json` 允许 `python`、`runtime_root`、`core.source`、`packs.<name>.source`、`skills.targets`；旧键 `releases_root`、`default_release` 读取时忽略，由 `idevstd check` 输出清理 WARN。`--release` 与 `stable` 指针已废弃。
+
+## 生命周期命令
+
+- `idevstd setup [--pack <url>] [--agent <list>] [--no-skills]`：首次初始化 `~/.idevstd`，安装内嵌最新 `runtime/`，可选登记并拉取 pack，全量安装 4 个 Skills 到目标 Agent 目录，最后运行 `check`。
+- `idevstd install [--from <dir>]`：安装或替换 `runtime/`（默认内嵌 bundle；`--from` 支持维护者从本地源码仓库安装），先 staging 校验再原子替换。
+- `idevstd update [--core-only | --packs-only | --skills-only]`：一站式更新 core、已登记 packs，并同步全部目标 Agent 目录的 Skills。
+- `idevstd skills install|sync|verify|uninstall [--agent <list>] [--target <dir>] [--force]`：Go 原生把 4 个自包含 Skill（跳过 `scripts/`）物理复制到目标 Agent skills 目录，并以目录根的 `.idevstd-skills.json` 清单校验所有权；首次运行自动接管旧 `.inhere-dev-standards-loader.json` shim；未受管的同名 `inhere-*` 目录按冲突拒写（`IDEV_STD_SKILL_INSTALL_CONFLICT`），只写清单内文件，不触碰用户其他 Skill。
+- `idevstd pack add|update|use|list`、`idevstd init`、`idevstd check`：管理规则包、初始化工作区与只读自检；`check` 逐项给出修复命令。
+
+先运行 `idevstd doctor --consumer --standards-root <runtime-plugin-root>`（等价于直接调用该 runtime 的 `standards.py doctor`）。consumer 对所有任务都要求 Git identity、clean tree、自包含真实 `.git` object database，以及 Resolver code root 与 standards root 一致。`source-checkout` 只用于中央维护；`unavailable` 或 linked/外部 object store 均不能消费。`--consumer-mode` 依然要求干净副本，防止开发态脏改动污染会话；已经加载的 conversation/context 不会自动替换，必须新加载并重做 session Gate。
+
+`standards.json` 不再记录核心或规则包的版本号/revision：旧 `standards_release`、`standards_revision` 与对象型 `rule_pack` 读取时忽略并零修改兼容，新工作区写入 `rule_pack` 包名字符串。
+
+`load`/`resolve` 等只读命令从不联网、不探测目录；`setup`/`install`/`update`/`skills`/`init`/`pack add|update|use` 在写入前先做原子创建探测，只读挂载或容器目录不支持时（如只读挂载的 runtime）报 `IDEV_STD_HOST_EXECUTION_REQUIRED`，`next` 是主机上可直接运行的同一命令，不得在容器内绕过。缺核心或规则包的唯一恢复是 `idevstd update`（规则包用 `idevstd pack update [name]`）；自检用 `idevstd check`。
+
+## Docker
+
+镜像只需放入 `idevstd` 二进制；主机只读挂载 `~/.idevstd/runtime` 到 `/opt/idev-std/runtime`（可选挂载 `~/.idevstd/packs` 到 `/opt/idev-std/packs`），并设置：
+
+```text
+IDEV_STD_RUNTIME_ROOT=/opt/idev-std/runtime
+IDEV_STD_PACKS_ROOT=/opt/idev-std/packs
+```
+
+不要挂载开发中的 source checkout。工作区与中央目录分离，运行产物仅写工作区 `tmp/idev-std/`。host/container 可有不同物理 scope/domain digest，但相同可信内容应保持既定 fingerprint parity；不得用环境变量、mtime 或目录 hash 替代 Resolver 校验。

@@ -33,4 +33,4 @@ worker 越过认领、依赖或 owner 检查直接执行下一项。
 影响、纠正动作和证据链接；纪律记录不能被 hook 自动覆盖。
 
 state 的写入顺序（先原子写入再结束本轮）见
-[契约「写入顺序」](../../../../../docs/design/supmode-continuation-hooks-contract.md#写入顺序)。
+[契约「写入顺序」](continuation-hooks-contract.md#写入顺序)。

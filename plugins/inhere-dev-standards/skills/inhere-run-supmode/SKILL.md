@@ -35,7 +35,7 @@ targeted successor 后对同类失败熔断为 `STOP`。retrospective 只在首�
 ## 通过前置检查
 
 先读取会话已有授权（SR1412），不要把模板中的 denied 默认值当成用户限制。先用文档 validator
-检查计划，再用 `python <plugin-root>/scripts/git_candidate_revision.py --git-root <repo> --subject-path <plan> --kind plan`
+检查计划，再用 `idevstd script git_candidate_revision --git-root <repo> --subject-path <plan> --kind plan`
 生成已提交 candidate。失败时读取 `diagnostics[].cause_code/repair_hint`；格式或身份错误局部修正后继续，
 不猜 hash、不更改语义版本、不反复请求已有批准。只有真实边界缺失才停止依赖该边界的实施。
 
@@ -46,7 +46,7 @@ targeted successor 后对同类失败熔断为 `STOP`。retrospective 只在首�
 必须有具体实施计划及已记录的人工计划批准。在 `plan-checking.md` 中记录起始规范指纹、仓库/工作树状态、依赖、环境和外部前置条件。运行：
 
 ```text
-python scripts/validate_preflight.py <plan-checking-path>
+idevstd script validate_preflight <plan-checking-path>
 ```
 
 只有结果为 `PASS` 才能继续。缺少批准、范围未知、阻断依赖未解决、中央规范 dirty 或前置检查非 PASS 时，停止执行并生成 `blocker-report.md`。
@@ -74,7 +74,7 @@ SUPMODE 启动后，Supervisor 必须维护 durable continuation 状态，并在
 并用 `idevstd hooks install --agent <claude|codex|suga>` 安装续跑 hook（见 runbook「SUPMODE 续跑 hook」）。
 `hooks install` 会改工作区配置（如 `.claude/settings.json`），属 SUPMODE 启动前的配置变更，须单独取得授权，不并入授权账本。
 该状态和判定遵循
-[continuation contract](../../../../docs/design/supmode-continuation-hooks-contract.md)。
+[continuation contract](references/continuation-hooks-contract.md)。
 
 写入顺序：task 验收 → 进度回写与 commit → 用临时文件加 rename 一次性写入 `completed_tasks`、`next_task_id`、`last_task` → 结束本轮。
 hook 用这三个字段的指纹判断是否推进，任一变化即算推进；先结束本轮、后写 state 会被判 `NO_PROGRESS` 而停止（详见契约「写入顺序」）。
