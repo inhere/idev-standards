@@ -566,5 +566,50 @@ class SelfTestTests(LintCase):
         self.assertEqual((0, True), (code, data["ok"]), data)
 
 
+class BuiltinSecurityRuleTests(LintCase):
+    """SR1301 ships with the core rules and catches hard-coded secrets without noise."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.setup_rules("## LR001 plain\n\nlocal rule\n")
+
+    def run_sr1301(self, files: dict[str, str]):
+        repo = self.init_repo()
+        for name, text in files.items():
+            self.write(name, text)
+        git(repo, "add", "-A")
+        return self.run_lint("--staged", "--rule", "SR1301")
+
+    def test_sr1301_is_builtin_forbid_pattern_at_error(self) -> None:
+        code, data = self.run_lint("--list", "--rule", "SR1301")
+        self.assertEqual(0, code)
+        rules = [r for r in data["rules"] if r["rule_id"] == "SR1301"]
+        self.assertEqual([("core", ["forbid_pattern"], ["error"])],
+                         [(r["origin"], r["kinds"], r["levels"]) for r in rules])
+        self.assertEqual([], [d for d in data["diagnostics"] if d["code"] == "LINT_MARKER_MISMATCH"])
+
+    def test_sr1301_blocks_secret_headers_and_akia_but_allows_env_and_test_files(self) -> None:
+        code, data = self.run_sr1301({
+            "src/config.go": (
+                'const pem = "-----BEGIN PRIVATE KEY-----"\n'
+                'const id = "AKIA0000000000000000"\n'
+                'key := os.Getenv("API_KEY")\n'
+            ),
+            "src/config_test.go": 'const id = "AKIA0000000000000000"\n',
+            "tests/fixture.go": 'const pem = "-----BEGIN RSA PRIVATE KEY-----"\n',
+            "testdata/data.txt": 'AKIA0000000000000000\n',
+            "docs/example.md": 'AKIA0000000000000000\n',
+        })
+        self.assertEqual(1, code)
+        got = [(f["rule_id"], f["path"], f["line"], f["level"]) for f in data["findings"]]
+        self.assertEqual([("SR1301", "src/config.go", 1, "error"),
+                          ("SR1301", "src/config.go", 2, "error")], got)
+        self.assertEqual("移除硬编码密钥/私钥，改用环境变量或安全凭据存储", data["findings"][0]["fix"])
+
+    def test_sr1301_clean_workspace_passes(self) -> None:
+        code, data = self.run_sr1301({"src/config.go": 'key := os.Getenv("API_KEY")\n'})
+        self.assertEqual((0, []), (code, data["findings"]))
+
+
 if __name__ == "__main__":
     unittest.main()
