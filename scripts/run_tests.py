@@ -93,7 +93,7 @@ def default_snapshot_dir() -> Path:
 
 
 
-def isolated_environment(home: Path) -> dict[str, str]:
+def isolated_environment(home: Path, tmp_dir: Path | None = None) -> dict[str, str]:
     """Environment for a test process that ignores the developer's real global home.
 
     IDEV_STD_HOME points at an empty directory and IDEV_STD_CONFIG at a file that
@@ -105,6 +105,12 @@ def isolated_environment(home: Path) -> dict[str, str]:
     environment["IDEV_STD_CONFIG"] = str(home / "no-such-config.json")
     environment["IDEV_STD_RUNTIME_ROOT"] = str(home / "runtime")
     environment["IDEV_STD_PACKS_ROOT"] = str(home / "packs")
+    environment["PYTHONUTF8"] = "1"
+    if tmp_dir is not None:
+        resolved_tmp = str(tmp_dir.resolve())
+        environment["TMP"] = resolved_tmp
+        environment["TEMP"] = resolved_tmp
+        environment["TMPDIR"] = resolved_tmp
     return environment
 
 
@@ -146,7 +152,11 @@ def main() -> int:
     log_dir.mkdir(parents=True, exist_ok=True)
     home = log_dir / "idev-std-home"
     home.mkdir(exist_ok=True)
-    environment = isolated_environment(home)
+    tmp_dir = REPO / "tmp" / "_t"
+    if tmp_dir.exists():
+        _remove_tree(tmp_dir)
+    tmp_dir.mkdir(parents=True, exist_ok=True)
+    environment = isolated_environment(home, tmp_dir)
 
     results: list[tuple[str, int, float, str]] = []
     with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
@@ -154,6 +164,7 @@ def main() -> int:
             results.extend(batch)
 
     failures: list[str] = []
+    failed_outputs: list[tuple[str, str]] = []
     total = 0
     for rel, code, seconds, output in sorted(results, key=lambda item: -item[2]):
         (log_dir / (rel.replace("/", "__") + ".log")).write_text(output, encoding="utf-8")
@@ -163,10 +174,20 @@ def main() -> int:
         status = "OK" if code in (0, 5) else "FAIL"
         print(f"{seconds:6.1f}s  {status:4}  {rel}")
         failures += sorted(set(re.findall(r"^(?:FAIL|ERROR): .*$", output, re.M)))
+        if code not in (0, 5):
+            failed_outputs.append((rel, output))
     for line in failures:
         print(line)
+    for rel, output in failed_outputs[:5]:
+        tail = "\n".join(output.splitlines()[-40:])
+        print(f"--- tail of {rel} ---\n{tail}")
     print(f"{total} tests in {len(results)} files, {len(failures)} failing; "
           f"snapshot {prepared:.1f}s, total {time.monotonic() - started:.1f}s; logs {log_dir.relative_to(REPO)}")
+    if tmp_dir.exists():
+        try:
+            _remove_tree(tmp_dir)
+        except OSError:
+            pass
     if not args.in_place and not args.keep:
         try:
             _remove_tree(root)

@@ -1257,7 +1257,7 @@ def _validate_plan_parts(path: Path, text: str) -> list[str]:
             errors.append(f"PLAN_PART_LINK_BROKEN: {heading}: anchor #{anchor} not found in {rel}")
             continue
         back = re.search(r"^>\s*所属计划\s*[:：]\s*\[[^\]]+\]\(([^)\s#]+)", part_text, re.MULTILINE)
-        if not back or (target.parent / back.group(1)).resolve() != path:
+        if not back or (target.parent / back.group(1)).resolve() != path.resolve():
             errors.append(f"PLAN_PART_BACKLINK_MISSING: {rel} does not link back to this plan")
             continue
         errors.extend(_part_task_missing(task[0], task[1]))
