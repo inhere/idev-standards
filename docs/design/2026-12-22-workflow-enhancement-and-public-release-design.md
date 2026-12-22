@@ -53,7 +53,7 @@ IDEV-STD `2.0.0` 已完成单版本 runtime 与 Go 原生 4-Skill 直装落地�
 | P2 模板与 Validator 减负 | `plan-checking.md` + `validate_preflight.py` 允许无 Preparation 时省略 4 个 `NOT_REQUIRED` 字段；`plan.md` + `validate_document.py` 允许无 `MINIMAL_NEW_MODULE` 时省略两张 `NONE` 占位表 | 模板、Validator 与单测 |
 | P3 Lint 规则增补与边界明确 | 在 [rules-security.md](../../plugins/inhere-dev-standards/references/rules-security.md)（`SR1301`）增补高置信密钥/私钥头 `idevstd-check`（带自测 `examples`），并在文档中明确核心 Lint 与规则包/本地规则的分层边界 | 核心规则与 `rule_lint` 测试 |
 | P4 Windows 测试 100% 绿灯 | 修复 `test_codex_continuation_wrapper.py`、`test_workflow_usability.py`、`test_supmode_preflight.py`、`test_supmode_reliability.py` 在 Windows 宿主的 6 个既有失败 | Python 脚本与单测 |
-| P5 构建打包与 `.github/` 基础设施 | 扩展 `scripts/build-idevstd.sh` / `.ps1` 支持 5 平台 + Release 归档打包与 `checksums.txt`；新增 `.github/workflows/ci.yml`、`.github/workflows/release.yml`、`.github/dependabot.yml`、`.github/ISSUE_TEMPLATE/`、`.github/pull_request_template.md` | 构建脚本与 GitHub 工作流 |
+| P5 构建打包与 `.github/` 基础设施 | 扩展 `scripts/build-idevstd.sh` / `.ps1` 支持 5 平台 + Release 归档打包与 `checksums.txt`；新增 `.github/workflows/ci.yml`、`.github/workflows/release.yml`、`.github/dependabot.yml`、`.github/ISSUE_TEMPLATE/`、[.github/pull_request_template.md](../../.github/pull_request_template.md) | 构建脚本与 GitHub 工作流 |
 | P6 公开文档门面 | 重写 [README.md](../../README.md)（同步维护 [version-surfaces-v2.json](../../plugins/inhere-dev-standards/skills/inhere-doc-workflow/references/version-surfaces-v2.json)）；新增 `CHANGELOG.md` 覆盖 `v1.0.0`–`v2.0.0`；同步 [docs/runbook/install.md](../../docs/runbook/install.md) 与 [docs/runbook/release.md](../../docs/runbook/release.md) 的 Releases 下载与发版衔接说明 | 顶层文档、版本面与 runbook |
 
 ### 明确非目标
@@ -149,7 +149,7 @@ IDEV-STD `2.0.0` 已完成单版本 runtime 与 Go 原生 4-Skill 直装落地�
   - `.github/` 社区模板：
     - `.github/dependabot.yml`（监控 `gomod` 与 `github-actions`，每周一次）
     - `.github/ISSUE_TEMPLATE/{bug_report.yml,feature_request.yml,config.yml}`
-    - `.github/pull_request_template.md`
+    - [.github/pull_request_template.md](../../.github/pull_request_template.md)
 - **P6 `README.md` 重写 + `CHANGELOG.md` 补齐 + 版本面收口**：
   - `README.md` 重构为面向公开读者的清晰分层：
     1. **标题、徽章与一句话价值主张**：CI 状态、最新 Release、Go/Python 版本要求、MIT License；3 句话讲清 IDEV-STD 解决什么问题。
@@ -186,7 +186,7 @@ flowchart LR
 本次改动严格复用仓库现有目录布局，不引入新顶级目录或新子项目；`.github/` 结构参照同作者开源 Go CLI 项目 `inhere/gofer` 与 `inhere/skillc` 的既有约定，偏离点为移除对未校验第三方远程 `chlog` 二进制的 `curl` 下载，改为直接读取仓库内 `CHANGELOG.md`（降低供应链风险）：
 
 - `.github/workflows/ci.yml`、`.github/workflows/release.yml`：CI 与 Tag Release 流水线。
-- `.github/dependabot.yml`、`.github/pull_request_template.md`、`.github/ISSUE_TEMPLATE/`：开源协作模板。
+- `.github/dependabot.yml`、[.github/pull_request_template.md](../../.github/pull_request_template.md)、`.github/ISSUE_TEMPLATE/`：开源协作模板。
 - `scripts/build-idevstd.sh`、`scripts/build-idevstd.ps1`：扩展 5 平台编译与 `--archive` 归档打包 + `checksums.txt`。
 - `plugins/inhere-dev-standards/references/`：更新 [rules-router-gates.md](../../plugins/inhere-dev-standards/references/rules-router-gates.md) 与 [rules-security.md](../../plugins/inhere-dev-standards/references/rules-security.md)。
 - `plugins/inhere-dev-standards/skills/inhere-doc-workflow/`：更新 `SKILL.md`、`references/design-contract.md`、`assets/templates/plan.md`、`scripts/validate_document.py`、`references/version-surfaces-v2.json`。

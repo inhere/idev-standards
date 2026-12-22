@@ -36,7 +36,7 @@
 - **实施范围**：
   - Wave A（遗留兼容清理 + Windows 全绿）：删除 v1 历史 schema（`document-workflow-artifacts.schema.json`、`supmode-reliability-artifacts.schema.json`）、v1 `version-surfaces.json`、0.11.1 `LEGACY_RELEASE_REGISTRY`、SUPMODE 旧 `.claude`/`.codex` 状态路径与 camelCase 别名、Go CLI 旧 `~/.config/idev-std/config.json` 回退、`releases_root`/`default_release`/`IDEV_STD_RELEASES_ROOT` 兼容告警及旧 `.inhere-dev-standards-loader.json` shim 自动迁移；清理本仓库 `standards.json` 旧 pin 字段；修复 Windows 宿主 6 个既有测试失败。
   - Wave B（工作流增强 + 模板/Validator 减负 + 安全 Lint）：清理 `rules-router-gates.md` 残留；`inhere-doc-workflow` 增补可选前置澄清（Grill）；`inhere-run-supmode` 扶正 `SUPERVISED_DELEGATION` 干净上下文委派主路径并强化完成前黑盒核对；`plan-checking.md`/`validate_preflight.py` 允许无 Preparation 时省略 4 行 `NOT_REQUIRED`；`plan.md`/`validate_document.py` 允许无 `MINIMAL_NEW_MODULE` 时省略两张 `NONE` 占位表；`SR1301` 新增密钥/私钥头 `idevstd-check`（`error`）。
-  - Wave C（`.github/` CI & Releases）：扩展 `scripts/build-idevstd.sh`/`.ps1` 支持 5 平台与 `--archive`/`-Archive` + `checksums.txt`；新增 `.github/workflows/ci.yml`、`.github/workflows/release.yml`、`.github/dependabot.yml`、`.github/ISSUE_TEMPLATE/`、`.github/pull_request_template.md`。
+  - Wave C（`.github/` CI & Releases）：扩展 `scripts/build-idevstd.sh`/`.ps1` 支持 5 平台与 `--archive`/`-Archive` + `checksums.txt`；新增 `.github/workflows/ci.yml`、`.github/workflows/release.yml`、`.github/dependabot.yml`、`.github/ISSUE_TEMPLATE/`、[.github/pull_request_template.md](../../.github/pull_request_template.md)。
   - Wave D（门面文档与总验收）：补齐覆盖 `v1.0.0`–`v2.0.0` 的 `CHANGELOG.md`；重写中文主 `README.md` 并同步编写完整英文版 `README.en.md`，按 Q3 收口 `version-surfaces-v2.json`；同步 [docs/runbook/install.md](../runbook/install.md)、[docs/runbook/release.md](../runbook/release.md) 与 `runtime-consumer.md`；全量回归与冒烟验收。
 - **兼容性边界说明**：`standards.py` 保留约 10 行对外部工作区 `standards.json` 中历史字段的静默忽略，确保同机其他尚未手工清理 `standards.json` 的工作区仍可正常加载，不引入破坏性回归。
 - **明确排除项**：不提供 `scripts/install.sh`/`install.ps1`（Q2 按推荐）；不新增第 5 个 Skill；不执行宿主机安装/更新、打 `v2.1.0` tag、push、触发远端 Release 或切换仓库 Public 可见性。
@@ -263,7 +263,7 @@ Wave D（公开文档门面与全量验收）
   - `.github/workflows/ci.yml`
   - `.github/workflows/release.yml`
   - `.github/dependabot.yml`
-  - `.github/pull_request_template.md`
+  - [.github/pull_request_template.md](../../.github/pull_request_template.md)
   - `.github/ISSUE_TEMPLATE/bug_report.yml`
   - `.github/ISSUE_TEMPLATE/feature_request.yml`
   - `.github/ISSUE_TEMPLATE/config.yml`
@@ -275,7 +275,7 @@ Wave D（公开文档门面与全量验收）
   2. 编写 `.github/workflows/release.yml`：
      - 触发：`push.tags: ['v*.*.*']` 与 `workflow_dispatch`（输入 `tag`）；`permissions: { contents: write }`。
      - 步骤：`actions/checkout@v4`（`fetch-depth: 0`）、setup Go/Python、核对 `tag` 格式与 `cmd/idevstd/VERSION` 及 `validate_project.py` PASS、执行 `bash scripts/build-idevstd.sh --bundle-tag "${RELEASE_TAG}" --archive`、执行 `./tmp/idev-std/dist/linux-amd64/idevstd version` 断言含 `embedded=${VERSION}@`、执行 `(cd tmp/idev-std/release && sha256sum -c checksums.txt)`、内联 Python 从 `CHANGELOG.md` 提取 `## [${VERSION}]` 章节写入 `tmp/idev-std/release-notes.md`（若无匹配则回退 `generate_release_notes: true`）、通过 `softprops/action-gh-release@v2` 创建 Release 并上传 `tmp/idev-std/release/*`。
-  3. 编写 `.github/dependabot.yml`（`gomod` + `github-actions`，周频）、`.github/pull_request_template.md` 与 `.github/ISSUE_TEMPLATE/{bug_report.yml,feature_request.yml,config.yml}`（参照 `inhere/gofer` 精简适配 IDEV-STD 的版本号/平台/Agent/复现命令字段，含脱敏提醒）。
+  3. 编写 `.github/dependabot.yml`（`gomod` + `github-actions`，周频）、[.github/pull_request_template.md](../../.github/pull_request_template.md) 与 `.github/ISSUE_TEMPLATE/{bug_report.yml,feature_request.yml,config.yml}`（参照 `inhere/gofer` 精简适配 IDEV-STD 的版本号/平台/Agent/复现命令字段，含脱敏提醒）。
 - 验证: 运行目录 `.`：用 Python 校验 `.github/` 下全部 YAML 文件可解析且无语法错误；使用 `release.yml` 中相同的 Python 截取逻辑验证 YAML 字段与 `permissions` 最小权限声明。
 - 完成标准: 7 个 `.github/` 文件全部就位，YAML 语法合法，权限最小化，无外部未校验二进制 `curl` 下载。
 - 依赖: A2, A3, C1
@@ -321,7 +321,7 @@ Wave D（公开文档门面与全量验收）
 ### D3 全量闭环验收、冒烟与收尾
 
 - 文件:
-  - 仅更新本计划进度记录（`docs/plans/2026-12-22-workflow-enhancement-and-public-release-plan.md`）
+  - 仅更新本计划进度记录（[2026-12-22-workflow-enhancement-and-public-release-plan.md](2026-12-22-workflow-enhancement-and-public-release-plan.md)）
 - 动作:
   1. 按 `SR1210` 固定仓内 Go 缓存，运行全量 Go 检查：`go vet ./cmd/... ./internal/... && go test ./cmd/... ./internal/...`。
   2. 运行全量契约与测试：`python plugins/inhere-dev-standards/scripts/validate_project.py --format json` 与 `python scripts/run_tests.py --in-place`。
@@ -369,4 +369,30 @@ Wave D（公开文档门面与全量验收）
 - **已知剩余工作（Deferred / 外部动作）**：
   - `v2.1.0` 发版、push tag 验证 GitHub Actions Releases、本机 `idevstd` 升级更新；
   - 仓库公开前的全提交历史私有词核查与 GitHub 仓库可见性切换；
-  - 后续按需评估英文版 `README.en.md`、一键安装脚本或 Homebrew/Scoop 分发渠道（`SR1405.1`）。
+  - 后续按需评估英文版 `README.en.md`、一键安装脚本或 Homebrew/Scoop 分发渠道（`SR1405.1`）。（注：本次实施已按用户批准指令同步完成 `README.en.md`。）
+
+## 实施记录（Progress）
+
+| 任务 | 执行者 | 提交 | 状态 | 备注 |
+|---|---|---|---|---|
+| 基线文档 | Supervisor | `cbad19c` | DONE | 提交设计 0.1 与计划 0.1 |
+| A3 | `gofer suga oc-go` | `5c5a78e` | DONE | 移除 1.x Go CLI 兼容层与仓库旧 pin（`+30/-373`） |
+| A1 | `Gemini Helium (High)` | `016521e` | DONE | 删除 v1 schema/version-surfaces/0.11.1 registry 并按 Q3 收口版本面（`+36/-744`） |
+| C1 | `gofer suga cmdc` | `af907e3` | DONE | 5 平台构建与 `--archive`/`-Archive` + `checksums.txt` |
+| B3 | `gofer suga oc-go` | `270fc97`、`4aca1ec` | DONE | 新增 `SR1301` 密钥/私钥头 Lint 规则；`4aca1ec` 补充 Unicode 转义避免触发项目与 GitHub 秘密扫描 |
+| A2 | `Gemini Helium (High)` | `34ee78e` | DONE | 移除 SUPMODE 旧路径与 camelCase 别名；根治 Windows 6 个路径/CRLF 测试失败 |
+| D1 | `gofer suga cmdc` | `7cba925` | DONE | 补齐 `v1.0.0`–`v2.0.0` + `[Unreleased]` `CHANGELOG.md` |
+| C2 | `gofer suga oc-go` | `099717d` | DONE | 新增 `.github/` 双平台 CI、5 平台 Release 工作流与社区模板；修正 `--self-test` 参数 |
+| B2 | `Gemini Helium (High)` | `54eaa4a` | DONE | `plan-checking`/`plan` 模板与 Validator 减负并清零 `LEGACY_RUNTIME_REQUIRED` |
+| B1 | `gofer suga cmdc` | `d91eefb` | DONE | 清理 router 残留，补前置澄清 Grill、`SUPERVISED_DELEGATION` 推荐主路径与完成前核对 |
+| D2 | `Gemini Helium (High)` | `49f9bd0` | DONE | 重写中文 `README.md` 与英文 `README.en.md`，同步 `install.md`/`release.md`/`runtime-consumer.md` |
+| D3 | Supervisor | `b74a249` + 本次进度提交 | DONE | 刷新规则包黄金摘要与移除旧 README 句子断言；全量 Go/Python（522/522 in 31 files, 0 failing）/`validate_project`（0 findings）/`rule_lint`（0 errors）/`scan_private_terms`（0 hits）/打包与 CHANGELOG 冒烟全 PASS |
+
+### 完成总结
+
+- 主旨：完成 IDEV-STD 工作流体验增强、0.x/1.x 遗留兼容清理、Windows 全绿与开源公开就绪（`.github/` CI & 5 平台 Releases、中英文 README、`CHANGELOG.md`）。
+- 最终状态：`COMPLETE`（Wave A–D 11 任务全部独立黑盒验收通过，工作树干净）。
+- 自主决策：`SR1301` 规则与测试合成样例改用 `\uXXXX`/字符串拼接以零降级通过秘密扫描；`ci.yml` 补全 `rules-go.md --self-test` 并按实际 CLI 使用 `--self-test`；移除 `test_project_contracts.py` 两条过时旧 README 句子断言并刷新规则包黄金摘要。
+- 提交区间：`cbad19c..HEAD`（13 个原子提交，净清理逾千行历史兼容代码）。
+- 耗时：约 31 分钟（2026-12-22 13:39–14:10）。
+- 剩余项（外部动作 Gate，未执行）：`v2.1.0` 发版（`release_flow prepare/tag`）、`git push` 及推送 tag 验证 GitHub Actions Releases、本机 `idevstd` 升级与 `idevstd update`、全历史私有词核查后切换仓库 Public 可见性。
