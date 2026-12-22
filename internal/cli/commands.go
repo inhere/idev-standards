@@ -173,14 +173,6 @@ func (a *App) dispatch(cmd string, o options) (int, error) {
 	}
 }
 
-// Stub: replaced by C3 internal/cli/skills.go.
-func (a *App) skills(o options) (int, error) {
-	return 0, &route.Error{
-		Code:    route.Code("NOT_IMPLEMENTED"),
-		Message: "skills command is not implemented in this build",
-	}
-}
-
 // Stub: replaced by C4 internal/cli/update.go.
 func (a *App) update(o options) (int, error) {
 	return 0, &route.Error{

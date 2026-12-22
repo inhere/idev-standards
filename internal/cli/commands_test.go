@@ -377,12 +377,10 @@ func TestConfigSkillsTargetsAndUnset(t *testing.T) {
 	}
 }
 
-func TestStubsForSkillsAndUpdateCompileAndReturnError(t *testing.T) {
-	for _, cmd := range []string{"skills", "update"} {
-		h := newHarness(t)
-		if code := h.app.Main([]string{cmd}); code != route.ExitError || h.errorCode(t) != "NOT_IMPLEMENTED" {
-			t.Fatalf("%s stub: %d %s", cmd, code, h.stdout.String())
-		}
+func TestStubForUpdateCompilesAndReturnsError(t *testing.T) {
+	h := newHarness(t)
+	if code := h.app.Main([]string{"update"}); code != route.ExitError || h.errorCode(t) != "NOT_IMPLEMENTED" {
+		t.Fatalf("update stub: %d %s", code, h.stdout.String())
 	}
 }
 
