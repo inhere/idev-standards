@@ -339,3 +339,21 @@
 - D2 全绿后汇报 A–D 波次成果与 `tmp/single-ver-2-0/verify.log` 摘要，进入外部动作 Gate（F1–F3）。
 - F2（及已授权的 F3）完成后，在进度记录中写不超过 8 行的完成总结（主旨、最终状态、自主决策、commit 数与区间、耗时、剩余项），并在首次唯一 `COMPLETE` 时按 `plan-closure.md` 询问一次 retrospective。
 - 剩余项（deferred）：存量业务工作区 `standards.json` 中冗余旧 pin 字段的按需清理；历史 `<releases-root>` 目录的手动删除（留给用户观察确认稳定后再删）。
+
+## 实施记录
+
+| 波次 / 任务 | 执行者 | 提交 | 结果 |
+|---|---|---|---|
+| A1 | `gofer` `suga` (`oc-go` ds4.1) | `a892a80` | 4 个 Skill 自包含、迁入续跑契约、去 shim/locator 模板与文档；`test_handoff_bundle` 3/3、`test_doc_links` 10/10 PASS |
+| B1 | `gofer` `suga` (`cmdc` ds4.1) | `5ce4609` | 精简 `workspace-manifest`/`catalog` schema，删除 9 个废弃 schema/trusted 文件；`test_schema_contracts` 38/38 PASS |
+| B2 | `Gemini Helium (High)` | `30be67d` | `standards.py` 单版本改造、旧 pin 兼容、新增 `pack-use`；`test_resolver_core` 59/59、`test_rule_packs` 40/40、`test_local_rules` 19/19、`test_rule_lint` 40/40 PASS |
+| B3 | `gofer` `suga` (`oc-go` ds4.1) | `39899bf` | 删 20 个废弃脚本/测试（-9,180 行），瘦身 `release_flow`/`validate_project` 与 Docker 模板；`validate_project` 0 findings PASS、`test_project_contracts` 16/16 PASS |
+| C1 | `gofer` `suga` (`cmdc` ds4.1) | `245d00f` | `internal/route` 单版本 `RuntimeRoot`/`PacksRoot`/`skills.targets` 与 `ScriptPaths`；`route`+`fetch` 19/19 PASS |
+| C2 | `Gemini Helium (High)` | `179ebe1` | Go 直接派发、`replaceDir` 单目录替换、精简 `init`/`pack`、删 19 个旧文件/包；5/5 Go 包 PASS |
+| C3 | `Gemini Helium (High)` | `873e18c` | Go 原生全量 Skills 安装器 `internal/cli/skills.go`（995 行）+ `skills_test.go`；`TestSkills*` 11/11 PASS |
+| C4 | `gofer` `suga` (`oc-go` ds4.1) + Supervisor 复核 | `a3fe6dd` | 新增 `idevstd update`、重构 `setup`/`check` 与 `test_idev_std_binary.py`；复核修正 `GOOS` 默认值改用 `runtime.GOOS` |
+| D1 | `gofer` `suga` (`cmdc` ds4.1) | `ef090cc` | 同步 `architecture.md`、`README.md`、`install.md`、`release.md`、`AGENTS.md`、`CLAUDE.md`；修正 `test_idev_std_binary.py` 版本面字面量 |
+| D2 | Supervisor | `9d16902`、`3962df6`、`057f979` | 同步 Docker 单目录测试、设计/计划脱敏（私有词扫描 0 hits）；隔离演练（`tmp/single-ver-2-0/verify.log`）13/13 退出 0，`validate_project` PASS |
+| F1 | Supervisor | `18b0d02`、`c401463`、`5b0c556` | `prepare 2.0.0`、修复 `_head_plugin_version` 同版本号 bug、`tag v2.0.0`、`VERSION 2.0.0`、三平台内嵌构建与测试全绿 |
+| F2 | Supervisor | — | 备份旧二进制并安装 `idevstd 2.0.0`，`setup` 自动迁移旧 shim 并向全部 8 个 Agent 目录落盘 4 个 Skill，`pack update` 同步 `inhere`/`company`，本仓与 WP 实测 `check`/`load`/`lint` 通过 |
+| F3 | Supervisor | — | 移除 Codex 两个旧版插件缓存（`0.27.0`/`1.6.0`），推送 `main`（`5b0c556`）与 `v2.0.0` tag 至 `origin` 并核对 `ls-remote` 一致 |

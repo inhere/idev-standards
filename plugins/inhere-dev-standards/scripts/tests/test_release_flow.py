@@ -577,6 +577,22 @@ class ReleaseFlowTests(unittest.TestCase):
         self.assertEqual(3, proc.returncode)
         self.assertEqual("RELEASE_TAG_EXISTS", payload["status"])
 
+    def test_tag_allows_plugin_version_equal_to_standards_version(self) -> None:
+        repo, plugin_root = self._build_repo()
+        proc, _ = self._run_cli(
+            "prepare", "--version", NEW_STANDARDS, "--standards-version", NEW_STANDARDS,
+            "--repo-root", str(repo), "--plugin-root", str(plugin_root),
+            "--apply", "--no-focused-tests", "--commit",
+        )
+        self.assertEqual(0, proc.returncode, proc.stderr)
+        proc, payload = self._run_cli(
+            "tag", "--version", NEW_STANDARDS, "--repo-root", str(repo),
+            "--plugin-root", str(plugin_root), "--apply",
+        )
+        self.assertEqual(0, proc.returncode, proc.stderr)
+        self.assertEqual("APPLIED", payload["status"])
+        self.assertEqual("v" + NEW_STANDARDS, payload["tag"])
+
     # --------------------------------------------------------------- status
 
     def test_status_reports_source_and_tag_layers(self) -> None:

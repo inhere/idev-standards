@@ -29,6 +29,7 @@ import datetime as dt
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import time
@@ -52,10 +53,22 @@ def _git(*args: str, cwd: Path, data: bytes | None = None) -> bytes:
     return result.stdout
 
 
+def _remove_tree(target: Path) -> None:
+    """Remove a directory tree, clearing Windows read-only bits (e.g. .git/objects)."""
+    def _onexc(func, path, _exc):
+        try:
+            os.chmod(path, stat.S_IWRITE | stat.S_IREAD)
+        except OSError:
+            pass
+        func(path)
+
+    shutil.rmtree(target, onexc=_onexc)
+
+
 def snapshot(target: Path) -> Path:
     """Clone HEAD to a local filesystem and replay the working tree's edits."""
     if target.exists():
-        shutil.rmtree(target)
+        _remove_tree(target)
     target.parent.mkdir(parents=True, exist_ok=True)
     branch = _git("branch", "--show-current", cwd=REPO).decode().strip() or "main"
     _git("clone", "-q", "--no-hardlinks", "-b", branch, str(REPO), str(target), cwd=REPO)
@@ -155,7 +168,10 @@ def main() -> int:
     print(f"{total} tests in {len(results)} files, {len(failures)} failing; "
           f"snapshot {prepared:.1f}s, total {time.monotonic() - started:.1f}s; logs {log_dir.relative_to(REPO)}")
     if not args.in_place and not args.keep:
-        shutil.rmtree(root, ignore_errors=True)
+        try:
+            _remove_tree(root)
+        except OSError:
+            pass
     return 1 if failures else 0
 
 

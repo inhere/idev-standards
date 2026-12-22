@@ -1,6 +1,7 @@
 # Local working artifacts
 tmp/
 local/
+.idevstd/
 
 # Generated compatibility renders are not a source of truth.
 std-rules.generated.md
