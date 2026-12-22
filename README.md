@@ -178,8 +178,8 @@ idevstd pack use <pack>:<profile> --yes
 
 | 组件 | 版本 |
 |---|---|
-| Plugin | `2.0.0` |
-| Standards | `2.0.0` |
+| Plugin | `2.1.0` |
+| Standards | `2.1.0` |
 | Catalog schema | `1` |
 
 ## 常用命令速查
