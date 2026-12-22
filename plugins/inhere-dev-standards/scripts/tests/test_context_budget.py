@@ -173,26 +173,20 @@ class ContextBudgetTests(unittest.TestCase):
             included_in_primary_total=True,
         )
 
-    def test_primary_total_requires_rendered_shim_and_rejects_double_counting(self) -> None:
-        rendered = self._primary_item(budget.RENDERED_SHIM_LOGICAL_PATH, b"rendered")
+    def test_primary_total_rejects_double_counting(self) -> None:
+        loader = self._primary_item("skills/inhere-load-standards/SKILL.md", b"loader")
         agent = self._primary_item("resolver/agent.json", b"{}", "agent")
-        totals = budget.validate_measurement_items([rendered, agent])
-        self.assertEqual({"characters": 10, "utf8_bytes": 10}, totals)
+        totals = budget.validate_measurement_items([loader, agent])
+        self.assertEqual({"characters": 8, "utf8_bytes": 8}, totals)
 
         with self.assertRaises(budget.BudgetError) as duplicate:
-            budget.validate_measurement_items([rendered, rendered.copy(), agent])
+            budget.validate_measurement_items([loader, loader.copy(), agent])
         self.assertEqual("PRIMARY_DUPLICATE_RESOURCE", duplicate.exception.code)
 
         full = self._primary_item("resolver/full.json", b"{}", "full")
         with self.assertRaises(budget.BudgetError) as projection:
-            budget.validate_measurement_items([rendered, agent, full])
+            budget.validate_measurement_items([loader, agent, full])
         self.assertEqual("PRIMARY_PROJECTION_CONFLICT", projection.exception.code)
-
-    def test_primary_total_rejects_template_substitution(self) -> None:
-        template = self._primary_item(budget.SHIM_TEMPLATE_LOGICAL_PATH, b"template")
-        with self.assertRaises(budget.BudgetError) as caught:
-            budget.validate_measurement_items([template])
-        self.assertEqual("PRIMARY_RENDERED_SHIM_REQUIRED", caught.exception.code)
 
     def test_semantic_delivery_budget_separates_machine_and_model_bytes(self) -> None:
         payload = b"# semantic\n"
@@ -245,15 +239,13 @@ class ContextBudgetTests(unittest.TestCase):
             budget.measure_semantic_delivery(receipt, duplicated, payload)
         self.assertEqual("SEMANTIC_RESOURCE_SET_INVALID", caught.exception.code)
 
-    def test_live_report_uses_formal_rendered_shim_and_exact_primary_set(self) -> None:
+    def test_live_report_uses_exact_primary_set(self) -> None:
         repository_manifest = PLUGIN_ROOT.parents[1] / "standards.json"
         manifest_before = repository_manifest.read_bytes()
         report = project_validator._build_context_budget_report(PLUGIN_ROOT)
         items = report["measurements"]
         by_path = {item["logical_path"]: item for item in items}
-        self.assertIn(budget.RENDERED_SHIM_LOGICAL_PATH, by_path)
-        self.assertTrue(by_path[budget.RENDERED_SHIM_LOGICAL_PATH]["included_in_primary_total"])
-        self.assertFalse(by_path[budget.SHIM_TEMPLATE_LOGICAL_PATH]["included_in_primary_total"])
+        self.assertTrue(by_path["skills/inhere-load-standards/SKILL.md"]["included_in_primary_total"])
         self.assertEqual("agent", by_path["resolver/agent.json"]["projection"])
         self.assertFalse(by_path["resolver/full.json"]["included_in_primary_total"])
         self.assertFalse(by_path["resolver/verify.json"]["included_in_primary_total"])
@@ -269,28 +261,6 @@ class ContextBudgetTests(unittest.TestCase):
         self.assertFalse(
             (PLUGIN_ROOT.parents[1] / "tmp" / "_cache" / "main" / "context-budget-source-workspace").exists()
         )
-
-    def test_source_validation_workspace_rejects_wrong_release_and_revision(self) -> None:
-        repository_manifest = PLUGIN_ROOT.parents[1] / "standards.json"
-        manifest_before = repository_manifest.read_bytes()
-        for field, value in (("standards_release", "9.9.9"), ("standards_revision", "0" * 40)):
-            workspace, cache_root = project_validator._source_validation_workspace(
-                PLUGIN_ROOT, PLUGIN_ROOT.parents[1]
-            )
-            try:
-                manifest_path = workspace / "standards.json"
-                manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-                manifest[field] = value
-                manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
-                with self.assertRaises(Exception, msg=field):
-                    project_validator._build_context_budget_report_for_workspace(
-                        PLUGIN_ROOT, workspace
-                    )
-            finally:
-                self.assertTrue(workspace.resolve().is_relative_to(cache_root.resolve()))
-                if workspace.exists():
-                    shutil.rmtree(workspace)
-        self.assertEqual(manifest_before, repository_manifest.read_bytes())
 
     def test_source_validation_workspace_requires_exact_clean_source_authority(self) -> None:
         repository_manifest = PLUGIN_ROOT.parents[1] / "standards.json"

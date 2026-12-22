@@ -58,8 +58,7 @@ def _validate_spec_shape(spec: Any, errors: list[str]) -> bool:
     if (not isinstance(spec.get("catalog"), str) or
             not isinstance(spec.get("contracts"), list) or
             not isinstance(spec.get("agent_adapters"), dict) or
-            not isinstance(spec.get("agent_aliases"), dict) or
-            not isinstance(spec.get("agent_entrypoints"), dict)):
+            not isinstance(spec.get("agent_aliases"), dict)):
         errors.append("SEMANTIC_SPEC_SHAPE_INVALID")
         return False
     seen: set[str] = set()
@@ -123,32 +122,6 @@ def validate_semantic_contracts(root: Path, spec_path: Path | None = None) -> li
     for field in ("agent_adapters", "agent_aliases"):
         if catalog.get(field) != spec.get(field):
             errors.append(f"CATALOG_{field.upper()}_MISMATCH")
-
-    expected_entrypoints = spec["agent_entrypoints"]
-    actual_entrypoints = catalog.get("agent_entrypoints")
-    if not isinstance(actual_entrypoints, dict):
-        errors.append("CATALOG_AGENT_ENTRYPOINTS_MISSING")
-        return errors
-    expected_claude = expected_entrypoints.get("claude")
-    actual_claude = actual_entrypoints.get("claude")
-    if not isinstance(expected_claude, dict) or not isinstance(actual_claude, dict):
-        errors.append("CLAUDE_AGENT_ENTRYPOINT_INVALID")
-        return errors
-    if actual_claude.get("modes") != expected_claude.get("modes") or actual_claude.get("default_mode") != expected_claude.get("default_mode"):
-        errors.append("CLAUDE_AGENT_ENTRYPOINT_MODE_MISMATCH")
-    expected_trusted = expected_claude.get("trusted_launcher")
-    actual_trusted = actual_claude.get("trusted_launcher")
-    if not isinstance(expected_trusted, dict) or not isinstance(actual_trusted, dict):
-        errors.append("CLAUDE_TRUSTED_LAUNCHER_CONTRACT_MISSING")
-        return errors
-    for key, value in expected_trusted.items():
-        if actual_trusted.get(key) != value:
-            errors.append(f"CLAUDE_TRUSTED_LAUNCHER_CONTRACT_MISMATCH: {key}")
-    for key, relative in expected_trusted.items():
-        if key in {"fallback"}:
-            continue
-        if not isinstance(relative, str) or not _safe_file(root, relative).is_file():
-            errors.append(f"CLAUDE_TRUSTED_LAUNCHER_ARTIFACT_MISSING: {key}")
 
     block_cache: dict[Path, list[dict[str, Any]]] = {}
     routed_detail_paths: list[Path] = []

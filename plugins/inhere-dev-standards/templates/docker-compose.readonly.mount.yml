@@ -1,19 +1,24 @@
 # Merge fragment for a caller-owned `agent` service. The caller remains
-# responsible for its image, command, credentials, workspace path, and release
-# promotion. IDEV_STD_RELEASES_ROOT must contain pure-SemVer child repositories;
-# each selected child is clean, detached, and includes a self-contained .git
-# object database; never point the collection at a source checkout.
+# responsible for its image, command, credentials, and workspace path.
+# The host's single runtime directory is mounted read-only at
+# /opt/idev-std/runtime; the optional rule-pack directory is mounted read-only
+# at /opt/idev-std/packs. Both mounts are plain directories, never a source
+# checkout; IDEV_STD_RUNTIME_ROOT and IDEV_STD_PACKS_ROOT point at them.
 # The fixed PATH entry `idevstd` (built from cmd/idevstd) belongs in the
-# image at /opt/idev-std-bootstrap/idevstd next to the Bootstrap Adapter; it
-# is release-independent and is never part of the mounted collection.
+# image next to the Bootstrap Adapter; it is never part of the mounted runtime.
 services:
   agent:
     environment:
-      IDEV_STD_RELEASES_ROOT: /opt/idev-std-releases
+      IDEV_STD_RUNTIME_ROOT: /opt/idev-std/runtime
+      IDEV_STD_PACKS_ROOT: /opt/idev-std/packs
     volumes:
       - type: bind
-        source: ${IDEV_STD_RELEASES_ROOT:?set the absolute host runtime release collection root}
-        target: /opt/idev-std-releases
+        source: ${IDEV_STD_HOST_RUNTIME_ROOT:?set the absolute host runtime directory}
+        target: /opt/idev-std/runtime
+        read_only: true
+      - type: bind
+        source: ${IDEV_STD_HOST_PACKS_ROOT:-${IDEV_STD_HOST_RUNTIME_ROOT}/../packs}
+        target: /opt/idev-std/packs
         read_only: true
       - type: bind
         source: ${IDEV_WORKSPACE_ROOT:?set the absolute host workspace root}

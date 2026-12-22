@@ -48,7 +48,6 @@ MACHINE_WORKSPACE_PATH = re.compile(r"(?i)\b[A-Z]:\\work\\inhere(?:\\|\b)")
 TEXT_SUFFIXES = {".json", ".md", ".py", ".ps1", ".sh", ".yaml", ".yml"}
 EXPECTED_PLUGIN_VERSION = "1.6.0"
 EXPECTED_STANDARDS_VERSION = "2.0.0"
-EXPECTED_TRUSTED_RESOLVER_RESPONSE = "full"
 SOURCE_REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
 V2_VERSION_SURFACE_PRODUCER = "planning_reliability.build_version_surface_registry_v2"
 V2_VERSION_SURFACE_OWNERS = frozenset({"FP-PSR-01", "FP-PSR-02", "FP-PSR-04", "FP-PSR-05"})
@@ -65,16 +64,9 @@ V2_VERSION_SURFACE_CONSUMERS = {
     "Resolver tests": "plugins/inhere-dev-standards/scripts/tests/test_resolver_core.py",
     "schema tests": "plugins/inhere-dev-standards/scripts/tests/test_schema_contracts.py",
     "tag/version validator": "plugins/inhere-dev-standards/scripts/validate_project.py",
-    "Trusted compatibility schema": "plugins/inhere-dev-standards/schemas/trusted-launcher-compatibility.schema.json",
-    "Trusted integration": "plugins/inhere-dev-standards/scripts/tests/integration/test_trusted_launcher_contracts.py",
-    "Trusted Launcher": "plugins/inhere-dev-standards/skills/inhere-load-standards/scripts/trusted_launcher.py",
-    "Trusted Launcher runtime": "plugins/inhere-dev-standards/skills/inhere-load-standards/scripts/trusted_launcher.py",
-    "Trusted manifest schema": "plugins/inhere-dev-standards/schemas/trusted-launcher-manifest.schema.json",
-    "Trusted tests": "plugins/inhere-dev-standards/scripts/tests/test_trusted_launcher.py",
 }
 V2_VERSION_SURFACE_VALIDATORS = {
     "test_schema_contracts.py": "plugins/inhere-dev-standards/scripts/tests/test_schema_contracts.py",
-    "test_trusted_launcher_contracts.py": "plugins/inhere-dev-standards/scripts/tests/integration/test_trusted_launcher_contracts.py",
     "validate_document.py": "plugins/inhere-dev-standards/skills/inhere-doc-workflow/scripts/validate_document.py",
     "validate_preflight.py": "plugins/inhere-dev-standards/skills/inhere-run-supmode/scripts/validate_preflight.py",
     "validate_project.py": "plugins/inhere-dev-standards/scripts/validate_project.py",
@@ -184,11 +176,6 @@ def validate_schema_instances(plugin_root: Path) -> list[Finding]:
         return payload
 
     catalog = check(plugin_root / "standards-catalog.json", "catalog.schema.json", "catalog")
-    check(
-        plugin_root / "references" / "trusted-launcher-compatibility.json",
-        "trusted-launcher-compatibility.schema.json",
-        "trusted_launcher_compatibility",
-    )
     check(
         plugin_root / "skills" / "inhere-doc-workflow" / "resource-routing.json",
         "skill-resource-routing.schema.json",
@@ -351,104 +338,39 @@ def validate_catalog_files(plugin_root: Path) -> list[Finding]:
     return findings
 
 
-def validate_trusted_launcher_contracts(plugin_root: Path) -> list[Finding]:
+def validate_skill_self_containment(plugin_root: Path) -> list[Finding]:
+    """Every relative link inside a Skill must stay inside that Skill directory."""
+
     findings: list[Finding] = []
-    catalog = _load_json(plugin_root / "standards-catalog.json", plugin_root, findings)
-    manifest = _load_json(plugin_root / ".codex-plugin" / "plugin.json", plugin_root, findings)
-    compatibility = _load_json(
-        plugin_root / "references" / "trusted-launcher-compatibility.json", plugin_root, findings
-    )
-    if not isinstance(catalog, dict) or not isinstance(manifest, dict) or not isinstance(compatibility, dict):
-        return findings
-    plugin_versions = {
-        "standards-catalog.json": catalog.get("plugin_version"),
-        ".codex-plugin/plugin.json": manifest.get("version"),
-        "references/trusted-launcher-compatibility.json": compatibility.get("plugin_version"),
-    }
-    if any(value != EXPECTED_PLUGIN_VERSION for value in plugin_versions.values()):
-        findings.append(Finding(
-            "TRUSTED_VERSION_MISMATCH",
-            "standards-catalog.json",
-            f"Plugin version surfaces must all be {EXPECTED_PLUGIN_VERSION}: {plugin_versions}",
-        ))
-    standards_versions = {
-        "standards-catalog.json": catalog.get("standards_version"),
-        "references/trusted-launcher-compatibility.json": compatibility.get("standards_version"),
-    }
-    if any(value != EXPECTED_STANDARDS_VERSION for value in standards_versions.values()):
-        findings.append(Finding(
-            "TRUSTED_STANDARDS_VERSION_CHANGED",
-            "standards-catalog.json",
-            f"standards_version surfaces must remain {EXPECTED_STANDARDS_VERSION}: {standards_versions}",
-        ))
-    if compatibility.get("resolver_response") != EXPECTED_TRUSTED_RESOLVER_RESPONSE:
-        findings.append(Finding(
-            "TRUSTED_RESOLVER_RESPONSE_INVALID",
-            "references/trusted-launcher-compatibility.json",
-            "trusted Resolver response must be explicitly fixed to full",
-        ))
-    try:
-        trusted = catalog["agent_entrypoints"]["claude"]["trusted_launcher"]
-    except (KeyError, TypeError):
-        findings.append(Finding("TRUSTED_ENTRYPOINT_MISSING", "standards-catalog.json", "Claude trusted launcher entrypoint is missing"))
-        return findings
-    for key in ("launcher", "bundle_schema", "report_schema", "manifest_schema", "evidence_index_schema", "compatibility_policy", "verifier"):
-        relative = trusted.get(key)
-        if not isinstance(relative, str) or Path(relative).is_absolute() or ".." in Path(relative).parts or not (plugin_root / relative).is_file():
-            findings.append(Finding("TRUSTED_ARTIFACT_MISSING", f"agent_entrypoints.claude.trusted_launcher.{key}", str(relative)))
-    if trusted.get("fallback") != "forbidden":
-        findings.append(Finding("TRUSTED_FALLBACK_FORBIDDEN", "standards-catalog.json", "trusted fallback must be forbidden"))
-    errors = trusted.get("stable_errors")
-    if not isinstance(errors, list) or len(errors) < 18 or len(errors) != len(set(errors)):
-        findings.append(Finding("TRUSTED_ERROR_SET_INVALID", "standards-catalog.json", "trusted stable error set is incomplete or duplicated"))
-    surfaces = {
-        "templates/CLAUDE.bootstrap.md": (
-            "autonomous_resolver", "trusted_launcher", "--consumer-mode",
-            "runtime-release", "self-contained", "discovery-cache Resolver",
-            "silent fallback is forbidden",
-        ),
-        "skills/inhere-load-standards/SKILL.md": (
-            "trusted_launcher.py", "verify_trusted_launcher_evidence.py", "禁止静默回退",
-            "STANDARDS_RELEASE_REQUIRED", "doctor --consumer", "runtime-release",
-            "discovery cache", "self-contained",
-        ),
-        "references/rules-router-gates.md": (
-            "tracked launcher", "clean revision", "content-bound bundle", "完整 attestation",
-            "失败不回退", "不触发 SUPMODE",
-        ),
-    }
-    for relative, required in surfaces.items():
-        path = plugin_root / relative
-        try:
-            text = path.read_text(encoding="utf-8")
-        except OSError as exc:
-            findings.append(Finding("TRUSTED_CONTRACT_SURFACE_MISSING", relative, str(exc)))
-            continue
-        for phrase in required:
-            if phrase not in text:
-                findings.append(Finding("TRUSTED_CONTRACT_SURFACE_MISMATCH", relative, phrase))
-    launcher_path = plugin_root / trusted.get("launcher", "missing")
-    if launcher_path.is_file():
-        source = launcher_path.read_text(encoding="utf-8")
-        fixed = ["--print", "--verbose", "--no-session-persistence", "--safe-mode", "--strict-mcp-config", "--permission-mode", "dontAsk", "--output-format", "stream-json", "--tools"]
-        for value in fixed:
-            if repr(value) not in source and f'"{value}"' not in source:
-                findings.append(Finding("TRUSTED_FIXED_ARGV_MISSING", _relative(launcher_path, plugin_root), value))
-        for forbidden in ("--model", "--allowedTools", "--disallowedTools", "--dangerously-skip-permissions", "--debug-file"):
-            if forbidden in source:
-                findings.append(Finding("TRUSTED_FORBIDDEN_ARGV_PRESENT", _relative(launcher_path, plugin_root), forbidden))
-        launcher_contract = (
-            f'PLUGIN_VERSION = "{EXPECTED_PLUGIN_VERSION}"',
-            f'RESOLVER_RESPONSE = "{EXPECTED_TRUSTED_RESOLVER_RESPONSE}"',
-            '"--response", RESOLVER_RESPONSE',
-        )
-        for phrase in launcher_contract:
-            if phrase not in source:
-                findings.append(Finding(
-                    "TRUSTED_RESOLVER_RESPONSE_INVALID",
-                    _relative(launcher_path, plugin_root),
-                    f"missing fixed launcher contract: {phrase}",
-                ))
+    skills_root = (plugin_root / "skills").resolve(strict=False)
+    for skill_dir in sorted(path for path in skills_root.iterdir() if path.is_dir()):
+        for markdown in sorted(skill_dir.rglob("*.md")):
+            if "__pycache__" in markdown.parts:
+                continue
+            try:
+                text = markdown.read_text(encoding="utf-8")
+            except (OSError, UnicodeError) as exc:
+                findings.append(Finding("TEXT_UNREADABLE", _relative(markdown, plugin_root), str(exc)))
+                continue
+            visible, _ = _markdown_without_fences(text)
+            for target in MARKDOWN_LINK.findall(visible):
+                clean = target.strip().strip("<>").split("#", 1)[0]
+                if (
+                    not clean
+                    or "{{" in clean
+                    or clean.startswith(("http://", "https://", "mailto:", "inhere-dev-standards://"))
+                    or clean.startswith("/")
+                ):
+                    continue
+                candidate = (markdown.parent / clean).resolve(strict=False)
+                try:
+                    candidate.relative_to(skill_dir.resolve(strict=True))
+                except ValueError:
+                    findings.append(Finding(
+                        "SKILL_LINK_OUT_OF_BOUNDS",
+                        _relative(markdown, plugin_root),
+                        f"relative link escapes skill directory: {target}",
+                    ))
     return findings
 
 
@@ -613,24 +535,6 @@ def _load_budget_resolver(plugin_root: Path):
             "RESOLVER_API_MISSING", "Resolver does not expose resolve_workspace_response"
         )
     return resolver
-
-
-def _load_shim_renderer(plugin_root: Path):
-    renderer_path = (
-        plugin_root / "skills" / "inhere-load-standards" / "scripts" / "universal_skill_shims.py"
-    )
-    module_name = "_inhere_context_budget_shim_" + hashlib.sha256(
-        str(renderer_path.resolve(strict=False)).encode("utf-8")
-    ).hexdigest()[:16]
-    spec = importlib.util.spec_from_file_location(module_name, renderer_path)
-    if spec is None or spec.loader is None:
-        raise context_budget.BudgetError("SHIM_RENDERER_IMPORT_FAILED", "cannot load formal shim renderer")
-    renderer = importlib.util.module_from_spec(spec)
-    sys.modules[module_name] = renderer
-    spec.loader.exec_module(renderer)
-    if not callable(getattr(renderer, "render_shim", None)):
-        raise context_budget.BudgetError("SHIM_RENDERER_API_MISSING", "formal render_shim API is unavailable")
-    return renderer
 
 
 def _canonical_response_measurement(payload: object, logical_path: str) -> dict[str, object]:
@@ -846,7 +750,6 @@ def _build_context_budget_report_for_workspace(
     fixture_path = plugin_root / "scripts" / "tests" / "fixtures" / "context-budget-ai-workspace-explain.json"
     thresholds = context_budget.verify_fixture(fixture_path)["thresholds"]
     resolver = _load_budget_resolver(plugin_root)
-    renderer = _load_shim_renderer(plugin_root)
     resolve_kwargs = {
         "workspace": source_workspace,
         "tasks": ["explain"],
@@ -925,17 +828,11 @@ def _build_context_budget_report_for_workspace(
     loader_path = plugin_root / "skills" / "inhere-load-standards" / "SKILL.md"
     router_path = plugin_root / "references" / "rules-router-gates.md"
     managed_path = plugin_root / "templates" / "AGENTS.bootstrap.md"
-    shim_template_path = plugin_root / "templates" / "UNIVERSAL.skill-shim.md"
     session_reuse_path = plugin_root / "skills" / "inhere-load-standards" / "references" / "session-reuse.md"
-    rendered_shim = renderer.render_shim(plugin_root)
     items: list[dict[str, object]] = [
         _budget_measure_file(
             source_workspace / "AGENTS.md", logical_path="AGENTS.md", owner="workspace-bootstrap-composite",
             included_in_primary_total=True,
-        ),
-        _budget_measure_bytes(
-            rendered_shim, logical_path=context_budget.RENDERED_SHIM_LOGICAL_PATH,
-            owner="idev-universal-shim", included_in_primary_total=True,
         ),
         _budget_measure_file(
             loader_path, logical_path="skills/inhere-load-standards/SKILL.md", owner="idev-loader",
@@ -961,10 +858,6 @@ def _build_context_budget_report_for_workspace(
             managed_path, logical_path="templates/AGENTS.bootstrap.md", owner="idev-managed-bootstrap",
         ),
         _budget_measure_file(
-            shim_template_path, logical_path=context_budget.SHIM_TEMPLATE_LOGICAL_PATH,
-            owner="idev-universal-shim-template",
-        ),
-        _budget_measure_file(
             session_reuse_path, logical_path="skills/inhere-load-standards/references/session-reuse.md",
             owner="idev-session-reuse",
         ),
@@ -974,7 +867,6 @@ def _build_context_budget_report_for_workspace(
         raise context_budget.BudgetError("RESOURCE_INVALID", "Agent response required_resources is not an array")
     expected_primary_paths = {
         "AGENTS.md",
-        context_budget.RENDERED_SHIM_LOGICAL_PATH,
         "skills/inhere-load-standards/SKILL.md",
         "standards.json",
         "resolver/agent.json",
@@ -1003,7 +895,6 @@ def _build_context_budget_report_for_workspace(
 
     fixed_paths = {
         "templates/AGENTS.bootstrap.md",
-        context_budget.RENDERED_SHIM_LOGICAL_PATH,
         "skills/inhere-load-standards/SKILL.md",
         "standards.json",
         "resolver/agent.json",
@@ -1021,8 +912,6 @@ def _build_context_budget_report_for_workspace(
         "loader": len(context_budget.normalize_text(loader_path.read_bytes()).splitlines()),
         "router": len(context_budget.normalize_text(router_path.read_bytes()).splitlines()),
         "universal_managed": len(context_budget.normalize_text(managed_path.read_bytes()).splitlines()),
-        "shim_template": len(context_budget.normalize_text(shim_template_path.read_bytes()).splitlines()),
-        "rendered_shim": len(context_budget.normalize_text(rendered_shim).splitlines()),
     }
     return {
         "thresholds": thresholds,
@@ -1075,16 +964,6 @@ def validate_context_budget(
                 "CONTEXT_BUDGET_UNIVERSAL_MANAGED_EXCEEDED", "templates/AGENTS.bootstrap.md",
                 "templates/AGENTS.bootstrap.md", "universal_managed",
                 "universal_managed_characters_max", "universal_managed_lines_max",
-            ),
-            (
-                "CONTEXT_BUDGET_SHIM_TEMPLATE_EXCEEDED", context_budget.SHIM_TEMPLATE_LOGICAL_PATH,
-                context_budget.SHIM_TEMPLATE_LOGICAL_PATH, "shim_template",
-                "shim_template_characters_max", "shim_template_lines_max",
-            ),
-            (
-                "CONTEXT_BUDGET_RENDERED_SHIM_EXCEEDED", context_budget.RENDERED_SHIM_LOGICAL_PATH,
-                context_budget.RENDERED_SHIM_LOGICAL_PATH, "rendered_shim",
-                "rendered_shim_characters_max", "rendered_shim_lines_max",
             ),
         )
         # The unbound baseline delivers exactly these modules; keep the set from
@@ -1517,9 +1396,7 @@ def validate_version_surface_registry_v2(plugin_root: Path) -> list[Finding]:
         # below through exact historical locators and are deliberately not excluded.
         "plugins/inhere-dev-standards/scripts/tests/integration/test_resolver_profiles.py",
         "plugins/inhere-dev-standards/scripts/tests/test_planning_reliability.py",
-        "plugins/inhere-dev-standards/scripts/tests/test_runtime_locator.py",
         "plugins/inhere-dev-standards/scripts/tests/test_schema_contracts.py",
-        "plugins/inhere-dev-standards/scripts/tests/test_trusted_launcher.py",
         "plugins/inhere-dev-standards/skills/inhere-doc-workflow/scripts/planning_reliability.py",
         "plugins/inhere-dev-standards/skills/inhere-doc-workflow/references/version-surfaces.json",
         "plugins/inhere-dev-standards/skills/inhere-doc-workflow/references/version-surfaces-v2.json",
@@ -1623,7 +1500,7 @@ def validate_project(plugin_root: Path) -> list[Finding]:
     findings.extend(validate_catalog_files(plugin_root))
     findings.extend(validate_routes(plugin_root))
     findings.extend(validate_workflow_semantics(plugin_root))
-    findings.extend(validate_trusted_launcher_contracts(plugin_root))
+    findings.extend(validate_skill_self_containment(plugin_root))
     findings.extend(validate_release_tag_versions(plugin_root))
     findings.extend(validate_context_budget(plugin_root, SOURCE_REPOSITORY_ROOT))
     findings.extend(validate_legacy_version_surface_evidence(plugin_root))

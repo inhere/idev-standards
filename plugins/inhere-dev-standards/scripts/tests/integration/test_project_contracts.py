@@ -344,10 +344,8 @@ class ProjectContractIntegrationTests(unittest.TestCase):
 
         routes = {
             "references/resolver-contract.md": "resolver-output/v1",
-            "references/workspace-init.md": "--pin-current-revision",
-            "references/skill-shims.md": "SKILL_SHIM_OWNERSHIP_INVALID",
-            "references/runtime-consumer.md": "/opt/inhere-dev-standards",
-            "references/trusted-launcher-contract.md": "TRUSTED_LAUNCH_ATTESTATION_MISSING",
+            "references/workspace-init.md": "IDEV_STD_RUNTIME_ROOT",
+            "references/runtime-consumer.md": "/opt/idev-std/runtime",
             "references/session-reuse.md": "inputs_unchanged=true",
         }
         for relative, owner_marker in routes.items():
@@ -376,7 +374,7 @@ class ProjectContractIntegrationTests(unittest.TestCase):
         self.assertLessEqual(len(normalized_agents), 650)
         self.assertLessEqual(len(normalized_agents.splitlines()), 16)
         for required in ("canonical `inhere-load-standards`", "`BOUND`", "fail closed", "semantic delivery", "before every mutation", "do not authorize",
-                         "Skill of the pinned runtime and follow it"):
+                         "Skill and follow it"):
             with self.subTest(universal_required=required):
                 self.assertIn(required, agents)
         for omitted in (
@@ -393,7 +391,7 @@ class ProjectContractIntegrationTests(unittest.TestCase):
         for required in (
             "--delivery semantic", "payload_path", "payload_sha256",
             "resident_delivery_id", "machine manifest", "--response verify",
-            "Context Miss", "inputs_unchanged=true", "runtime-release",
+            "Context Miss", "inputs_unchanged=true",
             "no downgrade", "--accept-delta", "`DELTA`",
         ):
             with self.subTest(claude_required=required):
@@ -404,10 +402,7 @@ class ProjectContractIntegrationTests(unittest.TestCase):
         for text in (agents, claude):
             self.assertNotIn("required_rule_files", text)
             self.assertNotIn("local_context_files", text)
-        self.assertIn("autonomous_resolver", claude)
-        self.assertIn("trusted_launcher", claude)
-        self.assertIn("silent fallback is forbidden", claude)
-        self.assertIn("Do not pass `--standards-root`", claude)
+        self.assertNotIn("--standards-root", claude)
         for marker in (
             "各最多一次", "`--help`", "≤6行摘要", "hash=VERIFIED",
             "首个稳定错误", "一个恢复动作", "tmp/idev-std/",
@@ -415,7 +410,7 @@ class ProjectContractIntegrationTests(unittest.TestCase):
             with self.subTest(loader_startup_marker=marker):
                 self.assertIn(marker, loader)
         for marker in (
-            "at most once each", "`--help`", "at most 6 lines", "not residency proof",
+            "at most once", "`--help`", "at most 6 lines", "not semantic residency proof",
             "first stable error", "exactly one recovery action", "tmp/idev-std/",
         ):
             with self.subTest(claude_startup_marker=marker):
@@ -446,9 +441,8 @@ class ProjectContractIntegrationTests(unittest.TestCase):
             self.assertIn("payload_sha256", text)
             self.assertNotIn("semantic-v2", text)
             self.assertNotIn("semantic_delivery_v2_reader", text)
-        for text in (capabilities, readme):
-            self.assertIn("fresh Process", text)
-            self.assertIn("workspace adoption", text)
+        self.assertIn("fresh Process", readme)
+        self.assertIn("workspace adoption", readme)
 
     def test_invalid_json_is_rejected_by_strict_parser(self) -> None:
         with isolated_copy(FIXTURES / "go-tools", "invalid-json") as workspace:
@@ -524,46 +518,6 @@ class ProjectContractIntegrationTests(unittest.TestCase):
                 else:
                     self.assertEqual(1, case["stable_error_count"])
                     self.assertEqual(1, len(case["recovery_actions"]))
-
-    def test_trusted_launcher_attestation_surface_is_required(self) -> None:
-        catalog = json.loads((PLUGIN_ROOT / "standards-catalog.json").read_text(encoding="utf-8"))
-        trusted = catalog["agent_entrypoints"]["claude"]["trusted_launcher"]
-        self.assertEqual("forbidden", trusted["fallback"])
-        self.assertIn("TRUSTED_LAUNCH_ATTESTATION_MISSING", trusted["stable_errors"])
-        self.assertTrue((PLUGIN_ROOT / trusted["verifier"]).is_file())
-
-    def test_universal_skill_shim_cli_preview_is_read_only(self) -> None:
-        fixture_parent = (
-            REPOSITORY_ROOT / "tmp" / "idev-std"
-            / "universal-agent-adapter" / "fixtures"
-        )
-        fixture_parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.TemporaryDirectory(prefix="cli-shim-", dir=fixture_parent) as directory:
-            workspace = Path(directory) / "workspace"
-            workspace.mkdir()
-            script = PLUGIN_ROOT / "skills" / "inhere-load-standards" / "scripts" / "standards.py"
-            completed = subprocess.run(
-                [
-                    sys.executable, str(script), "skill-shims", "preview",
-                    "--scope", "workspace", "--workspace", str(workspace),
-                    "--standards-root", str(PLUGIN_ROOT),
-                ],
-                cwd=REPOSITORY_ROOT,
-                text=True,
-                encoding="utf-8",
-                capture_output=True,
-                check=False,
-                env={
-                    key: value for key, value in os.environ.items()
-                    if key not in {"IDEV_STD_RELEASES_ROOT", "INHERE_DEV_STANDARDS_ROOT"}
-                },
-            )
-            self.assertEqual(0, completed.returncode, completed.stdout + completed.stderr)
-            payload = json.loads(completed.stdout)
-            self.assertEqual("PREVIEW", payload["status"])
-            self.assertEqual(str(workspace / ".agents" / "skills"), payload["target"])
-            self.assertFalse((workspace / ".agents").exists())
-
 
 if __name__ == "__main__":
     unittest.main()

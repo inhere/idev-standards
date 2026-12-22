@@ -124,13 +124,6 @@ class SemanticContractTests(unittest.TestCase):
             "skills/inhere-doc-workflow/references/version-surface.md",
             "skills/inhere-run-supmode/SKILL.md",
             "skills/inhere-run-supmode/references/gates.md",
-            "skills/inhere-load-standards/scripts/trusted_launcher.py",
-            "schemas/trusted-launcher-bundle.schema.json",
-            "schemas/trusted-launcher-report.schema.json",
-            "schemas/trusted-launcher-manifest.schema.json",
-            "schemas/trusted-launcher-evidence-index.schema.json",
-            "references/trusted-launcher-compatibility.json",
-            "scripts/verify_trusted_launcher_evidence.py",
         }
         for relative in paths:
             target = destination / relative
@@ -220,17 +213,6 @@ class SemanticContractTests(unittest.TestCase):
             errors = MODULE.validate_semantic_contracts(root)
             self.assertIn("SKILL_REQUIRED_LINK_MISSING: SR1137:references/gates.md", errors)
             self.assertIn("SKILL_REQUIRED_LINK_MISSING", self._project_codes(root))
-
-    def test_trusted_launcher_machine_link_tamper_fails(self) -> None:
-        with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp)
-            self._copy_contract_surface(root)
-            path = root / "standards-catalog.json"
-            catalog = json.loads(path.read_text(encoding="utf-8"))
-            catalog["agent_entrypoints"]["claude"]["trusted_launcher"]["fallback"] = "autonomous_resolver"
-            path.write_text(json.dumps(catalog), encoding="utf-8")
-            errors = MODULE.validate_semantic_contracts(root)
-            self.assertIn("CLAUDE_TRUSTED_LAUNCHER_CONTRACT_MISMATCH: fallback", errors)
 
     def test_universal_adapter_or_alias_tamper_fails(self) -> None:
         with tempfile.TemporaryDirectory() as temp:

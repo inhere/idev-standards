@@ -1511,7 +1511,7 @@ class GitNativeDocumentWorkflowTests(unittest.TestCase):
             for surface in plugin_surfaces
             if surface["target_value"] == current
         }
-        self.assertEqual(16, len(active_plugin_surfaces))
+        self.assertEqual(8, len(active_plugin_surfaces))
         active_plugin_paths = {
             surface["path"]
             for surface in plugin_surfaces
@@ -1522,14 +1522,8 @@ class GitNativeDocumentWorkflowTests(unittest.TestCase):
                 "README.md",
                 "plugins/inhere-dev-standards/.claude-plugin/plugin.json",
                 "plugins/inhere-dev-standards/.codex-plugin/plugin.json",
-                "plugins/inhere-dev-standards/references/trusted-launcher-compatibility.json",
-                "plugins/inhere-dev-standards/schemas/trusted-launcher-compatibility.schema.json",
-                "plugins/inhere-dev-standards/schemas/trusted-launcher-manifest.schema.json",
-                "plugins/inhere-dev-standards/scripts/tests/integration/test_trusted_launcher_contracts.py",
                 "plugins/inhere-dev-standards/scripts/tests/test_schema_contracts.py",
-                "plugins/inhere-dev-standards/scripts/tests/test_trusted_launcher.py",
                 "plugins/inhere-dev-standards/scripts/validate_project.py",
-                "plugins/inhere-dev-standards/skills/inhere-load-standards/scripts/trusted_launcher.py",
                 "plugins/inhere-dev-standards/standards-catalog.json",
             },
             active_plugin_paths,

@@ -210,7 +210,6 @@ def validate_measurement_items(items: list[dict[str, Any]]) -> dict[str, int]:
     primary_paths: set[str] = set()
     primary_resources: set[tuple[str, str]] = set()
     primary_projections: set[str] = set()
-    rendered_shim_present = False
     total_characters = 0
     total_utf8_bytes = 0
     for item in items:
@@ -240,10 +239,6 @@ def validate_measurement_items(items: list[dict[str, Any]]) -> dict[str, int]:
         primary_resources.add(resource_key)
         if projection != "none":
             primary_projections.add(projection)
-        if logical_path == SHIM_TEMPLATE_LOGICAL_PATH:
-            raise BudgetError("PRIMARY_RENDERED_SHIM_REQUIRED", "shim template cannot replace rendered shim")
-        if logical_path == RENDERED_SHIM_LOGICAL_PATH:
-            rendered_shim_present = True
         total_characters += characters
         total_utf8_bytes += utf8_bytes
     if len(primary_projections) > 1 or primary_projections - {"agent"}:
@@ -251,8 +246,6 @@ def validate_measurement_items(items: list[dict[str, Any]]) -> dict[str, int]:
             "PRIMARY_PROJECTION_CONFLICT",
             f"primary total has mutually exclusive projections: {sorted(primary_projections)}",
         )
-    if not rendered_shim_present:
-        raise BudgetError("PRIMARY_RENDERED_SHIM_REQUIRED", "primary total must contain formal rendered shim")
     return {"characters": total_characters, "utf8_bytes": total_utf8_bytes}
 
 

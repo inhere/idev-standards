@@ -42,7 +42,6 @@ SHARED_CACHE_FILES = (
     "test_context_budget.py",
     "test_planning_reliability.py",
     "integration/test_project_contracts.py",
-    "integration/test_trusted_launcher_contracts.py",
 )
 
 
@@ -86,11 +85,13 @@ def isolated_environment(home: Path) -> dict[str, str]:
 
     IDEV_STD_HOME points at an empty directory and IDEV_STD_CONFIG at a file that
     never exists, so neither ~/.idevstd nor the legacy ~/.config/idev-std/config.json
-    can change a result. IDEV_STD_RELEASES_ROOT is left as the caller set it.
+    can change a result. Runtime and rule-pack roots are isolated too.
     """
     environment = os.environ.copy()
     environment["IDEV_STD_HOME"] = str(home)
     environment["IDEV_STD_CONFIG"] = str(home / "no-such-config.json")
+    environment["IDEV_STD_RUNTIME_ROOT"] = str(home / "runtime")
+    environment["IDEV_STD_PACKS_ROOT"] = str(home / "packs")
     return environment
 
 

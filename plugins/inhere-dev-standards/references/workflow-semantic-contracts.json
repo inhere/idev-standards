@@ -18,22 +18,6 @@
     "kimi": "universal",
     "pi": "universal"
   },
-  "agent_entrypoints": {
-    "claude": {
-      "modes": ["autonomous_resolver", "trusted_launcher"],
-      "default_mode": "autonomous_resolver",
-      "trusted_launcher": {
-        "launcher": "skills/inhere-load-standards/scripts/trusted_launcher.py",
-        "bundle_schema": "schemas/trusted-launcher-bundle.schema.json",
-        "report_schema": "schemas/trusted-launcher-report.schema.json",
-        "manifest_schema": "schemas/trusted-launcher-manifest.schema.json",
-        "evidence_index_schema": "schemas/trusted-launcher-evidence-index.schema.json",
-        "compatibility_policy": "references/trusted-launcher-compatibility.json",
-        "verifier": "scripts/verify_trusted_launcher_evidence.py",
-        "fallback": "forbidden"
-      }
-    }
-  },
   "contracts": [
     {
       "contract_id": "SR1137",
