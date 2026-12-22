@@ -15,7 +15,7 @@
 ## 核心亮点
 
 - **规则单一真源与语义 DELTA 加载**：规范正文只在 `references/` 维护。`idevstd load --delivery semantic` 以短 receipt（≤ 1,024 UTF-8 bytes）与单一 `payload.md` 按 `FULL | REUSED | DELTA` 交付，校验 `payload_sha256` 与阶段 fingerprint Gate，显著降低多轮会话的上下文开销。
-- **4 个场景化工作流 Skill（按需路由）**：把长、低频且带模板与门禁的研发流程抽成独立 Skill——`inhere-load-standards`（绑定探测与加载诊断）、`inhere-doc-workflow`（前置澄清 Grill、设计/计划/评审/Runbook 与人工 Gate）、`inhere-run-supmode`（推荐干净上下文委派的受监督多阶段实施与完成前黑盒核对）、`inhere-create-handoff`（跨会话脱敏交接）；日常对话保持轻盈，触发场景再精准载入。
+- **4 个场景化工作流 Skill（自动按需路由，无需手动 `/命令`）**：把长、低频且带模板与门禁的研发流程抽成独立 Skill——`inhere-load-standards`（绑定探测与加载诊断）、`inhere-doc-workflow`（前置澄清 Grill、设计/计划/评审/Runbook 与人工 Gate）、`inhere-run-supmode`（推荐干净上下文委派的受监督多阶段实施与完成前黑盒核对）、`inhere-create-handoff`（跨会话脱敏交接）；无需记住或手动输入 `/命令` 指定流程，Agent 根据当前任务自动加载对应规则与 Skill，告别“该选哪个命令”的选择困难。
 - **单版本 Runtime + 8 大 Agent 原生直装**：本机只保留一份最新 `~/.idevstd/runtime/` 与规则包副本，Go 原生安装器把这 4 个自包含 Skill 物理同步到 `.agents`、`.claude`、`.codex`、`.cursor`、`.kimi-code`、`.suga`、`.pi`、`.gemini` 的 `skills/` 目录，并用 `.idevstd-skills.json` 校验文件 `sha256`。
 - **规则即 Lint 与自动门禁**：通过 `idevstd-check` JSON 块声明式执行规则检查，内置 Go 结构规则（`GR104` / `GR107` / `GR109`）、`SR1206` Commit 风格、`SR1103` 文档结构与 `SR1301` 高置信私钥/密钥扫描，配合 `idevstd hooks --git` 自动接入 `pre-commit` / `commit-msg`。
 - **外部规则包（轻量核心）**：核心仓库只保留通用规范；领域/团队规则放在独立 Git 仓库中，按 `<pack>:<profile>` 组合使用，并通过 `core_min` 声明最低核心版本。
@@ -24,13 +24,15 @@
 
 IDEV-STD 不是另一个单一的 Prompt 模板集合，而是底层规范与约束基础设施；它吸收了前置澄清（Grill）、干净上下文委派和完成前黑盒核对等实践，既可独立使用，也可与外部编排器（如 `gofer`）配合。
 
+> **使用方式上的最大差异**：同类流程大多依赖用户手动输入 `/command`（如 `/opsx:...`、`/gsd:...`、`/grill-me` 等）来逐阶段切换；IDEV-STD 绑定工作区后由 Agent 根据任务规模与场景**自动探测、加载规则并路由对应 Skill**（小改直达、复杂任务自动走设计/计划/Gate），用户只需自然对话，避免记住一堆斜杠命令与选择困难。
+
 | 方案 | 核心侧重 | 与 IDEV-STD 的关系 |
 |---|---|---|
 | **OpenSpec** | 规范驱动的变更提案、delta spec 与任务归档 | 聚焦“单个变更的 spec 生命周期”；IDEV-STD 聚焦跨仓库规则真源、多 Agent 分发、语义加载与可执行的 Lint 门禁，可互补使用 |
 | **Superpowers** | 技能化研发方法论（TDD、头脑风暴、子 Agent 协作） | 方法论丰富但偏 Prompt 约定；IDEV-STD 吸收了干净上下文委派与完成前黑盒核对，并用 fingerprint Gate、schema 与 `idevstd lint` 固化硬约束 |
 | **GSD** | 面向单项目的阶段规划与上下文工程编排 | 偏轻量流程编排；IDEV-STD 偏团队/多仓规范治理、规则包组合与跨 Agent 同步，也可接入外部编排器 |
 | **grill-me** | 设计前通过连续追问澄清模糊需求与边界 | IDEV-STD 在 `inhere-doc-workflow` 中内建可选的前置澄清（Pre-design Grill），收敛决策后再进入设计与计划文档 |
-| **IDEV-STD** | 规则单一真源 + 语义加载器 + 声明式 Lint + 门禁约束 + 多 Agent 分发 | 作为 AI 编码协作的底层规范基础设施运行，约束设计误差与实施偏离 |
+| **IDEV-STD** | 规则单一真源 + 语义加载器 + 声明式 Lint + 门禁约束 + 多 Agent 分发 | 作为 AI 编码协作的底层规范基础设施自动按场景触发，无需手动 `/命令` 指定，持续约束设计误差与实施偏离 |
 
 ## 安装与 3 分钟快速开始
 

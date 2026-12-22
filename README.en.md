@@ -15,7 +15,7 @@ Central development-standards infrastructure for AI coding agents: a single sour
 ## Why IDEV-STD
 
 - **Single source of truth & semantic DELTA loading**: Rule bodies live only under `references/`. `idevstd load --delivery semantic` returns a compact receipt (≤ 1,024 UTF-8 bytes) and a single `payload.md` with state `FULL | REUSED | DELTA`, verified by `payload_sha256` and phase fingerprint gates so multi-turn sessions stop re-reading unchanged rules.
-- **4 scenario-based workflow skills (routed on demand)**: Heavy, template- and gate-driven workflows stay out of base context and load only when triggered—`inhere-load-standards` (binding probe, strict load & diagnostics), `inhere-doc-workflow` (Pre-design Grill, design/plan/review/runbook contracts & human gates), `inhere-run-supmode` (supervised multi-stage execution favoring clean-context delegation & verification before completion), and `inhere-create-handoff` (redacted cross-session handoff).
+- **4 scenario-based workflow skills (auto-routed, no manual `/command`)**: Heavy, template- and gate-driven workflows stay out of base context and trigger automatically when needed—`inhere-load-standards` (binding probe, strict load & diagnostics), `inhere-doc-workflow` (Pre-design Grill, design/plan/review/runbook contracts & human gates), `inhere-run-supmode` (supervised multi-stage execution favoring clean-context delegation & verification before completion), and `inhere-create-handoff` (redacted cross-session handoff). You never have to memorize or manually invoke `/commands` to pick a workflow.
 - **Single-version runtime & native 8-agent sync**: One latest `~/.idevstd/runtime/` and one copy per rule pack on disk. The Go installer copies these 4 self-contained skills into `.agents`, `.claude`, `.codex`, `.cursor`, `.kimi-code`, `.suga`, `.pi`, and `.gemini` `skills/` directories and tracks ownership with per-file `sha256` hashes in `.idevstd-skills.json`.
 - **Rules as lint & automated gates**: Executable `idevstd-check` JSON blocks turn rules into lint checks—covering Go structure (`GR104` / `GR107` / `GR109`), commit style (`SR1206`), document structure (`SR1103`), and high-confidence secret/private-key scanning (`SR1301`)—wired into `pre-commit` / `commit-msg` via `idevstd hooks --git`.
 - **External rule packs (lean core)**: Keep domain and team rules in separate Git repos and compose them as `<pack>:<profile>`, with optional `core_min` version checks. The core stays small and universal.
@@ -24,13 +24,15 @@ Central development-standards infrastructure for AI coding agents: a single sour
 
 IDEV-STD is lower-level standards and enforcement infrastructure rather than another prompt pack. It adopts practices like pre-design grilling, clean-context delegation, and verification before completion—and works standalone or alongside external orchestrators such as `gofer`.
 
+> **Biggest day-to-day difference**: Most peer workflows require you to manually invoke `/commands` (e.g., `/opsx:...`, `/gsd:...`, `/grill-me`) at every phase, creating slash-command decision fatigue. Once a workspace is bound with IDEV-STD, the agent **automatically detects context, loads the right rules, and routes into the matching skill**—quick fixes stay fast while complex changes enter design/plan/gate flows naturally through normal conversation.
+
 | Tool | Primary Focus | Relationship to IDEV-STD |
 |---|---|---|
 | **OpenSpec** | Spec-driven change proposals, delta specs, and archiving | Focuses on a single change's spec lifecycle; IDEV-STD provides cross-repo rule truth, multi-agent distribution, semantic loading, and lint gates. Complementary. |
 | **Superpowers** | Skill-based engineering methodology (TDD, brainstorming, subagents) | Rich methodology, mostly prompt-driven; IDEV-STD builds in clean-context delegation and verification before completion, backed by schemas, fingerprint gates, and `idevstd lint`. |
 | **GSD** | Lightweight phase planning and context engineering per project | Geared toward single-project orchestration; IDEV-STD targets multi-repo governance, composable rule packs, and cross-agent sync, and pairs cleanly with external orchestrators. |
 | **grill-me** | Clarifying ambiguous requirements through structured questioning | IDEV-STD includes an optional Pre-design Grill inside `inhere-doc-workflow` to resolve key trade-offs before writing designs or plans. |
-| **IDEV-STD** | Single rule source + semantic loader + declarative lint + gates + multi-agent sync | Underlying infrastructure that keeps agents aligned with hard rules and workflow gates. |
+| **IDEV-STD** | Single rule source + semantic loader + declarative lint + gates + multi-agent sync | Auto-routed underlying infrastructure with zero manual `/command` overhead, keeping agents aligned with hard rules and workflow gates. |
 
 ## Install & 3-Minute Quick Start
 
