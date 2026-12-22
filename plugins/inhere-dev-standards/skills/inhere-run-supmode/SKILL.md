@@ -56,12 +56,15 @@ idevstd script validate_preflight <plan-checking-path>
 ### 启动前选择执行方式
 
 进入 SUPMODE 前必须让用户在以下两种方式中明确选择其一，并将选择写入 durable state 的
-`execution_mode`（缺失或非法值必须 fail closed）：
+`execution_mode`（缺失或非法值必须 fail closed）。多阶段计划优先推荐 `SUPERVISED_DELEGATION`：
 
-* `SUPERVISED_DELEGATION`：主 Agent 作为 Supervisor，子 Agent 执行 task。Supervisor 只负责
-  派发、验收、进度回写和 commit 记录，不得直接实现计划 task。
+* `SUPERVISED_DELEGATION`（推荐）：主 Agent 作为 Supervisor，将边界清晰的 task 派发给具备
+  干净上下文的 Worker/子 Agent 逐任务隔离执行；Supervisor 只负责派发、验收、进度回写和
+  commit 记录，不得直接实现计划 task。完成后由 Supervisor 独立黑盒核验并原子提交，天然规避
+  长会话上下文退化。
 * `DIRECT_CONTINUOUS`：当前会话连续执行 task，不强制派发子 Agent；仍必须逐 task 验收、
-  回写状态/进度、记录 commit，并在完成后选择唯一下一项。
+  回写状态/进度、记录 commit，并在完成后选择唯一下一项。与续跑 hook 共同作为单会话连续执行
+  的可选路径。
 
 选择必须在首次 task 执行前完成；用户未选择时停止在 Human Gate，不得自行推断默认方式。
 两种方式共用同一计划范围、授权边界、验证和合法停止条件。continuation-check 的结果必须
@@ -70,8 +73,9 @@ idevstd script validate_preflight <plan-checking-path>
 ### 连续推进与停止检查
 
 SUPMODE 启动后，Supervisor 必须维护 durable continuation 状态，并在每个 task
-完成验收、进度回写及 commit 记录后立即选择唯一 `next_task_id`。Supervisor 把该状态写入 `.idevstd/supmode/state.json`（旧 `.claude/`、`.codex/` 路径仅只读回退），
-并用 `idevstd hooks install --agent <claude|codex|suga>` 安装续跑 hook（见 runbook「SUPMODE 续跑 hook」）。
+完成验收、进度回写及 commit 记录后立即选择唯一 `next_task_id`，写入 `.idevstd/supmode/state.json`。
+续跑 hook 是单会话连续执行（`DIRECT_CONTINUOUS`）的可选辅助路径，需要时用
+`idevstd hooks install --agent <claude|codex|suga>` 安装（见 runbook「SUPMODE 续跑 hook」）。
 `hooks install` 会改工作区配置（如 `.claude/settings.json`），属 SUPMODE 启动前的配置变更，须单独取得授权，不并入授权账本。
 该状态和判定遵循
 [continuation contract](references/continuation-hooks-contract.md)。
@@ -105,6 +109,12 @@ action 授权。
 个精确动作；hook/runner 的提醒不得替代 Supervisor 的派发、验收、回写和提交职责。
 
 不得扩大实施范围修复无关发现。不得在此创建初始设计或计划；此类工作必须路由到 `$inhere-doc-workflow` 并等待批准。
+
+## 完成前黑盒核对（Verification Before Completion）
+
+任何 task 或阶段标记完成前，必须基于本轮改动后刚运行的真实命令与输出作证（含失败修复后的
+复跑）。禁止仅凭记忆、推理或修改前的历史结果宣称“已完成/已通过”；缺少本轮命令与输出时
+不得标记完成。
 
 ## 恢复与完成
 

@@ -1,6 +1,6 @@
 # Router
 
-始终加载；commit 依 SR1211；lifecycle 另授权；缺 Skill 停。tracked launcher/clean revision/content-bound bundle/完整 attestation；失败不回退、不触发 SUPMODE。
+始终加载；commit 依 SR1211；lifecycle 另授权；缺 Skill 停。clean runtime/已校验 bundle；失败不回退、不触发 SUPMODE。
 
 ## SR1212
 规则/事实归属、来源与持久化边界按需读取 reference。

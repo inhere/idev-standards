@@ -11,8 +11,15 @@
 - worker 只能消费已由 action registry 和 RUN_LEDGER CAS 固定的 item authority；run authority不自动覆盖 item、lifecycle 或 provider-owned authority。
 - worker 普通阻断先提交 evidence 给 Supervisor；只有 Supervisor确认设计、scope、approval、lifecycle 或安全 Gate无法自治收口时，才进入 Human Gate。
 
+## 执行方式选择
+
+- 多阶段计划优先推荐 `SUPERVISED_DELEGATION`：Supervisor 将边界清晰的 task 派发给具备干净上下文的 Worker/子 Agent 逐任务隔离执行；完成后由 Supervisor 独立黑盒核验并原子提交，天然规避长会话上下文退化。
+- `DIRECT_CONTINUOUS` 与续跑 hook 是单会话连续执行的可选路径；不强制派发子 Agent，也不强制安装续跑 hook。
+- 方式仍由用户在首次 task 执行前明确选择并写入 `execution_mode`；推荐不替代用户选择，用户未选择时停止在 Human Gate。
+
 ## Hook 与 runner 续跑边界
 
+- 续跑 hook 仅作为单会话连续执行（`DIRECT_CONTINUOUS`）的可选路径；未安装 hook 不改变计划范围、验证或授权边界。
 - Codex/Claude adapter 只消费中央 continuation-check 结果；不得在 adapter 内复制计划解析、依赖计算或授权规则。
 - `CONTINUE_REMINDER` 必须包含 `reason_code`、唯一下一项、state 文件和恢复动作。runner 收到后重新读取最新 state、计划和 SUPMODE，确认仍为 `CONTINUE` 才开启下一轮。
 - reminder 不是任务授权、owner 授权或外部 action 授权；下一轮仍由 Supervisor 先认领并派发 worker。
