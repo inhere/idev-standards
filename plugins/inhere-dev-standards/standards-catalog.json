@@ -1,8 +1,8 @@
 {
   "$schema": "./schemas/catalog.schema.json",
   "schema_version": 1,
-  "plugin_version": "2.1.0",
-  "standards_version": "2.1.0",
+  "plugin_version": "2.1.1",
+  "standards_version": "2.1.1",
   "agent_adapters": {
     "universal": {
       "bootstrap_template": "templates/AGENTS.bootstrap.md",
