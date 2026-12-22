@@ -255,7 +255,7 @@ class IdevStdBinaryIntegrationTests(unittest.TestCase):
             (legacy_ws / "standards.json").write_text(
                 json.dumps({
                     "$schema": "inhere-dev-standards://workspace-manifest/v1",
-                    "standards_release": "1.6.0",
+                    "standards_release": "0.99.0",
                     "standards_revision": "a" * 40,
                     "profiles": ["ai-workspace", "demo:demo-backend"],
                     "rule_pack": {

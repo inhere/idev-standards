@@ -5,7 +5,7 @@
 # at /opt/idev-std/packs. Both mounts are plain directories, never a source
 # checkout; IDEV_STD_RUNTIME_ROOT and IDEV_STD_PACKS_ROOT point at them.
 # The fixed PATH entry `idevstd` (built from cmd/idevstd) belongs in the
-# image next to the Bootstrap Adapter; it is never part of the mounted runtime.
+# image; it is never part of the mounted runtime.
 services:
   agent:
     environment:
