@@ -37,7 +37,7 @@ idevstd check                                # 逐项自检（idevstd/git/python
 
 | 组件 | 版本 |
 |---|---|
-| Plugin | `1.6.0` |
+| Plugin | `2.0.0` |
 | Standards | `2.0.0` |
 | Catalog schema | `1` |
 
@@ -264,7 +264,7 @@ Plugin `0.6.0` 在不删减 Rules、local context、Workflow Skills 或结构化
 按 `kind + path + sha256` 补读差集；domain 变化或 Context Miss 必须重读全部资源。
 `inputs_unchanged=true` 与 reminder IDs 都不能授权跳过正文。
 
-Plugin `1.6.0` 新增发版脚本 `release_flow`（`status`/`prepare`/`tag` 精简流程）、`idevstd config` 全局配置与 onboarding runbook；
+Plugin `2.0.0` 新增发版脚本 `release_flow`（`status`/`prepare`/`tag` 精简流程）、`idevstd config` 全局配置与 onboarding runbook；
 `idevstd` PATH 入口自 0.20.0 起提供，`load --delivery semantic` 是唯一交付模式：同一
 Resolution Snapshot 交付短 receipt（不超过 1,024 UTF-8 bytes）与单一 `payload.md`，状态为
 `FULL|REUSED|DELTA`；每个资源分节带 kind、路径与 `sha256`，control-plane JSON 保留在
