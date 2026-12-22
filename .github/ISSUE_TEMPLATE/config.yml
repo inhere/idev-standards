@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Installation and usage guide
+    url: https://github.com/inhere/idev-standards/blob/main/docs/runbook/install.md
+    about: Setup, update, and troubleshooting instructions for idevstd and rule packs.
+  - name: Project overview
+    url: https://github.com/inhere/idev-standards/blob/main/README.md
+    about: Architecture, version surfaces, and command overview.

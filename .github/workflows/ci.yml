@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: # Only trigger branch pushes; tag pushes are ignored.
+      - '**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Go vet
+        run: go vet ./cmd/... ./internal/...
+
+      - name: Go test
+        run: go test ./cmd/... ./internal/...
+
+      - name: Validate project
+        run: python plugins/inhere-dev-standards/scripts/validate_project.py --format json
+
+      - name: Run plugin tests
+        run: python scripts/run_tests.py --in-place
+
+      - name: Rule lint self-test
+        run: |
+          python plugins/inhere-dev-standards/scripts/rule_lint.py --self-test
+          python plugins/inhere-dev-standards/scripts/rule_lint.py --self-test --file plugins/inhere-dev-standards/references/rules-go.md
+
+      - name: Rule lint whole repository
+        run: python plugins/inhere-dev-standards/scripts/rule_lint.py --all --workspace .
+
+      - name: Build smoke test (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          bash scripts/build-idevstd.sh --host-only --skip-tests
+          ./tmp/idev-std/dist/host/idevstd version

@@ -1,0 +1,41 @@
+name: Feature request
+description: Suggest an improvement or new capability for idevstd, the rules, or the workflow skills.
+title: "[Feature]: "
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: What are you trying to do, and what is difficult or missing today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Describe the behavior you would like to see and any alternatives you considered.
+    validations:
+      required: true
+  - type: dropdown
+    id: modules
+    attributes:
+      label: Affected modules
+      multiple: true
+      options:
+        - CLI (idevstd)
+        - Loader / standards loading
+        - Skills
+        - Lint (rule_lint.py)
+        - Rule Pack
+        - Validator / scripts
+        - Documentation
+        - Other
+    validations:
+      required: true
+  - type: checkboxes
+    id: contribution
+    attributes:
+      label: Willing to help
+      options:
+        - label: I can help test this change
+        - label: I can submit a pull request for this change

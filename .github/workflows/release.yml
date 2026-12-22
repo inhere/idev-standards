@@ -1,0 +1,129 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v2.1.0)'
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Build and publish release
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Resolve release tag
+        env:
+          REQUESTED_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          tag="${REQUESTED_TAG}"
+          if [[ ! "${tag}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "invalid release tag: '${tag}' (expected vMAJOR.MINOR.PATCH)" >&2
+            exit 1
+          fi
+          echo "RELEASE_TAG=${tag}" >> "${GITHUB_ENV}"
+          echo "VERSION=${tag#v}" >> "${GITHUB_ENV}"
+
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_TAG }}
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Verify version surface
+        run: |
+          set -euo pipefail
+          file_version="$(tr -d '[:space:]' < cmd/idevstd/VERSION)"
+          if [[ "${file_version}" != "${VERSION}" ]]; then
+            echo "cmd/idevstd/VERSION is '${file_version}', expected '${VERSION}'" >&2
+            exit 1
+          fi
+
+      - name: Validate project
+        run: python plugins/inhere-dev-standards/scripts/validate_project.py --format json
+
+      - name: Build release archives
+        run: bash scripts/build-idevstd.sh --bundle-tag "${RELEASE_TAG}" --archive
+
+      - name: Smoke test binaries and checksums
+        run: |
+          set -euo pipefail
+          version_output="$(./tmp/idev-std/dist/linux-amd64/idevstd version)"
+          echo "${version_output}"
+          if [[ "${version_output}" != *"embedded=${VERSION}@"* ]]; then
+            echo "version output does not contain embedded=${VERSION}@" >&2
+            exit 1
+          fi
+          (cd tmp/idev-std/release && sha256sum -c checksums.txt)
+
+      - name: Extract release notes
+        id: notes
+        run: |
+          python3 - <<'PY'
+          import os
+          import pathlib
+          import re
+
+          version = os.environ["VERSION"]
+          changelog = pathlib.Path("CHANGELOG.md")
+          notes_path = pathlib.Path("tmp/idev-std/release-notes.md")
+          body = ""
+          if changelog.is_file():
+              lines = changelog.read_text(encoding="utf-8").splitlines()
+              header = re.compile(r"^## \[" + re.escape(version) + r"\]")
+              start = None
+              end = len(lines)
+              for i, line in enumerate(lines):
+                  if start is None and header.match(line):
+                      start = i + 1
+                  elif start is not None and re.match(r"^## \[", line):
+                      end = i
+                      break
+              if start is not None:
+                  body = "\n".join(lines[start:end]).strip()
+
+          with pathlib.Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as handle:
+              if body:
+                  notes_path.parent.mkdir(parents=True, exist_ok=True)
+                  notes_path.write_text(body + "\n", encoding="utf-8")
+                  handle.write(f"body_path={notes_path.as_posix()}\n")
+                  handle.write("generate=false\n")
+              else:
+                  handle.write("body_path=\n")
+                  handle.write("generate=true\n")
+          PY
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.RELEASE_TAG }}
+          name: ${{ env.RELEASE_TAG }}
+          body_path: ${{ steps.notes.outputs.body_path }}
+          generate_release_notes: ${{ steps.notes.outputs.generate }}
+          files: tmp/idev-std/release/*
+          fail_on_unmatched_files: true
