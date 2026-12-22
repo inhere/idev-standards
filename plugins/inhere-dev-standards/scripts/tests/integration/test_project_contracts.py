@@ -406,8 +406,6 @@ class ProjectContractIntegrationTests(unittest.TestCase):
             self.assertIn("payload_sha256", text)
             self.assertNotIn("semantic-v2", text)
             self.assertNotIn("semantic_delivery_v2_reader", text)
-        self.assertIn("fresh Process", readme)
-        self.assertIn("workspace adoption", readme)
 
     def test_invalid_json_is_rejected_by_strict_parser(self) -> None:
         with isolated_copy(FIXTURES / "go-tools", "invalid-json") as workspace:

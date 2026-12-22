@@ -64,7 +64,7 @@
       "warnings",
       "workspace_root"
     ],
-    "payload_sha256": "a68097c8f7034bf2a889d917ee672b961b23e73f1a5a6ef513d43f2ada2d0600",
+    "payload_sha256": "c3292b7c00d8b54922f70128b25ae4b904210da33d0a2c5fe0fab1a4a466dfbf",
     "probe_keys": [
       "action",
       "binding_status",
@@ -79,7 +79,7 @@
       {
         "kind": "rule",
         "path": "references/rules-router-gates.md",
-        "sha256": "sha256:20ad312667c896a8dde94726f48aac2fac23687f5039df4fc9cecf0f983987fd"
+        "sha256": "sha256:42b6732446454ac7252f0b20b50b8408ece8ef41101e8f833fac7704b4219285"
       },
       {
         "kind": "rule",
@@ -114,7 +114,7 @@
       {
         "kind": "skill",
         "path": "skills/inhere-doc-workflow/SKILL.md",
-        "sha256": "sha256:ea39efec95ccc39b31f9508dd54e61aa4622f82b18b355215f6649abc29e456b"
+        "sha256": "sha256:cbd54292300d42d62c4b68896ac02889ac6503b26b4bad71b3efacb6ce56c604"
       },
       {
         "kind": "skill",
@@ -134,12 +134,12 @@
       {
         "kind": "skill",
         "path": "skills/inhere-doc-workflow/references/design-contract.md",
-        "sha256": "sha256:1e47e9071f35668848a12bbe686bdd1754a3a0e988745a97d9710b376f696e37"
+        "sha256": "sha256:47bf3fe984460604770cc134769bbed6d76b488c89164209fd3598df77a29708"
       },
       {
         "kind": "skill",
         "path": "skills/inhere-doc-workflow/references/planning-core-rigorous.md",
-        "sha256": "sha256:1060744c2af035a29b51fd550d13e60dfbaf4f2cc0cec8942eaad25cac7775c5"
+        "sha256": "sha256:fc40988353dc1f160290754e978dd0b8ccaf669cf80348b7e9e0133612622853"
       }
     ],
     "verify_keys": [
@@ -223,7 +223,7 @@
       "warnings",
       "workspace_root"
     ],
-    "payload_sha256": "e210ca47a4213aa32476f376640b32bb748b670925525ded29124e1e82e59973",
+    "payload_sha256": "6c1cb6aef3b2d8555c910ec1665a3aceb795331aa00fc45b42ab2998a5fb7aa3",
     "probe_keys": [
       "action",
       "binding_status",
@@ -238,7 +238,7 @@
       {
         "kind": "rule",
         "path": "references/rules-router-gates.md",
-        "sha256": "sha256:20ad312667c896a8dde94726f48aac2fac23687f5039df4fc9cecf0f983987fd"
+        "sha256": "sha256:42b6732446454ac7252f0b20b50b8408ece8ef41101e8f833fac7704b4219285"
       },
       {
         "kind": "rule",
@@ -332,7 +332,7 @@
       "warnings",
       "workspace_root"
     ],
-    "payload_sha256": "fdf93d52780d3c92b80bd88f6893b763ac36f85fa64c7df480083adeca8e0cd0",
+    "payload_sha256": "406a2c49f49680140935c3b62dab1a2f26c321ce98b0d2ecde35f2b79cbfdce6",
     "probe_keys": [
       "action",
       "binding_status",
@@ -347,7 +347,7 @@
       {
         "kind": "rule",
         "path": "references/rules-router-gates.md",
-        "sha256": "sha256:20ad312667c896a8dde94726f48aac2fac23687f5039df4fc9cecf0f983987fd"
+        "sha256": "sha256:42b6732446454ac7252f0b20b50b8408ece8ef41101e8f833fac7704b4219285"
       },
       {
         "kind": "rule",
@@ -382,7 +382,7 @@
       {
         "kind": "rule",
         "path": "references/rules-security.md",
-        "sha256": "sha256:6c81e07e6099e37aa5652b366e6523551b456942586400188435cc98bfea01b0"
+        "sha256": "sha256:f8822f19e3d67ede48c28308c95d572830056309d6765f8d43a6859c7770ce9b"
       },
       {
         "kind": "rule",
@@ -476,7 +476,7 @@
       "warnings",
       "workspace_root"
     ],
-    "payload_sha256": "2f08cc6487200eb988c1094182837025e2fb2d3e953df1265f90ddbc229ceb8b",
+    "payload_sha256": "ba551577377ce0762be7127272535c715b5fdde6cca1a6bcb029d382bed798c8",
     "probe_keys": [
       "action",
       "binding_status",
@@ -491,7 +491,7 @@
       {
         "kind": "rule",
         "path": "references/rules-router-gates.md",
-        "sha256": "sha256:20ad312667c896a8dde94726f48aac2fac23687f5039df4fc9cecf0f983987fd"
+        "sha256": "sha256:42b6732446454ac7252f0b20b50b8408ece8ef41101e8f833fac7704b4219285"
       },
       {
         "kind": "rule",
@@ -521,7 +521,7 @@
       {
         "kind": "skill",
         "path": "skills/inhere-doc-workflow/SKILL.md",
-        "sha256": "sha256:ea39efec95ccc39b31f9508dd54e61aa4622f82b18b355215f6649abc29e456b"
+        "sha256": "sha256:cbd54292300d42d62c4b68896ac02889ac6503b26b4bad71b3efacb6ce56c604"
       },
       {
         "kind": "skill",
@@ -541,12 +541,12 @@
       {
         "kind": "skill",
         "path": "skills/inhere-doc-workflow/references/design-contract.md",
-        "sha256": "sha256:1e47e9071f35668848a12bbe686bdd1754a3a0e988745a97d9710b376f696e37"
+        "sha256": "sha256:47bf3fe984460604770cc134769bbed6d76b488c89164209fd3598df77a29708"
       },
       {
         "kind": "skill",
         "path": "skills/inhere-doc-workflow/references/planning-core-rigorous.md",
-        "sha256": "sha256:1060744c2af035a29b51fd550d13e60dfbaf4f2cc0cec8942eaad25cac7775c5"
+        "sha256": "sha256:fc40988353dc1f160290754e978dd0b8ccaf669cf80348b7e9e0133612622853"
       }
     ],
     "verify_keys": [
@@ -630,7 +630,7 @@
       "warnings",
       "workspace_root"
     ],
-    "payload_sha256": "a8377d99bd4aac57c40af1859ed2674202a29baa3a7caf443431dbf35da42242",
+    "payload_sha256": "4dbe90098378bd94dcc05b03f78c76b87a99118c8a53be236d32527f4bd0f925",
     "probe_keys": [
       "action",
       "binding_status",
@@ -645,7 +645,7 @@
       {
         "kind": "rule",
         "path": "references/rules-router-gates.md",
-        "sha256": "sha256:20ad312667c896a8dde94726f48aac2fac23687f5039df4fc9cecf0f983987fd"
+        "sha256": "sha256:42b6732446454ac7252f0b20b50b8408ece8ef41101e8f833fac7704b4219285"
       },
       {
         "kind": "rule",
@@ -739,7 +739,7 @@
       "warnings",
       "workspace_root"
     ],
-    "payload_sha256": "198f3ff7a0279bc38925901241dfaac3a10f9a4209a29b21adedd60869f8d166",
+    "payload_sha256": "776c7a00b35cc5f696c4e8e3c9bf93095844c0b06fb9595188f9d683833d05c5",
     "probe_keys": [
       "action",
       "binding_status",
@@ -754,7 +754,7 @@
       {
         "kind": "rule",
         "path": "references/rules-router-gates.md",
-        "sha256": "sha256:20ad312667c896a8dde94726f48aac2fac23687f5039df4fc9cecf0f983987fd"
+        "sha256": "sha256:42b6732446454ac7252f0b20b50b8408ece8ef41101e8f833fac7704b4219285"
       },
       {
         "kind": "rule",
@@ -789,7 +789,7 @@
       {
         "kind": "rule",
         "path": "references/rules-security.md",
-        "sha256": "sha256:6c81e07e6099e37aa5652b366e6523551b456942586400188435cc98bfea01b0"
+        "sha256": "sha256:f8822f19e3d67ede48c28308c95d572830056309d6765f8d43a6859c7770ce9b"
       },
       {
         "kind": "local_context",
