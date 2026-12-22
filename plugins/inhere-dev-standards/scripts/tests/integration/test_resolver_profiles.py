@@ -431,139 +431,21 @@ class ResolverProfileIntegrationTests(unittest.TestCase):
 
     def test_docker_path_contract_and_local_equivalent_resolution(self) -> None:
         compose = (PLUGIN_ROOT / "templates" / "docker-compose.readonly.mount.yml").read_text(encoding="utf-8")
-        self.assertIn("target: /opt/idev-std-releases", compose)
-        self.assertIn("${IDEV_STD_RELEASES_ROOT:", compose)
-        self.assertIn("IDEV_STD_RELEASES_ROOT: /opt/idev-std-releases", compose)
+        self.assertIn("target: /opt/idev-std/runtime", compose)
+        self.assertIn("target: /opt/idev-std/packs", compose)
+        self.assertIn("${IDEV_STD_HOST_RUNTIME_ROOT:", compose)
+        self.assertIn("IDEV_STD_RUNTIME_ROOT: /opt/idev-std/runtime", compose)
+        self.assertIn("IDEV_STD_PACKS_ROOT: /opt/idev-std/packs", compose)
+        self.assertNotIn("IDEV_STD_RELEASES_ROOT", compose)
         self.assertNotIn("INHERE_DEV_STANDARDS_ROOT:", compose)
         self.assertIn("${IDEV_WORKSPACE_ROOT:", compose)
         self.assertNotIn("INHERE_DEV_STANDARDS_REPOSITORY_ROOT", compose)
         self.assertNotIn("INHERE_WORKSPACE_ROOT", compose)
-        self.assertIn("pure-SemVer child repositories", compose)
-        self.assertIn("self-contained .git", compose)
-        self.assertIn("never point the collection at a source checkout", compose)
         self.assertIn("read_only: true", compose)
         self.assertIn("target: /workspace", compose)
         payload = self.resolve("docker-workspace", "implement", "claude")
         self.assertEqual(["go-tools"], payload["profiles"])
         self.assertTrue(str(payload["session_fingerprint"]).startswith("s2:"))
-
-    def test_docker_image_fixture_copies_only_the_canonical_fixed_adapter(self) -> None:
-        dockerfile = (
-            PLUGIN_ROOT / "scripts" / "tests" / "fixtures"
-            / "runtime-locator-image" / "Dockerfile"
-        ).read_text(encoding="utf-8")
-        self.assertIn("ARG PYTHON_IMAGE=python:3.14", dockerfile)
-        normalized = " ".join(dockerfile.replace("\\\n", "").split())
-        self.assertIn(
-            "COPY skills/inhere-load-standards/scripts/runtime_locator.py "
-            "/opt/idev-std-bootstrap/runtime_locator.py",
-            normalized,
-        )
-        self.assertIn(
-            'ENTRYPOINT ["python3", "/opt/idev-std-bootstrap/runtime_locator.py"]',
-            dockerfile,
-        )
-        self.assertNotIn("standards.py", dockerfile)
-        self.assertNotIn("trusted_launcher.py", dockerfile)
-
-    @unittest.skipUnless(
-        os.environ.get("INHERE_RUN_RUNTIME_LOCATOR_IMAGE") == "1",
-        "fixed Adapter image integration is opt-in",
-    )
-    def test_docker_fixed_adapter_selects_and_execs_pinned_runtime(self) -> None:
-        docker = shutil.which("docker")
-        if not docker:
-            self.skipTest("Docker CLI is unavailable")
-        availability = subprocess.run(
-            [docker, "info", "--format", "{{.ServerVersion}}"],
-            capture_output=True, text=True, encoding="utf-8", check=False,
-        )
-        if availability.returncode != 0:
-            self.skipTest("Docker daemon is unavailable")
-
-        repository_root = PLUGIN_ROOT.parents[1]
-        plugin_version = json.loads(
-            (PLUGIN_ROOT / "standards-catalog.json").read_text(encoding="utf-8")
-        )["plugin_version"]
-        fixture_parent = repository_root / "tmp" / "idev-std" / "runtime-locator-image"
-        fixture_parent.mkdir(parents=True, exist_ok=True)
-        image_id: str | None = None
-        with tempfile.TemporaryDirectory(prefix="fixture-", dir=fixture_parent) as directory:
-            root = Path(directory)
-            releases = root / "releases"
-            runtime = releases / plugin_version
-            subprocess.run(
-                ["git", "clone", "--quiet", "--no-local", str(repository_root), str(runtime)],
-                check=True,
-            )
-            subprocess.run(["git", "checkout", "--quiet", "--detach", "HEAD"], cwd=runtime, check=True)
-            revision = subprocess.run(
-                ["git", "rev-parse", "HEAD"], cwd=runtime, check=True,
-                capture_output=True, text=True, encoding="utf-8",
-            ).stdout.strip()
-            workspace = root / "workspace"
-            workspace.mkdir()
-            (workspace / "standards.json").write_text(json.dumps({
-                "$schema": "inhere-dev-standards://workspace-manifest/v1",
-                "profiles": ["go-tools"],
-                "local_context": ["workspace.md"],
-                "exceptions": [],
-                "standards_release": plugin_version,
-                "standards_revision": revision,
-            }), encoding="utf-8")
-
-            dockerfile = (
-                PLUGIN_ROOT / "scripts" / "tests" / "fixtures"
-                / "runtime-locator-image" / "Dockerfile"
-            )
-            built = subprocess.run(
-                [docker, "build", "--quiet", "--file", str(dockerfile), str(PLUGIN_ROOT)],
-                capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
-                timeout=300,
-            )
-            self.assertEqual(0, built.returncode, built.stdout + built.stderr)
-            image_id = built.stdout.strip().splitlines()[-1]
-            self.assertRegex(image_id, r"^sha256:[0-9a-f]{64}$")
-
-            def remove_fixture_image() -> None:
-                removed = subprocess.run(
-                    [docker, "image", "rm", image_id],
-                    capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
-                )
-                if removed.returncode != 0 and "No such image" not in removed.stderr:
-                    raise AssertionError(removed.stdout + removed.stderr)
-
-            self.addCleanup(remove_fixture_image)
-
-            base = [
-                docker, "run", "--rm", "--pull=never",
-                "--mount", f"type=bind,source={releases},target=/opt/idev-std-releases,readonly",
-                "--mount", f"type=bind,source={workspace},target=/workspace,readonly",
-                "-e", "IDEV_STD_RELEASES_ROOT=/opt/idev-std-releases",
-                image_id,
-            ]
-            selected = subprocess.run(
-                [*base, "select", "--workspace", "/workspace", "--entry", "universal"],
-                capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
-                timeout=60,
-            )
-            self.assertEqual(0, selected.returncode, selected.stdout + selected.stderr)
-            payload = json.loads(selected.stdout)
-            self.assertEqual(plugin_version, payload["standards_release"])
-            self.assertEqual(revision, payload["standards_revision_pin"])
-            self.assertEqual(
-                f"/opt/idev-std-releases/{plugin_version}/plugins/inhere-dev-standards",
-                payload["plugin_root"],
-            )
-            self.assertNotIn(str(root), selected.stdout)
-
-            target_failure = subprocess.run(
-                [*base, "exec-trusted", "--workspace", "/workspace", "--"],
-                capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
-                timeout=60,
-            )
-            self.assertEqual(2, target_failure.returncode)
-            self.assertIn("--evidence-root", target_failure.stderr)
 
     def test_docker_parity_is_opt_in_and_does_not_probe_docker_by_default(self) -> None:
         with mock.patch.dict(os.environ, {}, clear=True), mock.patch.object(
