@@ -144,7 +144,7 @@
 ### A1 Skill 自包含改造与模板去 shim 化
 
 - 文件:
-  - 移动：[docs/design/supmode-continuation-hooks-contract.md](../design/supmode-continuation-hooks-contract.md) → `plugins/inhere-dev-standards/skills/inhere-run-supmode/references/continuation-hooks-contract.md`（原位置留 3 行指针说明避免旧设计文档链接断裂）
+  - 移动：[docs/design/supmode-continuation-hooks-contract.md](../design/supmode-continuation-hooks-contract.md) → [continuation-hooks-contract.md](../../plugins/inhere-dev-standards/skills/inhere-run-supmode/references/continuation-hooks-contract.md)（原位置留 3 行指针说明避免旧设计文档链接断裂）
   - 修改：[inhere-run-supmode/SKILL.md](../../plugins/inhere-dev-standards/skills/inhere-run-supmode/SKILL.md)、[supervision.md](../../plugins/inhere-dev-standards/skills/inhere-run-supmode/references/supervision.md)、[inhere-create-handoff/SKILL.md](../../plugins/inhere-dev-standards/skills/inhere-create-handoff/SKILL.md)、[inhere-doc-workflow/SKILL.md](../../plugins/inhere-dev-standards/skills/inhere-doc-workflow/SKILL.md)、[inhere-load-standards/SKILL.md](../../plugins/inhere-dev-standards/skills/inhere-load-standards/SKILL.md)
   - 修改：[AGENTS.bootstrap.md](../../plugins/inhere-dev-standards/templates/AGENTS.bootstrap.md)、[CLAUDE.bootstrap.md](../../plugins/inhere-dev-standards/templates/CLAUDE.bootstrap.md)
   - 删除：[UNIVERSAL.skill-shim.md](../../plugins/inhere-dev-standards/templates/UNIVERSAL.skill-shim.md)、[skill-shims.md](../../plugins/inhere-dev-standards/skills/inhere-load-standards/references/skill-shims.md)、[runtime-pickup.md](../../plugins/inhere-dev-standards/skills/inhere-load-standards/references/runtime-pickup.md)、[trusted-launcher-contract.md](../../plugins/inhere-dev-standards/skills/inhere-load-standards/references/trusted-launcher-contract.md)
