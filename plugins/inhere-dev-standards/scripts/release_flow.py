@@ -331,7 +331,7 @@ def stage_prepare(ctx: Context, args: argparse.Namespace) -> dict[str, Any]:
 
 def _head_plugin_version(ctx: Context) -> str:
     versions = ctx.current_versions()
-    values = set(versions.values()) - {versions["catalog_standards"]}
+    values = {v for k, v in versions.items() if k != "catalog_standards"}
     if len(values) != 1:
         raise ReleaseError(E_SURFACE, "plugin manifests and catalog disagree", versions)
     return values.pop()
