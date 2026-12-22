@@ -40,10 +40,10 @@ IDEV-STD 不是另一个单一的 Prompt 模板集合，而是底层规范与约
 
 ### 方式 1：下载预编译 Release（推荐，内嵌 runtime）
 
-从 [GitHub Releases](https://github.com/inhere/idev-standards/releases) 下载对应平台归档（`linux/amd64`、`linux/arm64`、`darwin/amd64`、`darwin/arm64`、`windows/amd64`），或使用 [eget](https://github.com/zyedidia/eget)：
+从 [GitHub Releases](https://github.com/inhere/idev-standards/releases) 下载对应平台归档（`linux/amd64`、`linux/arm64`、`darwin/amd64`、`darwin/arm64`、`windows/amd64`），或使用 [eget](https://github.com/inherelab/eget)：
 
 ```bash
-eget inhere/idev-standards
+eget i --add inhere/idev-standards
 ```
 
 手动下载后校验 `checksums.txt`（Unix 为 `.tar.gz`，Windows 为 `.zip`）：
@@ -86,6 +86,8 @@ go install github.com/inhere/idev-standards/cmd/idevstd@latest
 > 注意：`go install` 编译的二进制**不含**内嵌 runtime（`idevstd version` 显示 `embedded=none`），需配合 `idevstd install --from <repo-dir>` 使用；日常使用建议直接下载 Release 预编译包。
 
 ### 4 步上手
+
+> **偷懒推荐**：装好 `idevstd` 后，也可以直接让你的 AI Agent 自己完成初始化与工作区配置（例如直接说「帮我初始化并配置好 `idevstd`」），无需手动逐条执行下面命令。
 
 ```bash
 # 1. 每台机器一次：初始化 ~/.idevstd、安装内嵌 runtime、直装 4 个 Skill（可选 --pack 登记规则包）

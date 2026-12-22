@@ -53,7 +53,7 @@
      Get-FileHash idevstd-<version>-windows-amd64.zip -Algorithm SHA256
      Expand-Archive idevstd-<version>-windows-amd64.zip -DestinationPath <bin-dir>
      ```
-   - 方式 B（`eget` 一键安装）：`eget inhere/idev-standards`（同样拉取 Release 中的内嵌归档）。
+   - 方式 B（[eget](https://github.com/inherelab/eget) 一键安装）：`eget i --add inhere/idev-standards`（同样拉取 Release 中的内嵌归档）。
    - 方式 C（`go install`，仅路由壳）：`go install github.com/inhere/idev-standards/cmd/idevstd@latest`（输出 `embedded=none`，需再通过维护者提供的源码仓库执行 `idevstd install --from <repo-dir>` 安装 runtime）。
    预期: 新终端中 `idevstd version` 输出 `idevstd <二进制版本> (<commit>) embedded=<release>@<revision 前 8 位>`（方式 C 在 `install --from` 前为 `embedded=none`）。
    停止条件: 校验 `checksums.txt` 不通过立即删除下载文件并停止，不得忽略哈希 mismatch。

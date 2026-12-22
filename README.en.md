@@ -40,10 +40,10 @@ Prerequisites: `git` and `Python 3.11+`.
 
 ### Option 1: Prebuilt Release (recommended, embedded runtime)
 
-Download the archive for your platform (`linux/amd64`, `linux/arm64`, `darwin/amd64`, `darwin/arm64`, `windows/amd64`) from [GitHub Releases](https://github.com/inhere/idev-standards/releases), or install with [eget](https://github.com/zyedidia/eget):
+Download the archive for your platform (`linux/amd64`, `linux/arm64`, `darwin/amd64`, `darwin/arm64`, `windows/amd64`) from [GitHub Releases](https://github.com/inhere/idev-standards/releases), or install with [eget](https://github.com/inherelab/eget):
 
 ```bash
-eget inhere/idev-standards
+eget i --add inhere/idev-standards
 ```
 
 Verify against `checksums.txt` (`.tar.gz` on Unix, `.zip` on Windows):
@@ -86,6 +86,8 @@ go install github.com/inhere/idev-standards/cmd/idevstd@latest
 > Note: `go install` builds a router-only binary (`idevstd version` prints `embedded=none`). Pair it with `idevstd install --from <repo-dir>`, or prefer the prebuilt release archives above.
 
 ### 4-Step Quick Start
+
+> **Hands-free option**: Once `idevstd` is on your `PATH`, you can simply ask your AI agent to initialize and configure `idevstd` for you (e.g., *"Initialize and configure `idevstd` for this workspace"*)—no manual setup required.
 
 ```bash
 # 1. Once per machine: set up ~/.idevstd, install the embedded runtime, and sync 4 skills
