@@ -14,7 +14,7 @@ import (
 const ConfigEnv = "IDEV_STD_CONFIG"
 
 // HomeEnv overrides the global idevstd directory (default ~/.idevstd on every
-// platform). Config, the default releases root and caches live under it.
+// platform). Config, the default runtime root and caches live under it.
 const HomeEnv = "IDEV_STD_HOME"
 
 // HomeDirName is the default global directory name under the user's home.
@@ -26,13 +26,29 @@ const ConfigFileName = "config.json"
 // ConfigKeys are the scalar keys the global config may carry. Each one
 // mirrors an environment variable and always loses to it.
 var ConfigKeys = map[string]string{
-	"releases_root":   ReleasesRootEnv,
-	"python":          PythonEnv,
-	"default_release": DefaultReleaseEnv,
+	"runtime_root": RuntimeRootEnv,
+	"python":       PythonEnv,
 }
 
-// CoreSourceKey names the Git URL that non-embedded core releases come from.
+// CoreSourceKey names the Git URL that core updates come from.
 const CoreSourceKey = "core.source"
+
+// SkillsTargetsKey names the optional comma-separated list of Agent skill
+// targets; in config.json it is stored as the array `skills.targets`.
+const SkillsTargetsKey = "skills.targets"
+
+// legacyConfigKeys are the removed pre-2.0 keys. LoadConfig ignores them and
+// LegacyConfigKeys reports them so `idevstd check` can warn once.
+var legacyConfigKeys = []string{"default_release", "releases_root"}
+
+func isLegacyConfigKey(key string) bool {
+	for _, k := range legacyConfigKeys {
+		if key == k {
+			return true
+		}
+	}
+	return false
+}
 
 var packSourceKeyRe = regexp.MustCompile(`^packs\.([a-z][a-z0-9-]*)\.source$`)
 
@@ -44,20 +60,8 @@ func IsConfigKey(key string) bool {
 	if _, ok := ConfigKeys[key]; ok {
 		return true
 	}
-	return key == CoreSourceKey || packSourceKeyRe.MatchString(key)
+	return key == CoreSourceKey || key == SkillsTargetsKey || packSourceKeyRe.MatchString(key)
 }
-
-// DefaultReleaseEnv names the environment override for the release used when
-// the working directory has no workspace pin.
-const DefaultReleaseEnv = "IDEV_STD_DEFAULT_RELEASE"
-
-// StableChannel is the default value of default_release. It is resolved
-// through an explicit pointer file in the releases root, never by scanning
-// for the highest version.
-const StableChannel = "stable"
-
-// StablePointerFile is the pointer that names the current stable release.
-const StablePointerFile = "stable"
 
 // Home returns the global idevstd directory: IDEV_STD_HOME, else ~/.idevstd.
 func Home(getenv func(string) string, home func() (string, error)) (string, error) {
@@ -70,7 +74,7 @@ func Home(getenv func(string) string, home func() (string, error)) (string, erro
 	}
 	dir, err := home()
 	if err != nil || dir == "" {
-		return "", newError(CodeReleasesRootMissing, "cannot determine the home directory: %v", err)
+		return "", newError(CodeConfigInvalid, "cannot determine the home directory: %v", err)
 	}
 	return filepath.Join(dir, HomeDirName), nil
 }
@@ -115,7 +119,8 @@ func existing(path string) string {
 
 // LoadConfig reads the config file into flattened keys ("packs.<n>.source").
 // A missing file is an empty config; an unreadable or malformed file is an
-// error so that a typo never silently disables the setting.
+// error so that a typo never silently disables the setting. The removed
+// pre-2.0 keys are ignored here and reported by LegacyConfigKeys.
 func LoadConfig(path string) (map[string]string, error) {
 	values := map[string]string{}
 	if path == "" {
@@ -162,7 +167,36 @@ func LoadConfig(path string) (map[string]string, error) {
 					values[flat] = v
 				}
 			}
+		case "skills":
+			var skills map[string]json.RawMessage
+			if err := json.Unmarshal(value, &skills); err != nil {
+				return nil, invalid("skills must be an object: %v", err)
+			}
+			for sub, subValue := range skills {
+				if sub != "targets" {
+					return nil, invalid("unknown key skills.%s", sub)
+				}
+				var targets []string
+				if err := json.Unmarshal(subValue, &targets); err != nil {
+					return nil, invalid("skills.targets must be an array of strings: %v", err)
+				}
+				if len(targets) == 0 {
+					return nil, invalid("skills.targets must not be empty")
+				}
+				clean := make([]string, 0, len(targets))
+				for _, target := range targets {
+					target = strings.TrimSpace(target)
+					if target == "" {
+						return nil, invalid("skills.targets must not contain empty entries")
+					}
+					clean = append(clean, target)
+				}
+				values[SkillsTargetsKey] = strings.Join(clean, ",")
+			}
 		default:
+			if isLegacyConfigKey(key) {
+				continue
+			}
 			if _, ok := ConfigKeys[key]; !ok {
 				return nil, invalid("unknown key %q", key)
 			}
@@ -176,8 +210,37 @@ func LoadConfig(path string) (map[string]string, error) {
 	return values, nil
 }
 
+// LegacyConfigKeys reports which removed pre-2.0 keys are still present in the
+// config file, sorted. LoadConfig ignores them; `idevstd check` reports them as
+// a one-time warning. A missing or empty path reports none.
+func LegacyConfigKeys(path string) ([]string, error) {
+	if path == "" {
+		return nil, nil
+	}
+	raw, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, newError(CodeConfigInvalid, "cannot read config %s: %v", path, err)
+	}
+	var doc map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return nil, newError(CodeConfigInvalid, "config %s is not a JSON object: %v", path, err)
+	}
+	var found []string
+	for _, key := range legacyConfigKeys {
+		if _, ok := doc[key]; ok {
+			found = append(found, key)
+		}
+	}
+	sort.Strings(found)
+	return found, nil
+}
+
 // SaveConfig writes the flattened values back as nested JSON with stable key
-// order (encoding/json sorts map keys).
+// order (encoding/json sorts map keys). `skills.targets` is stored as the
+// array `skills.targets` after trimming and de-duplicating.
 func SaveConfig(path string, values map[string]string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return newError(CodeConfigInvalid, "cannot create config directory: %v", err)
@@ -194,12 +257,18 @@ func SaveConfig(path string, values map[string]string) error {
 		switch {
 		case k == CoreSourceKey:
 			doc["core"] = map[string]string{"source": v}
+		case k == SkillsTargetsKey:
+			if targets := splitSkillTargets(v); len(targets) > 0 {
+				doc["skills"] = map[string][]string{"targets": targets}
+			}
 		case packSourceKeyRe.MatchString(k):
 			name := packSourceKeyRe.FindStringSubmatch(k)[1]
 			if packs[name] == nil {
 				packs[name] = map[string]string{}
 			}
 			packs[name]["source"] = v
+		case isLegacyConfigKey(k):
+			continue
 		default:
 			doc[k] = v
 		}
@@ -212,6 +281,26 @@ func SaveConfig(path string, values map[string]string) error {
 		return err
 	}
 	return os.WriteFile(path, append(raw, '\n'), 0o644)
+}
+
+// SkillTargets returns the configured Agent skill targets ordered as written,
+// without empty entries or duplicates.
+func SkillTargets(values map[string]string) []string {
+	return splitSkillTargets(values[SkillsTargetsKey])
+}
+
+func splitSkillTargets(raw string) []string {
+	var targets []string
+	seen := map[string]bool{}
+	for _, part := range strings.Split(raw, ",") {
+		target := strings.TrimSpace(part)
+		if target == "" || seen[target] {
+			continue
+		}
+		seen[target] = true
+		targets = append(targets, target)
+	}
+	return targets
 }
 
 // PackNames lists the pack names registered in the config, sorted.
@@ -228,53 +317,29 @@ func PackNames(values map[string]string) []string {
 
 // ValidateConfigValue checks a key/value pair before it is stored.
 func ValidateConfigValue(key, value string) error {
+	if isLegacyConfigKey(key) {
+		return newError(CodeConfigInvalid,
+			"config key %q was removed in idevstd 2.0 and can no longer be set (allowed: runtime_root, python, core.source, packs.<name>.source, skills.targets)", key)
+	}
 	if !IsConfigKey(key) {
 		return newError(CodeConfigInvalid,
-			"unknown config key %q (allowed: releases_root, python, default_release, core.source, packs.<name>.source)", key)
+			"unknown config key %q (allowed: runtime_root, python, core.source, packs.<name>.source, skills.targets)", key)
 	}
 	if value == "" {
 		return newError(CodeConfigInvalid, "config value for %s must not be empty", key)
 	}
-	if key == "releases_root" && !filepath.IsAbs(value) {
-		return newError(CodeConfigInvalid, "releases_root must be an absolute path: %s", value)
-	}
-	if key == "default_release" && value != StableChannel && !IsStrictSemver(value) {
-		return newError(CodeDefaultReleaseUnresolved,
-			"default_release must be %q or a strict SemVer, got %q", StableChannel, value)
+	switch key {
+	case "runtime_root":
+		if !filepath.IsAbs(value) {
+			return newError(CodeConfigInvalid, "runtime_root must be an absolute path: %s", value)
+		}
+	case SkillsTargetsKey:
+		for _, part := range strings.Split(value, ",") {
+			if strings.TrimSpace(part) == "" {
+				return newError(CodeConfigInvalid,
+					"skills.targets must be a comma-separated list of non-empty targets: %q", value)
+			}
+		}
 	}
 	return nil
-}
-
-// DefaultRelease resolves the release to use when no workspace pin applies.
-// Precedence mirrors the rest of the binary: environment over config, with a
-// built-in default of the stable channel. The channel itself is resolved from
-// an explicit pointer file so no version scanning ever happens.
-func DefaultRelease(root string, getenv func(string) string, config map[string]string) (string, string, error) {
-	value, source := getenv(DefaultReleaseEnv), "env"
-	if value == "" {
-		value, source = config["default_release"], "config"
-	}
-	if value == "" {
-		value, source = StableChannel, "builtin"
-	}
-	if value != StableChannel {
-		if !IsStrictSemver(value) {
-			return "", "", newError(CodeDefaultReleaseUnresolved,
-				"default_release %q is not a strict SemVer", value)
-		}
-		return value, source, nil
-	}
-	pointer := filepath.Join(root, StablePointerFile)
-	raw, err := os.ReadFile(pointer)
-	if err != nil {
-		return "", "", newError(CodeDefaultReleaseUnresolved,
-			"no workspace pin and the stable pointer %s is unreadable (%v); set an explicit version with idevstd config set default_release=<semver>",
-			pointer, err)
-	}
-	release := strings.TrimSpace(string(raw))
-	if !IsStrictSemver(release) {
-		return "", "", newError(CodeDefaultReleaseUnresolved,
-			"stable pointer %s must hold a single strict SemVer, got %q", pointer, release)
-	}
-	return release, source + "+stable", nil
 }

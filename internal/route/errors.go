@@ -1,8 +1,8 @@
-// Package route implements the four routing steps of the idevstd binary:
-// locate the releases root, read the workspace pin, find a Python
-// interpreter, and dispatch to the selected release's own scripts. It owns
-// exactly the stable error codes listed in the design (GW-D06) and never
-// interprets any release contract itself.
+// Package route implements the routing steps of the idevstd binary: resolve
+// the single runtime and rule pack roots, read the global config, find a
+// Python interpreter, and dispatch to the runtime's own scripts. It owns
+// exactly the stable error codes listed in the design and never interprets
+// any runtime contract itself.
 package route
 
 import (
@@ -14,32 +14,26 @@ import (
 type Code string
 
 const (
-	CodeReleasesRootMissing      Code = "IDEV_STD_RELEASES_ROOT_MISSING"
-	CodeManifestNotFound         Code = "WORKSPACE_MANIFEST_NOT_FOUND"
-	CodeReleaseDirMissing        Code = "RELEASE_DIR_MISSING"
-	CodePythonNotFound           Code = "PYTHON_NOT_FOUND"
-	CodeLocatorDispatchFailed    Code = "LOCATOR_DISPATCH_FAILED"
-	CodeReleaseOverrideRejected  Code = "RELEASE_OVERRIDE_REJECTED"
-	CodeDefaultReleaseUnresolved Code = "DEFAULT_RELEASE_UNRESOLVED"
-	CodeConfigInvalid            Code = "IDEV_STD_CONFIG_INVALID"
-	CodeWorkspacesInvalid        Code = "IDEV_STD_WORKSPACES_INVALID"
+	CodeManifestNotFound Code = "WORKSPACE_MANIFEST_NOT_FOUND"
+	CodePythonNotFound   Code = "PYTHON_NOT_FOUND"
+	CodeConfigInvalid    Code = "IDEV_STD_CONFIG_INVALID"
+
+	// the single runtime directory is missing or incomplete
+	CodeRuntimeMissing Code = "IDEV_STD_RUNTIME_MISSING"
+
+	// skills installation and verification
+	CodeSkillInstallConflict Code = "IDEV_STD_SKILL_INSTALL_CONFLICT"
+	CodeSkillVerifyFailed    Code = "IDEV_STD_SKILL_VERIFY_FAILED"
 
 	// rule pack and non-embedded core sources (fetch)
 	CodePackSourceMissing  Code = "IDEV_STD_PACK_SOURCE_MISSING"
 	CodePackSourceConflict Code = "IDEV_STD_PACK_SOURCE_CONFLICT"
 	CodePackFetchFailed    Code = "IDEV_STD_PACK_FETCH_FAILED"
 	CodePackTagMissing     Code = "IDEV_STD_PACK_TAG_MISSING"
-	CodePackTagMoved       Code = "IDEV_STD_PACK_TAG_MOVED"
 	CodeCoreSourceMissing  Code = "IDEV_STD_CORE_SOURCE_MISSING"
-	CodeCoreCapability     Code = "IDEV_STD_CORE_CAPABILITY_MISSING"
 	CodePackNotPinned      Code = "IDEV_STD_PACK_NOT_PINNED"
-	CodeRevisionMismatch   Code = "IDEV_STD_REVISION_MISMATCH"
 
-	// the releases root cannot take a promoted release from this process
-	CodeHostExecutionRequired Code = "IDEV_STD_HOST_EXECUTION_REQUIRED"
-
-	// install failures that happen before the embedded release's own
-	// promotion runs; promotion errors are passed through untouched.
+	// install failures that happen before the runtime can be verified.
 	CodeInstallBundleUnavailable Code = "INSTALL_BUNDLE_UNAVAILABLE"
 	CodeInstallBundleCorrupt     Code = "INSTALL_BUNDLE_CORRUPT"
 	CodeInstallStagingFailed     Code = "INSTALL_STAGING_FAILED"
@@ -60,16 +54,14 @@ type Error struct {
 
 // defaultNext is the one recovery action for codes that have a fixed one.
 var defaultNext = map[Code]string{
-	CodeReleasesRootMissing:      "idevstd config set releases_root=<absolute dir>",
-	CodeReleaseDirMissing:        "idevstd sync",
-	CodeDefaultReleaseUnresolved: "idevstd setup",
+	CodeRuntimeMissing:           "idevstd setup",
 	CodePythonNotFound:           "idevstd config set python=<python 3.11+ executable>",
 	CodeConfigInvalid:            "idevstd config list",
-	CodeWorkspacesInvalid:        "idevstd workspaces prune --rebuild",
+	CodeSkillInstallConflict:     "idevstd skills sync --force",
+	CodeSkillVerifyFailed:        "idevstd skills sync",
 	CodeInstallBundleUnavailable: "download an idevstd build with an embedded runtime",
 	CodePackSourceMissing:        "idevstd pack add <git url>",
 	CodeCoreSourceMissing:        "idevstd config set core.source=<git url>",
-	CodeCoreCapability:           "idevstd upgrade",
 	CodePackNotPinned:            "idevstd pack use <pack>:<profile>",
 }
 

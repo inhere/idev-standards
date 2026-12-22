@@ -1,10 +1,16 @@
 package route
 
 import (
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 )
+
+var semverRe = regexp.MustCompile(`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$`)
+
+// IsStrictSemver reports whether v is a bare <major>.<minor>.<patch>.
+func IsStrictSemver(v string) bool { return semverRe.MatchString(v) }
 
 // CompareSemver orders two strict SemVer strings numerically (-1, 0, 1).
 // Both must satisfy IsStrictSemver; anything else compares as equal.

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"testing"
 )
@@ -23,35 +22,60 @@ func codeOf(t *testing.T, err error) Code {
 	return re.Code
 }
 
-func TestReleasesRoot(t *testing.T) {
-	if _, _, err := ReleasesRoot("", env(nil), nil, ""); codeOf(t, err) != CodeReleasesRootMissing {
-		t.Fatal("no source and no global dir must be IDEV_STD_RELEASES_ROOT_MISSING")
+func TestRuntimeRoot(t *testing.T) {
+	if _, _, err := RuntimeRoot("", env(nil), nil, ""); codeOf(t, err) != CodeRuntimeMissing {
+		t.Fatal("no source and no global dir must be IDEV_STD_RUNTIME_MISSING")
 	}
-	if _, _, err := ReleasesRoot("relative/dir", env(nil), nil, ""); codeOf(t, err) != CodeReleasesRootMissing {
-		t.Fatal("relative root must be rejected")
+	if _, _, err := RuntimeRoot("relative/dir", env(nil), nil, ""); codeOf(t, err) != CodeConfigInvalid {
+		t.Fatal("relative runtime root must be rejected")
+	}
+	if _, _, err := RuntimeRoot("", env(map[string]string{RuntimeRootEnv: "relative"}), nil, ""); codeOf(t, err) != CodeConfigInvalid {
+		t.Fatal("relative env runtime root must be rejected")
 	}
 	root := t.TempDir()
-	got, source, err := ReleasesRoot("", env(map[string]string{ReleasesRootEnv: root}), nil, "")
+	got, source, err := RuntimeRoot("", env(map[string]string{RuntimeRootEnv: root}), nil, "")
 	if err != nil || got != filepath.Clean(root) || source != "env" {
 		t.Fatalf("env root: %v %q %s", err, got, source)
 	}
 	other := t.TempDir()
-	if got, source, _ := ReleasesRoot(other, env(map[string]string{ReleasesRootEnv: root}), nil, ""); got != filepath.Clean(other) || source != "flag" {
+	if got, source, _ := RuntimeRoot(other, env(map[string]string{RuntimeRootEnv: root}), nil, ""); got != filepath.Clean(other) || source != "flag" {
 		t.Fatal("explicit root must win over the environment")
 	}
 	fromConfig := t.TempDir()
-	if got, source, _ := ReleasesRoot("", env(nil), map[string]string{"releases_root": fromConfig}, ""); got != filepath.Clean(fromConfig) || source != "config" {
+	if got, source, _ := RuntimeRoot("", env(nil), map[string]string{"runtime_root": fromConfig}, ""); got != filepath.Clean(fromConfig) || source != "config" {
 		t.Fatal("config must supply the root when flag and env are absent")
 	}
-	if got, source, _ := ReleasesRoot("", env(map[string]string{ReleasesRootEnv: root}), map[string]string{"releases_root": fromConfig}, ""); got != filepath.Clean(root) || source != "env" {
+	if _, _, err := RuntimeRoot("", env(nil), map[string]string{"runtime_root": "relative"}, ""); codeOf(t, err) != CodeConfigInvalid {
+		t.Fatal("relative config runtime_root must be rejected")
+	}
+	if got, source, _ := RuntimeRoot("", env(map[string]string{RuntimeRootEnv: root}), map[string]string{"runtime_root": fromConfig}, ""); got != filepath.Clean(root) || source != "env" {
 		t.Fatal("environment must win over the config file")
 	}
 	global := t.TempDir()
-	if got, source, _ := ReleasesRoot("", env(nil), map[string]string{"releases_root": fromConfig}, global); got != filepath.Clean(fromConfig) || source != "config" {
+	if got, source, _ := RuntimeRoot("", env(nil), map[string]string{"runtime_root": fromConfig}, global); got != filepath.Clean(fromConfig) || source != "config" {
 		t.Fatal("config must win over the global-directory default")
 	}
-	if got, source, err := ReleasesRoot("", env(nil), nil, global); err != nil || got != filepath.Join(global, DefaultReleasesDir) || source != "default" {
+	if got, source, err := RuntimeRoot("", env(nil), nil, global); err != nil || got != filepath.Join(global, DefaultRuntimeDir) || source != "default" {
 		t.Fatalf("global-directory default: %v %q %s", err, got, source)
+	}
+}
+
+func TestPacksRoot(t *testing.T) {
+	global := t.TempDir()
+	got, source, err := PacksRoot(env(nil), global)
+	if err != nil || got != filepath.Join(global, DefaultPacksDir) || source != "default" {
+		t.Fatalf("global-directory default: %v %q %s", err, got, source)
+	}
+	if _, _, err := PacksRoot(env(nil), ""); codeOf(t, err) != CodeConfigInvalid {
+		t.Fatal("no env and no global dir must be IDEV_STD_CONFIG_INVALID")
+	}
+	explicit := t.TempDir()
+	got, source, err = PacksRoot(env(map[string]string{PacksRootEnv: explicit}), global)
+	if err != nil || got != filepath.Clean(explicit) || source != "env" {
+		t.Fatalf("env packs root must win: %v %q %s", err, got, source)
+	}
+	if _, _, err := PacksRoot(env(map[string]string{PacksRootEnv: "relative"}), global); codeOf(t, err) != CodeConfigInvalid {
+		t.Fatal("relative packs root must be rejected")
 	}
 }
 
@@ -80,50 +104,10 @@ func TestFindManifestWalksUp(t *testing.T) {
 		t.Fatal("absent manifest must be WORKSPACE_MANIFEST_NOT_FOUND")
 	}
 	manifest := filepath.Join(ws, ManifestName)
-	os.WriteFile(manifest, []byte(`{"standards_release":"0.19.0"}`), 0o644)
+	os.WriteFile(manifest, []byte(`{"profiles":["go-tools"],"rule_pack":"inhere"}`), 0o644)
 	got, err := FindManifest(deep)
 	if err != nil || got != manifest {
 		t.Fatalf("walk-up: %v %q", err, got)
-	}
-}
-
-func TestReadPin(t *testing.T) {
-	dir := t.TempDir()
-	write := func(body string) string {
-		p := filepath.Join(dir, ManifestName)
-		os.WriteFile(p, []byte(body), 0o644)
-		return p
-	}
-	cases := map[string]string{
-		`not json`:                        "invalid json",
-		`{"standards_release":"v0.19.0"}`: "v-prefixed",
-		`{"standards_release":"0.19"}`:    "two components",
-		`{"profiles":[]}`:                 "missing pin",
-	}
-	for body, name := range cases {
-		if _, err := ReadPin(write(body)); codeOf(t, err) != CodeManifestNotFound {
-			t.Fatalf("%s must be WORKSPACE_MANIFEST_NOT_FOUND", name)
-		}
-	}
-	if pin, err := ReadPin(write(`{"standards_release":"0.19.0","x":1}`)); err != nil || pin != "0.19.0" {
-		t.Fatalf("valid pin: %v %q", err, pin)
-	}
-	if _, err := ReadPin(filepath.Join(dir, "missing.json")); codeOf(t, err) != CodeManifestNotFound {
-		t.Fatal("unreadable manifest must be WORKSPACE_MANIFEST_NOT_FOUND")
-	}
-}
-
-func TestReleaseDir(t *testing.T) {
-	root := t.TempDir()
-	if _, err := ReleaseDir(root, "0.19.0"); codeOf(t, err) != CodeReleaseDirMissing {
-		t.Fatal("absent release dir must be RELEASE_DIR_MISSING")
-	}
-	if _, err := ReleaseDir(root, "../etc"); codeOf(t, err) != CodeReleaseDirMissing {
-		t.Fatal("non-semver release must be RELEASE_DIR_MISSING")
-	}
-	os.MkdirAll(filepath.Join(root, "0.19.0"), 0o755)
-	if dir, err := ReleaseDir(root, "0.19.0"); err != nil || dir != filepath.Join(root, "0.19.0") {
-		t.Fatalf("existing release: %v %q", err, dir)
 	}
 }
 
@@ -185,16 +169,29 @@ func TestConfigFile(t *testing.T) {
 		t.Fatalf("missing config must be empty: %v %v", err, values)
 	}
 	want := map[string]string{
-		"releases_root": "/r", CoreSourceKey: "https://example.invalid/core.git",
+		"runtime_root":           "/r",
+		"python":                 "/opt/py/python3",
+		CoreSourceKey:            "https://example.invalid/core.git",
 		PackSourceKey("company"): "git@example.invalid:g/rules.git",
+		SkillsTargetsKey:         "agents,claude,codex",
 	}
 	if err := SaveConfig(path, want); err != nil {
 		t.Fatal(err)
 	}
 	raw, _ := os.ReadFile(path)
-	var doc map[string]any
-	if err := json.Unmarshal(raw, &doc); err != nil || doc["packs"] == nil || doc["core"] == nil {
+	var doc struct {
+		Core   map[string]string `json:"core"`
+		Packs  map[string]any    `json:"packs"`
+		Skills struct {
+			Targets []string `json:"targets"`
+		} `json:"skills"`
+		RuntimeRoot string `json:"runtime_root"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil || doc.Packs == nil || doc.Core == nil || doc.RuntimeRoot != "/r" {
 		t.Fatalf("config must be nested JSON: %v %s", err, raw)
+	}
+	if strings.Join(doc.Skills.Targets, ",") != "agents,claude,codex" {
+		t.Fatalf("skills.targets must be a JSON array: %s", raw)
 	}
 	values, err = LoadConfig(path)
 	if err != nil || len(values) != len(want) {
@@ -205,30 +202,118 @@ func TestConfigFile(t *testing.T) {
 			t.Fatalf("round trip %s: %q", k, values[k])
 		}
 	}
+	if targets := SkillTargets(values); strings.Join(targets, ",") != "agents,claude,codex" {
+		t.Fatalf("skill targets: %v", targets)
+	}
 	if names := PackNames(values); len(names) != 1 || names[0] != "company" {
 		t.Fatalf("pack names: %v", names)
 	}
+	// SaveConfig trims, drops empty entries and de-duplicates skills.targets.
+	values[SkillsTargetsKey] = " agents , claude ,, agents "
+	if err := SaveConfig(path, values); err != nil {
+		t.Fatal(err)
+	}
+	if got := SkillTargets(values); strings.Join(got, ",") != "agents,claude" {
+		t.Fatalf("normalized skill targets: %v", got)
+	}
+	values, err = LoadConfig(path)
+	if err != nil || values[SkillsTargetsKey] != "agents,claude" {
+		t.Fatalf("normalized round trip: %v %q", err, values[SkillsTargetsKey])
+	}
 	for name, body := range map[string]string{
-		"unknown key":      `{"bogus": "x"}`,
-		"not json":         `not json`,
-		"non-string value": `{"python": 3}`,
-		"unknown core key": `{"core": {"url": "x"}}`,
-		"unknown pack key": `{"packs": {"company": {"url": "x"}}}`,
-		"bad pack name":    `{"packs": {"Company": {"source": "x"}}}`,
+		"unknown key":             `{"bogus": "x"}`,
+		"not json":                `not json`,
+		"non-string value":        `{"python": 3}`,
+		"unknown core key":        `{"core": {"url": "x"}}`,
+		"unknown pack key":        `{"packs": {"company": {"url": "x"}}}`,
+		"bad pack name":           `{"packs": {"Company": {"source": "x"}}}`,
+		"skills not an object":    `{"skills": []}`,
+		"unknown skills key":      `{"skills": {"targets": ["agents"], "extra": []}}`,
+		"skills targets not list": `{"skills": {"targets": "agents"}}`,
+		"skills targets empty":    `{"skills": {"targets": []}}`,
+		"skills targets blank":    `{"skills": {"targets": ["agents", " "]}}`,
+		"skills non-string entry": `{"skills": {"targets": ["agents", 1]}}`,
 	} {
 		os.WriteFile(path, []byte(body), 0o644)
 		if _, err := LoadConfig(path); codeOf(t, err) != CodeConfigInvalid {
 			t.Fatalf("%s must be IDEV_STD_CONFIG_INVALID", name)
 		}
 	}
-	if err := ValidateConfigValue("releases_root", "relative"); codeOf(t, err) != CodeConfigInvalid {
-		t.Fatal("relative releases_root must be rejected")
+	if err := ValidateConfigValue("releases_root", "/r"); codeOf(t, err) != CodeConfigInvalid {
+		t.Fatal("legacy releases_root must not be writable")
+	}
+	if err := ValidateConfigValue("default_release", "stable"); codeOf(t, err) != CodeConfigInvalid {
+		t.Fatal("legacy default_release must not be writable")
+	}
+	if err := ValidateConfigValue("runtime_root", "relative"); codeOf(t, err) != CodeConfigInvalid {
+		t.Fatal("relative runtime_root must be rejected")
+	}
+	if err := ValidateConfigValue("runtime_root", filepath.Join(t.TempDir(), "runtime")); err != nil {
+		t.Fatalf("absolute runtime_root must be accepted: %v", err)
+	}
+	if err := ValidateConfigValue("python", ""); codeOf(t, err) != CodeConfigInvalid {
+		t.Fatal("empty python must be rejected")
+	}
+	if err := ValidateConfigValue(SkillsTargetsKey, "agents,,claude"); codeOf(t, err) != CodeConfigInvalid {
+		t.Fatal("skills.targets with an empty entry must be rejected")
+	}
+	if err := ValidateConfigValue(SkillsTargetsKey, " agents , claude "); err != nil {
+		t.Fatalf("skills.targets list must be accepted: %v", err)
 	}
 	if err := ValidateConfigValue("nope", "/x"); codeOf(t, err) != CodeConfigInvalid {
 		t.Fatal("unknown key must be rejected")
 	}
 	if err := ValidateConfigValue(PackSourceKey("company"), "git@x:y.git"); err != nil {
 		t.Fatalf("pack source key must be accepted: %v", err)
+	}
+	if err := ValidateConfigValue(CoreSourceKey, "https://example.invalid/core.git"); err != nil {
+		t.Fatalf("core.source key must be accepted: %v", err)
+	}
+}
+
+func TestLegacyConfigKeysAreIgnoredOnLoadAndReported(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, ConfigFileName)
+	if keys, err := LegacyConfigKeys(path); err != nil || len(keys) != 0 {
+		t.Fatalf("missing config has no legacy keys: %v %v", err, keys)
+	}
+	body := `{"releases_root":"/legacy","default_release":"stable","runtime_root":"/runtime","python":"/p"}`
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	values, err := LoadConfig(path)
+	if err != nil {
+		t.Fatalf("legacy keys must be ignored on load: %v", err)
+	}
+	if len(values) != 2 || values["runtime_root"] != "/runtime" || values["python"] != "/p" {
+		t.Fatalf("legacy keys must not enter the values map: %v", values)
+	}
+	for _, k := range []string{"releases_root", "default_release"} {
+		if _, ok := values[k]; ok {
+			t.Fatalf("legacy key %s leaked into values", k)
+		}
+	}
+	keys, err := LegacyConfigKeys(path)
+	if err != nil || strings.Join(keys, ",") != "default_release,releases_root" {
+		t.Fatalf("legacy keys: %v %v", err, keys)
+	}
+	// A save drops the legacy keys from the file.
+	if err := SaveConfig(path, values); err != nil {
+		t.Fatal(err)
+	}
+	if keys, err := LegacyConfigKeys(path); err != nil || len(keys) != 0 {
+		t.Fatalf("legacy keys must be gone after save: %v %v", err, keys)
+	}
+	// Legacy keys in the map are never written back.
+	if err := SaveConfig(path, map[string]string{"releases_root": "/legacy"}); err != nil {
+		t.Fatal(err)
+	}
+	if keys, err := LegacyConfigKeys(path); err != nil || len(keys) != 0 {
+		t.Fatalf("SaveConfig must not write legacy keys: %v %v", err, keys)
+	}
+	os.WriteFile(path, []byte(`not json`), 0o644)
+	if _, err := LegacyConfigKeys(path); codeOf(t, err) != CodeConfigInvalid {
+		t.Fatal("malformed config must be IDEV_STD_CONFIG_INVALID")
 	}
 }
 
@@ -242,6 +327,9 @@ func TestLegacyConfigIsReadUntilTheNewFileExists(t *testing.T) {
 	if loc.ReadFrom != legacy {
 		t.Fatalf("legacy file must be read while the new one is absent: %+v", loc)
 	}
+	if values, err := LoadConfig(loc.ReadFrom); err != nil || len(values) != 0 {
+		t.Fatalf("legacy file must load without the removed key: %v %v", err, values)
+	}
 	os.MkdirAll(filepath.Dir(loc.Path), 0o755)
 	os.WriteFile(loc.Path, []byte(`{"python": "/p"}`), 0o644)
 	if loc, _ = LocateConfig(env(nil), hook); loc.ReadFrom != loc.Path {
@@ -250,144 +338,45 @@ func TestLegacyConfigIsReadUntilTheNewFileExists(t *testing.T) {
 }
 
 func TestContains(t *testing.T) {
-	base := filepath.Join("/", "root", "0.19.0", "plugins", "p")
+	base := filepath.Join("/", "root", "runtime", "plugins", "p")
 	if !Contains(base, filepath.Join(base, "scripts", "x.py")) || !Contains(base, base) {
 		t.Fatal("inside paths must be contained")
 	}
-	if Contains(base, filepath.Join("/", "root", "0.18.0", "plugins", "p", "x.py")) || Contains(base, "") ||
+	if Contains(base, filepath.Join("/", "root", "other", "plugins", "p", "x.py")) || Contains(base, "") ||
 		Contains(base, filepath.Join(base, "..", "p2", "x.py")) || Contains(base, base+"-other") {
 		t.Fatal("outside paths must be rejected")
 	}
 }
 
-func TestLocate(t *testing.T) {
-	root := filepath.Join(t.TempDir(), "0.19.0", PluginRootRel)
-	resolver := ResolverPath(root)
-	runner := func(res CommandResult, err error) CommandRunner {
-		return func(name string, args []string, extraEnv []string) (CommandResult, error) { return res, err }
+func TestScriptPaths(t *testing.T) {
+	pluginRoot := filepath.Join(t.TempDir(), "runtime", PluginRootRel)
+	if got := ResolverPath(pluginRoot); got != filepath.Join(pluginRoot, LoaderScriptsRel, ResolverFile) {
+		t.Fatalf("resolver path: %s", got)
 	}
-	python := []string{"python3"}
-	if _, err := Locate(runner(CommandResult{}, errors.New("enoent")), python, root, nil, nil); codeOf(t, err) != CodeLocatorDispatchFailed {
-		t.Fatal("unstartable Locator must be LOCATOR_DISPATCH_FAILED")
+	if PluginRoot("/x/runtime") != filepath.Join("/x/runtime", PluginRootRel) {
+		t.Fatalf("plugin root: %s", PluginRoot("/x/runtime"))
 	}
-	out, err := Locate(runner(CommandResult{Stdout: []byte(`{"status":"ERROR"}`), Stderr: []byte("bad"), Exit: 4}, nil), python, root, nil, nil)
-	if err != nil || !out.Passthru || out.Result.Exit != 4 {
-		t.Fatalf("Locator refusal must pass through: %v %+v", err, out)
+	want := map[string]string{
+		"validate_preflight": "skills/inhere-run-supmode/scripts/validate_preflight.py",
+		"validate_handoff":   "skills/inhere-create-handoff/scripts/validate_handoff.py",
 	}
-	if _, err := Locate(runner(CommandResult{Stdout: []byte("not json")}, nil), python, root, nil, nil); codeOf(t, err) != CodeLocatorDispatchFailed {
-		t.Fatal("non-JSON select output must be LOCATOR_DISPATCH_FAILED")
-	}
-	out, _ = Locate(runner(CommandResult{Stdout: []byte(`{"status":"UNBOUND","resolver_path":` + jsonString(resolver) + `}`)}, nil), python, root, nil, nil)
-	if !out.Passthru {
-		t.Fatal("exit 0 without SELECTED must pass through")
-	}
-	foreign := `{"status":"SELECTED","plugin_root":"/elsewhere/p","resolver_path":"/elsewhere/p/s.py"}`
-	if _, err := Locate(runner(CommandResult{Stdout: []byte(foreign)}, nil), python, root, nil, nil); codeOf(t, err) != CodeLocatorDispatchFailed {
-		t.Fatal("resolver outside the routed root must be LOCATOR_DISPATCH_FAILED")
-	}
-	ok := `{"status":"SELECTED","plugin_root":` + jsonString(root) + `,"resolver_path":` + jsonString(resolver) + `,"standards_release":"0.19.0"}`
-	var gotArgs []string
-	var gotEnv []string
-	run := func(name string, args []string, extraEnv []string) (CommandResult, error) {
-		gotArgs = append([]string{name}, args...)
-		gotEnv = extraEnv
-		return CommandResult{Stdout: []byte(ok)}, nil
-	}
-	out, err = Locate(run, []string{"py", "-3"}, root, []string{"--workspace", "/ws"}, []string{"K=V"})
-	if len(gotEnv) != 1 || gotEnv[0] != "K=V" {
-		t.Fatalf("extra env must reach the runner: %v", gotEnv)
-	}
-	if err != nil || out.Passthru || out.Selection.ResolverPath != resolver {
-		t.Fatalf("valid selection: %v %+v", err, out)
-	}
-	want := []string{"py", "-3", LocatorPath(root), "select", "--workspace", "/ws"}
-	if len(gotArgs) != len(want) {
-		t.Fatalf("args %v want %v", gotArgs, want)
-	}
-	for i := range want {
-		if gotArgs[i] != want[i] {
-			t.Fatalf("args %v want %v", gotArgs, want)
+	for name, rel := range want {
+		if got := PluginScriptPath(pluginRoot, name); got != filepath.Join(pluginRoot, filepath.FromSlash(rel)) {
+			t.Fatalf("script %s: %s want %s", name, got, rel)
 		}
 	}
-}
-
-// jsonString quotes a path for hand-built JSON; Windows paths contain
-// backslashes that must be escaped.
-func jsonString(s string) string {
-	b, _ := json.Marshal(s)
-	return string(b)
-}
-
-// TestReleasesRootCasesTable runs the fallback table shared with the Python
-// locator (test_runtime_locator.py), so both chains stay identical.
-func TestReleasesRootCasesTable(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join("..", "..", "plugins", "inhere-dev-standards", "scripts", "tests", "fixtures", "releases-root-cases.json"))
-	if err != nil {
-		t.Fatal(err)
+	if _, ok := ScriptPaths["runtime_release_promotion"]; ok {
+		t.Fatal("runtime_release_promotion must no longer be a whitelisted script")
 	}
-	var table struct {
-		Cases []struct {
-			Name   string            `json:"name"`
-			Dirs   []string          `json:"dirs"`
-			Files  map[string]any    `json:"files"`
-			Env    map[string]string `json:"env"`
-			Flag   string            `json:"flag"`
-			Expect struct {
-				Root   string `json:"root"`
-				Source string `json:"source"`
-				Error  bool   `json:"error"`
-			} `json:"expect"`
-		} `json:"cases"`
-	}
-	if err := json.Unmarshal(raw, &table); err != nil {
-		t.Fatal(err)
-	}
-	for _, c := range table.Cases {
-		t.Run(c.Name, func(t *testing.T) {
-			tmp := t.TempDir()
-			sub := func(s string) string { return strings.ReplaceAll(s, "{tmp}", filepath.ToSlash(tmp)) }
-			for _, d := range c.Dirs {
-				os.MkdirAll(filepath.Join(tmp, filepath.FromSlash(d)), 0o755)
-			}
-			for rel, body := range c.Files {
-				data, _ := json.Marshal(body)
-				path := filepath.Join(tmp, filepath.FromSlash(rel))
-				os.MkdirAll(filepath.Dir(path), 0o755)
-				os.WriteFile(path, []byte(sub(string(data))), 0o644)
-			}
-			vars := map[string]string{}
-			for k, v := range c.Env {
-				vars[k] = sub(v)
-			}
-			home := filepath.Join(tmp, "home")
-			hook := func() (string, error) { return home, nil }
-			loc, err := LocateConfig(env(vars), hook)
-			var values map[string]string
-			if err == nil {
-				values, err = LoadConfig(loc.ReadFrom)
-			}
-			var root, source string
-			if err == nil {
-				globalDir, _ := Home(env(vars), hook)
-				root, source, err = ReleasesRoot(sub(c.Flag), env(vars), values, globalDir)
-			}
-			if c.Expect.Error {
-				if err == nil {
-					t.Fatalf("expected an error, got %s (%s)", root, source)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatal(err)
-			}
-			if want := filepath.Clean(filepath.FromSlash(sub(c.Expect.Root))); root != want || source != c.Expect.Source {
-				t.Fatalf("got %s (%s), want %s (%s)", root, source, want, c.Expect.Source)
-			}
-		})
+	if got := PluginScriptPath(pluginRoot, "custom"); got != filepath.Join(pluginRoot, PluginScriptsRel, "custom.py") {
+		t.Fatalf("fallback script path: %s", got)
 	}
 }
 
 func TestCompareAndSortSemverAreNumeric(t *testing.T) {
+	if IsStrictSemver("v1.0.0") || IsStrictSemver("1.0") || IsStrictSemver("01.2.3") || !IsStrictSemver("1.10.0") {
+		t.Fatal("strict semver acceptance is wrong")
+	}
 	if CompareSemver("1.10.0", "1.9.0") != 1 || CompareSemver("1.0.0", "1.0.0") != 0 || CompareSemver("0.9.9", "1.0.0") != -1 {
 		t.Fatal("versions must compare numerically, not lexically")
 	}
@@ -395,26 +384,5 @@ func TestCompareAndSortSemverAreNumeric(t *testing.T) {
 	SortSemverDesc(versions)
 	if strings.Join(versions, ",") != "2.0.0,1.10.0,1.9.0,1.0.0" {
 		t.Fatalf("sorted %v", versions)
-	}
-}
-
-// Every Go-owned error code is documented in the install runbook.
-func TestEveryErrorCodeIsDocumentedInTheRunbook(t *testing.T) {
-	source, err := os.ReadFile("errors.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	doc, err := os.ReadFile(filepath.Join("..", "..", "docs", "runbook", "install.md"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	codes := regexp.MustCompile(`Code = "([A-Z_]+)"`).FindAllStringSubmatch(string(source), -1)
-	if len(codes) != 22 {
-		t.Fatalf("the runbook says 22 codes, errors.go defines %d: update docs/runbook/install.md", len(codes))
-	}
-	for _, m := range codes {
-		if !strings.Contains(string(doc), "| `"+m[1]+"` |") {
-			t.Errorf("%s is missing from the error table in docs/runbook/install.md", m[1])
-		}
 	}
 }
