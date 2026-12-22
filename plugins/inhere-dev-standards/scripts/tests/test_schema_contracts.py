@@ -527,41 +527,6 @@ class SchemaContractTests(unittest.TestCase):
             with self.subTest(kind=external_input["kind"]), self.assertRaises(SchemaValidationError):
                 self.validate_workflow_artifact_schema(invalid, "review_ledger_2_1")
 
-    def test_runtime_selection_schema_accepts_selected_and_error_contracts(self) -> None:
-        schema = PLUGIN_ROOT / "schemas" / "runtime-selection.schema.json"
-        selected = {
-            "selection_contract": "inhere-dev-standards://runtime-selection/v1",
-            "bootstrap_adapter_version": "1.0.0",
-            "status": "SELECTED",
-            "binding_status": "BOUND",
-            "workspace_root": r"C:\idev\fixture",
-            "manifest_path": r"C:\idev\fixture\standards.json",
-            "selection_source": "workspace-release-pin",
-            "standards_release": "0.10.0",
-            "standards_revision_pin": "a" * 40,
-            "runtime_repository_root": r"D:\runtime\0.10.0",
-            "plugin_root": r"D:\runtime\0.10.0\plugins\inhere-dev-standards",
-            "resolver_path": r"D:\runtime\0.10.0\plugins\inhere-dev-standards\skills\inhere-load-standards\scripts\standards.py",
-            "loader_skill_path": r"D:\runtime\0.10.0\plugins\inhere-dev-standards\skills\inhere-load-standards\SKILL.md",
-            "trusted_launcher_path": r"D:\runtime\0.10.0\plugins\inhere-dev-standards\skills\inhere-load-standards\scripts\trusted_launcher.py",
-            "entry_mode": "universal",
-            "command_mode": "consumer",
-            "dispatch_required": True,
-        }
-        error = {
-            "selection_contract": "inhere-dev-standards://runtime-selection/v1",
-            "bootstrap_adapter_version": "1.0.0",
-            "status": "ERROR",
-            "error": {"code": "STANDARDS_RUNTIME_NOT_FOUND", "message": "missing"},
-            "resolved_paths": {},
-        }
-        validate_instance(selected, schema, instance_name="runtime_selection")
-        validate_instance(error, schema, instance_name="runtime_selection")
-        invalid = copy.deepcopy(selected)
-        invalid["standards_release"] = "release-v0.10.0"
-        with self.assertRaises(SchemaValidationError):
-            validate_instance(invalid, schema, instance_name="runtime_selection")
-
     def agent_output(self) -> dict[str, object]:
         digest = "sha256:" + "a" * 64
         identity = "s2:" + "a" * 22
@@ -948,6 +913,51 @@ class SchemaContractTests(unittest.TestCase):
         with self.assertRaises(SchemaValidationError):
             validate_instance(broken, schema)
 
+    def test_workspace_manifest_accepts_string_and_legacy_pin_forms(self) -> None:
+        schema = PLUGIN_ROOT / "schemas" / "workspace-manifest.schema.json"
+        template = json.loads((PLUGIN_ROOT / "templates" / "standards.json").read_text(encoding="utf-8"))
+        validate_instance(template, schema)
+        for key in ("standards_release", "standards_revision"):
+            self.assertNotIn(key, template)
+        modern = {
+            "$schema": "inhere-dev-standards://workspace-manifest/v1",
+            "profiles": ["go-tools", "inhere:go-tools"],
+            "rule_pack": "inhere",
+            "local_context": ["workspace.md"],
+            "exceptions": [],
+        }
+        validate_instance(modern, schema)
+        legacy = {
+            "$schema": "inhere-dev-standards://workspace-manifest/v1",
+            "profiles": ["go-tools"],
+            "local_context": ["workspace.md"],
+            "exceptions": [],
+            "standards_release": "0.2.0",
+            "standards_revision": "a" * 40,
+            "rule_pack": {"name": "inhere", "release": "0.2.0", "revision": "b" * 40},
+        }
+        validate_instance(legacy, schema)
+        name_only = copy.deepcopy(legacy)
+        name_only["rule_pack"] = {"name": "inhere"}
+        validate_instance(name_only, schema)
+        for invalid_rule_pack in (
+            "",
+            "Inhere",
+            "inhere_pack",
+            "-inhere",
+            {"name": "Inhere"},
+            {"name": "inhere", "unknown": True},
+            {"name": "inhere", "release": "0.2"},
+            {"name": "inhere", "revision": "abc"},
+            {"release": "0.2.0"},
+            None,
+        ):
+            broken = copy.deepcopy(modern)
+            broken["rule_pack"] = invalid_rule_pack
+            with self.subTest(invalid_rule_pack=invalid_rule_pack):
+                with self.assertRaises(SchemaValidationError):
+                    validate_instance(broken, schema)
+
     def test_output_schemas_accept_optional_pack_fields(self) -> None:
         agent_schema = PLUGIN_ROOT / "schemas" / "agent-resolution-output.schema.json"
         item_schema = json.loads(agent_schema.read_text(encoding="utf-8"))["properties"]["required_resources"]["items"]
@@ -1046,18 +1056,19 @@ class SchemaContractTests(unittest.TestCase):
         self.assertIn("probe --require-bound", supmode)
         self.assertIn("standards_binding: UNBOUND", handoff)
 
-    def test_trusted_compatibility_schema_rejects_unknown_cli_policy(self) -> None:
-        schema = PLUGIN_ROOT / "schemas" / "trusted-launcher-compatibility.schema.json"
-        policy = json.loads((PLUGIN_ROOT / "references" / "trusted-launcher-compatibility.json").read_text(encoding="utf-8"))
-        validate_instance(policy, schema)
-        policy["claude_cli"]["unknown_version"] = "allow"
-        with self.assertRaises(SchemaValidationError):
-            validate_instance(policy, schema)
-
-    def test_catalog_schema_rejects_missing_trusted_verifier(self) -> None:
-        self.assert_catalog_invalid(
-            lambda catalog: catalog["agent_entrypoints"]["claude"]["trusted_launcher"].pop("verifier")
+    def test_catalog_schema_accepts_trimmed_catalog_and_rejects_removed_fields(self) -> None:
+        schema = PLUGIN_ROOT / "schemas" / "catalog.schema.json"
+        catalog = json.loads((PLUGIN_ROOT / "standards-catalog.json").read_text(encoding="utf-8"))
+        validate_instance(catalog, schema)
+        self.assertEqual(
+            ["inhere-create-handoff", "inhere-doc-workflow", "inhere-load-standards", "inhere-run-supmode"],
+            sorted(catalog["skills"]),
         )
+        self.assertEqual(set(catalog["skills"]), set(catalog["skill_binding_policies"]))
+        self.assertNotIn("capabilities", catalog)
+        self.assertNotIn("agent_entrypoints", catalog)
+        self.assert_catalog_invalid(lambda item: item.__setitem__("capabilities", ["pin"]))
+        self.assert_catalog_invalid(lambda item: item.__setitem__("agent_entrypoints", {"claude": {}}))
 
     def test_resolve_output_conforms_to_schema(self) -> None:
         # Runtime no longer re-validates its own output (perf batch e59daed);

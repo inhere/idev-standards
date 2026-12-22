@@ -2,12 +2,11 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "inhere-dev-standards://catalog/v1",
   "type": "object",
-  "required": ["$schema", "schema_version", "plugin_version", "standards_version", "agent_adapters", "agent_aliases", "task_aliases", "agent_entrypoints", "modules", "profiles", "skills", "skill_binding_policies", "workflow_routes", "reminder_policies", "rule_policies", "rule_aliases"],
+  "required": ["$schema", "schema_version", "plugin_version", "standards_version", "agent_adapters", "agent_aliases", "task_aliases", "modules", "profiles", "skills", "skill_binding_policies", "workflow_routes", "reminder_policies", "rule_policies", "rule_aliases"],
   "properties": {
     "$schema": {"type": "string"},
     "schema_version": {"const": 1},
     "plugin_version": {"type": "string", "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(?:-(?:0|[1-9][0-9]*|[A-Za-z-][0-9A-Za-z-]*)(?:\\.(?:0|[1-9][0-9]*|[A-Za-z-][0-9A-Za-z-]*))*)?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$"},
-    "capabilities": {"type": "array", "uniqueItems": true, "items": {"type": "string", "pattern": "^[a-z][a-z0-9-]*$"}},
     "standards_version": {"type": "string", "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(?:-(?:0|[1-9][0-9]*|[A-Za-z-][0-9A-Za-z-]*)(?:\\.(?:0|[1-9][0-9]*|[A-Za-z-][0-9A-Za-z-]*))*)?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$"},
     "agent_adapters": {
       "type": "object",
@@ -57,38 +56,6 @@
         },
         "additionalProperties": false
       }
-    },
-    "agent_entrypoints": {
-      "type": "object",
-      "required": ["claude"],
-      "properties": {
-        "claude": {
-          "type": "object",
-          "required": ["modes", "default_mode", "trusted_launcher"],
-          "properties": {
-            "modes": {"const": ["autonomous_resolver", "trusted_launcher"]},
-            "default_mode": {"const": "autonomous_resolver"},
-            "trusted_launcher": {
-              "type": "object",
-              "required": ["launcher", "bundle_schema", "report_schema", "manifest_schema", "evidence_index_schema", "compatibility_policy", "verifier", "fallback", "stable_errors"],
-              "properties": {
-                "launcher": {"const": "skills/inhere-load-standards/scripts/trusted_launcher.py"},
-                "bundle_schema": {"const": "schemas/trusted-launcher-bundle.schema.json"},
-                "report_schema": {"const": "schemas/trusted-launcher-report.schema.json"},
-                "manifest_schema": {"const": "schemas/trusted-launcher-manifest.schema.json"},
-                "evidence_index_schema": {"const": "schemas/trusted-launcher-evidence-index.schema.json"},
-                "compatibility_policy": {"const": "references/trusted-launcher-compatibility.json"},
-                "verifier": {"const": "scripts/verify_trusted_launcher_evidence.py"},
-                "fallback": {"const": "forbidden"},
-                "stable_errors": {"type": "array", "minItems": 18, "uniqueItems": true, "items": {"type": "string", "pattern": "^TRUSTED_[A-Z0-9_]+$"}}
-              },
-              "additionalProperties": false
-            }
-          },
-          "additionalProperties": false
-        }
-      },
-      "additionalProperties": false
     },
     "modules": {
       "type": "object",

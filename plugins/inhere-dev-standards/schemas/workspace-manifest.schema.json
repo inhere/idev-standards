@@ -9,21 +9,26 @@
     "local_context": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
     "local_rules": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
     "exceptions": {"type": "array", "items": {"$ref": "exception.schema.json"}},
-    "standards_release": {"type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"},
-    "standards_revision": {"type": "string", "minLength": 1},
+    "standards_release": {"type": "string", "description": "Deprecated legacy workspace pin; ignored by the loader.", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"},
+    "standards_revision": {"type": "string", "description": "Deprecated legacy workspace pin; ignored by the loader.", "minLength": 1},
     "path_placeholders": {
       "type": "object",
       "additionalProperties": {"type": "string", "minLength": 1, "pattern": "^(?!/)(?!.*:)[^\\r\\n]+$"}
     },
     "rule_pack": {
-      "type": "object",
-      "required": ["name", "release", "revision"],
-      "properties": {
-        "name": {"type": "string", "pattern": "^[a-z][a-z0-9-]*$"},
-        "release": {"type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"},
-        "revision": {"type": "string", "pattern": "^[0-9a-f]{40}$"}
-      },
-      "additionalProperties": false
+      "oneOf": [
+        {"type": "string", "pattern": "^[a-z][a-z0-9-]*$"},
+        {
+          "type": "object",
+          "required": ["name"],
+          "properties": {
+            "name": {"type": "string", "pattern": "^[a-z][a-z0-9-]*$"},
+            "release": {"type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"},
+            "revision": {"type": "string", "pattern": "^[0-9a-f]{40}$"}
+          },
+          "additionalProperties": false
+        }
+      ]
     }
   },
   "additionalProperties": false

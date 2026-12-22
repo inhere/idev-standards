@@ -3,7 +3,6 @@
   "schema_version": 1,
   "plugin_version": "1.6.0",
   "standards_version": "2.0.0",
-  "capabilities": ["init-rule-pack", "migration-target", "pack-diff", "pin"],
   "agent_adapters": {
     "universal": {
       "bootstrap_template": "templates/AGENTS.bootstrap.md",
@@ -96,46 +95,6 @@
     },
     "version-surface": {
       "canonical_task": "git"
-    }
-  },
-  "agent_entrypoints": {
-    "claude": {
-      "modes": [
-        "autonomous_resolver",
-        "trusted_launcher"
-      ],
-      "default_mode": "autonomous_resolver",
-      "trusted_launcher": {
-        "launcher": "skills/inhere-load-standards/scripts/trusted_launcher.py",
-        "bundle_schema": "schemas/trusted-launcher-bundle.schema.json",
-        "report_schema": "schemas/trusted-launcher-report.schema.json",
-        "manifest_schema": "schemas/trusted-launcher-manifest.schema.json",
-        "evidence_index_schema": "schemas/trusted-launcher-evidence-index.schema.json",
-        "compatibility_policy": "references/trusted-launcher-compatibility.json",
-        "verifier": "scripts/verify_trusted_launcher_evidence.py",
-        "fallback": "forbidden",
-        "stable_errors": [
-          "TRUSTED_INPUT_INVALID",
-          "TRUSTED_INPUT_HASH_CHANGED",
-          "TRUSTED_PATH_FORBIDDEN",
-          "TRUSTED_BUNDLE_TOO_LARGE",
-          "TRUSTED_BUNDLE_SECRET_DETECTED",
-          "TRUSTED_RESOLVER_FAILED",
-          "TRUSTED_RESOLVER_OUTPUT_INVALID",
-          "TRUSTED_COMPATIBILITY_UNSUPPORTED",
-          "TRUSTED_FALLBACK_FORBIDDEN",
-          "TRUSTED_CLAUDE_TOOL_SURFACE_NONEMPTY",
-          "TRUSTED_CLAUDE_TOOL_USE_DETECTED",
-          "TRUSTED_CLAUDE_FINAL_MISSING",
-          "TRUSTED_CLAUDE_REPORT_INVALID",
-          "TRUSTED_LAUNCH_ATTESTATION_MISSING",
-          "TRUSTED_EVIDENCE_INVALID",
-          "TRUSTED_PROCESS_IDENTITY_CHANGED",
-          "TRUSTED_PROCESS_CLEANUP_FAILED",
-          "TRUSTED_TIMEOUT",
-          "TRUSTED_RULE_PACK_UNSUPPORTED"
-        ]
-      }
     }
   },
   "modules": {
