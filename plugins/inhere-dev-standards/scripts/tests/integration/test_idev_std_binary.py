@@ -1,72 +1,96 @@
-"""Real-runtime parity between the idevstd Go binary and the direct scripts.
+"""End-to-end integration tests for the single-version `idevstd` binary.
 
-Builds cmd/idevstd once per module and, for the workspace-pinned release,
-asserts the binary and the direct `standards.py` / `runtime_locator.py`
-invocations agree byte-for-byte (or receipt-for-receipt, for `load`, whose
-`payload_path` may legitimately differ across two separate runs). Skips
-cleanly when `go` is not on PATH or the real releases root/release is
-unavailable, so the module never fabricates its own fixture runtime.
+Builds cmd/idevstd with the repository-local Go cache and exercises the complete
+single-version workflow in an isolated IDEV_STD_HOME and temporary HOME:
+
+  install --from <repo> -> skills sync/verify -> init -> load -> lint
+  -> update --skills-only -> check -> legacy standards.json load/lint
 """
 
 from __future__ import annotations
 
 import json
 import os
-import re
 import shutil
+import stat
 import subprocess
+import sys
 import tempfile
 import unittest
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Sequence
+from typing import Iterator, Sequence
 
 
 PLUGIN_ROOT = Path(__file__).resolve().parents[3]
 REPOSITORY_ROOT = PLUGIN_ROOT.parents[1]
-TOOLS_DIR = REPOSITORY_ROOT
 CACHE_ROOT = REPOSITORY_ROOT / "tmp" / "_cache" / "main"
 BUILD_DIR = CACHE_ROOT / "build"
 BINARY_PATH = BUILD_DIR / "idev-std-test"
-
-RELEASES_ROOT_ENV = "IDEV_STD_RELEASES_ROOT"
-SEMVER_RE = re.compile(r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$")
-
-
-def _workspace_pin() -> str:
-    """The release this repository pins; never hard-coded so that a release
-    bump does not turn this test into a version surface."""
-    manifest = json.loads((REPOSITORY_ROOT / "standards.json").read_text(encoding="utf-8"))
-    return str(manifest["standards_release"])
+FIXTURE_ROOT = REPOSITORY_ROOT / "tmp" / "idev-std-binary-tests"
+RULE_PACK_FIXTURE = PLUGIN_ROOT / "scripts" / "tests" / "fixtures" / "rule-packs" / "demo"
+SKILL_NAMES = (
+    "inhere-create-handoff",
+    "inhere-doc-workflow",
+    "inhere-load-standards",
+    "inhere-run-supmode",
+)
 
 
-def _another_release(releases_root: Path, pinned: str) -> str | None:
-    candidates = sorted(
-        entry.name for entry in releases_root.iterdir()
-        if entry.is_dir() and SEMVER_RE.match(entry.name) and entry.name != pinned
+def _rmtree(path: Path) -> None:
+    def retry(function: object, target: str, _error: object) -> None:
+        try:
+            os.chmod(target, stat.S_IWRITE)
+            function(target)  # type: ignore[operator]
+        except OSError:
+            pass
+
+    if not path.exists():
+        return
+    try:
+        shutil.rmtree(path, onexc=retry)
+    except TypeError:  # Python < 3.12
+        shutil.rmtree(path, onerror=retry)
+
+
+@contextmanager
+def temp_dir(prefix: str) -> Iterator[Path]:
+    FIXTURE_ROOT.mkdir(parents=True, exist_ok=True)
+    path = Path(tempfile.mkdtemp(prefix=prefix, dir=FIXTURE_ROOT))
+    try:
+        yield path
+    finally:
+        _rmtree(path)
+
+
+def _git(path: Path, *args: str) -> str:
+    completed = subprocess.run(
+        ["git", "-c", "user.name=idevstd test", "-c", "user.email=idevstd-test@example.invalid", "-C", str(path), *args],
+        capture_output=True, text=True, encoding="utf-8", check=False,
     )
-    return candidates[-1] if candidates else None
+    if completed.returncode != 0:
+        raise AssertionError(f"git {args} failed: {completed.stdout}\n{completed.stderr}")
+    return completed.stdout.strip()
 
 
-PINNED_RELEASE = _workspace_pin()
+def init_git_repo(path: Path) -> None:
+    _git(path, "init", "--quiet")
+    _git(path, "add", "--all")
+    _git(path, "commit", "--quiet", "-m", "test fixture")
 
 
-def _run(args: Sequence[object], *, cwd: Path, env: dict[str, str]) -> subprocess.CompletedProcess[bytes]:
-    return subprocess.run(
-        [str(arg) for arg in args],
-        cwd=str(cwd),
-        env=env,
-        capture_output=True,
-        check=False,
-    )
-
-
-def _json(completed: subprocess.CompletedProcess[bytes]) -> dict[str, object]:
-    return json.loads(completed.stdout.decode("utf-8"))
+def init_pack_repo(path: Path, source: Path, version: str = "1.0.0") -> str:
+    shutil.copytree(source, path)
+    manifest = path / "rule-pack.json"
+    document = json.loads(manifest.read_text(encoding="utf-8"))
+    document["version"] = version
+    manifest.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
+    init_git_repo(path)
+    _git(path, "tag", f"v{version}")
+    return path.resolve().as_uri()
 
 
 class IdevStdBinaryIntegrationTests(unittest.TestCase):
-    """Compares `idevstd` against the real release this repository pins."""
-
     maxDiff = None
 
     @classmethod
@@ -75,32 +99,11 @@ class IdevStdBinaryIntegrationTests(unittest.TestCase):
         if go is None:
             raise unittest.SkipTest("go is not on PATH")
 
-        releases_root_value = os.environ.get(RELEASES_ROOT_ENV)
-        if not releases_root_value:
-            raise unittest.SkipTest(f"{RELEASES_ROOT_ENV} is not set")
-        releases_root = Path(releases_root_value).resolve()
-        release_dir = releases_root / PINNED_RELEASE
-        if not release_dir.is_dir():
-            raise unittest.SkipTest(f"{release_dir} is missing")
-
-        cls.releases_root = releases_root
-        cls.release_dir = release_dir
-        cls.plugin_root = release_dir / "plugins" / "inhere-dev-standards"
-        cls.script = (
-            cls.plugin_root / "skills" / "inhere-load-standards" / "scripts" / "standards.py"
-        )
-        cls.locator = (
-            cls.plugin_root / "skills" / "inhere-load-standards" / "scripts" / "runtime_locator.py"
-        )
-        if not cls.script.is_file() or not cls.locator.is_file():
-            raise unittest.SkipTest(f"{PINNED_RELEASE} release is missing expected scripts")
-
         go_build = CACHE_ROOT / "go-build"
         go_mod = CACHE_ROOT / "go-mod"
         go_tmp = CACHE_ROOT / "go-tmp"
         for directory in (go_build, go_mod, go_tmp, BUILD_DIR):
             directory.mkdir(parents=True, exist_ok=True)
-
         build_env = {
             **os.environ,
             "GOCACHE": str(go_build),
@@ -109,7 +112,7 @@ class IdevStdBinaryIntegrationTests(unittest.TestCase):
         }
         completed = subprocess.run(
             [go, "build", "-o", str(BINARY_PATH), "./cmd/idevstd"],
-            cwd=str(TOOLS_DIR),
+            cwd=str(REPOSITORY_ROOT),
             env=build_env,
             capture_output=True,
             check=False,
@@ -121,170 +124,167 @@ class IdevStdBinaryIntegrationTests(unittest.TestCase):
                 + completed.stderr.decode("utf-8", "replace")
             )
 
-        cls.base_env = {**os.environ, RELEASES_ROOT_ENV: str(releases_root)}
+    def _env(self, home: Path, userhome: Path) -> dict[str, str]:
+        env = {key: value for key, value in os.environ.items() if not key.startswith("IDEV_STD_")}
+        env.pop("INHERE_DEV_STANDARDS_ROOT", None)
+        env.update({
+            "HOME": str(userhome),
+            "USERPROFILE": str(userhome),
+            "IDEV_STD_HOME": str(home),
+            "IDEV_STD_PYTHON": sys.executable,
+            "PYTHONUTF8": "1",
+        })
+        return env
 
-    def _direct(
-        self, args: Sequence[object], *, cwd: Path = REPOSITORY_ROOT, env: dict[str, str] | None = None
+    def _run(
+        self, args: Sequence[object], *, env: dict[str, str], cwd: Path = REPOSITORY_ROOT
     ) -> subprocess.CompletedProcess[bytes]:
-        return _run(["python3", self.script, *args], cwd=cwd, env=env or self.base_env)
-
-    def _binary(
-        self, args: Sequence[object], *, cwd: Path = REPOSITORY_ROOT, env: dict[str, str] | None = None
-    ) -> subprocess.CompletedProcess[bytes]:
-        return _run([BINARY_PATH, *args], cwd=cwd, env=env or self.base_env)
-
-    def test_probe_matches_direct_script(self) -> None:
-        args = ["probe", "--workspace", str(REPOSITORY_ROOT)]
-        direct = self._direct(args)
-        binary = self._binary(args)
-        self.assertEqual(direct.returncode, binary.returncode)
-        self.assertEqual(direct.stdout, binary.stdout)
-
-    def test_doctor_consumer_with_standards_root_matches_direct_script(self) -> None:
-        args = ["doctor", "--consumer", "--standards-root", str(self.plugin_root)]
-        direct = self._direct(args)
-        binary = self._binary(args)
-        self.assertEqual(0, direct.returncode, direct.stdout + direct.stderr)
-        self.assertEqual(direct.returncode, binary.returncode)
-        self.assertEqual(direct.stdout, binary.stdout)
-
-    def test_resolve_matches_direct_script(self) -> None:
-        args = [
-            "resolve", "--workspace", str(REPOSITORY_ROOT), "--task", "explain",
-            "--agent", "claude", "--consumer-mode",
-        ]
-        direct = self._direct(args)
-        binary = self._binary(args)
-        self.assertEqual(direct.returncode, binary.returncode)
-        self.assertEqual(direct.stdout, binary.stdout)
-
-    def test_load_semantic_receipts_match_ignoring_payload_path(self) -> None:
-        args = [
-            "load", "--workspace", str(REPOSITORY_ROOT), "--task", "explain",
-            "--agent", "claude", "--consumer-mode", "--delivery", "semantic",
-            "--thinking-mode", "rigorous",
-        ]
-        direct = self._direct(args)
-        binary = self._binary(args)
-        self.assertEqual(0, direct.returncode, direct.stdout + direct.stderr)
-        self.assertEqual(0, binary.returncode, binary.stdout + binary.stderr)
-
-        direct_receipt = _json(direct)
-        binary_receipt = _json(binary)
-        direct_receipt.pop("payload_path", None)
-        binary_receipt.pop("payload_path", None)
-        self.assertEqual(direct_receipt, binary_receipt)
-        for key in ("payload_sha256", "delivery_id", "session_fingerprint", "resolution_scope_digest"):
-            self.assertIn(key, direct_receipt)
-
-    def test_locate_matches_runtime_locator_select(self) -> None:
-        direct = _run(
-            [
-                "python3", self.locator, "select", "--workspace", str(REPOSITORY_ROOT),
-                "--entry", "universal", "--releases-root", str(self.releases_root),
-            ],
-            cwd=REPOSITORY_ROOT,
-            env=self.base_env,
-        )
-        binary = self._binary(["locate", "--workspace", str(REPOSITORY_ROOT)])
-        self.assertEqual(direct.returncode, binary.returncode)
-        self.assertEqual(direct.stdout, binary.stdout)
-
-    def test_which_reports_workspace_pin_and_release_dir(self) -> None:
-        completed = self._binary(["which", "--workspace", str(REPOSITORY_ROOT)])
-        self.assertEqual(0, completed.returncode, completed.stdout + completed.stderr)
-        payload = _json(completed)
-        self.assertEqual(PINNED_RELEASE, payload["workspace_pin"])
-        self.assertEqual(str(self.release_dir), payload["release_dir"])
-
-    def test_release_override_rejected_on_load_but_allowed_on_which(self) -> None:
-        load_args = [
-            "load", "--release", PINNED_RELEASE, "--workspace", str(REPOSITORY_ROOT),
-            "--task", "explain", "--agent", "claude", "--consumer-mode",
-            "--delivery", "semantic", "--thinking-mode", "rigorous",
-        ]
-        rejected = self._binary(load_args)
-        self.assertEqual(3, rejected.returncode)
-        self.assertEqual("RELEASE_OVERRIDE_REJECTED", _json(rejected)["error"])
-
-        which_override = self._binary(["which", "--release", PINNED_RELEASE, "--workspace", str(REPOSITORY_ROOT)])
-        self.assertEqual(0, which_override.returncode, which_override.stdout + which_override.stderr)
-        self.assertIn(b"release_override=true", which_override.stderr)
-
-    def test_releases_root_without_env_defaults_to_the_global_home(self) -> None:
-        with tempfile.TemporaryDirectory() as home:
-            env = {key: value for key, value in self.base_env.items() if key != RELEASES_ROOT_ENV}
-            env["IDEV_STD_HOME"] = home
-            env["IDEV_STD_CONFIG"] = str(Path(home) / "config.json")
-            completed = self._binary(["probe", "--workspace", str(REPOSITORY_ROOT)], env=env)
-            self.assertEqual(3, completed.returncode)
-            payload = _json(completed)
-            self.assertEqual("RELEASE_DIR_MISSING", payload["error"])
-            self.assertIn(str(Path(home) / "releases"), payload["message"])
-
-    def test_workspace_without_manifest_falls_back_to_the_default_release(self) -> None:
-        # The filesystem root has no standards.json and no parent, so cwd alone
-        # (no --workspace) has no pin and the binary resolves default_release.
-        # Which outcome is correct depends on whether the real releases root
-        # carries a stable pointer, so this asserts both halves of the contract
-        # rather than assuming one. Nothing is written there either way.
-        filesystem_root = Path(REPOSITORY_ROOT.anchor)
-        self.assertFalse((filesystem_root / "standards.json").exists())
-        pointer = self.releases_root / "stable"
-        completed = self._binary(["probe"], cwd=filesystem_root)
-        if not pointer.exists():
-            self.assertEqual(3, completed.returncode)
-            self.assertEqual("DEFAULT_RELEASE_UNRESOLVED", _json(completed)["error"])
-            return
-        # With a pointer present the unbound directory must select that release
-        # and come back with the baseline, never guess a version.
-        self.assertEqual(0, completed.returncode, completed.stdout + completed.stderr)
-        payload = _json(completed)
-        self.assertEqual("UNBOUND", payload["binding_status"])
-        self.assertEqual("BASELINE", payload["action"])
-        self.assertRegex(
-            pointer.read_text(encoding="utf-8").strip(), r"^\d+\.\d+\.\d+$"
+        return subprocess.run(
+            [str(BINARY_PATH), *(str(arg) for arg in args)],
+            cwd=str(cwd),
+            env=env,
+            capture_output=True,
+            check=False,
         )
 
-    def test_malformed_manifest_still_reports_the_manifest_error(self) -> None:
-        # The pin fallback must not swallow a manifest that exists but is
-        # unusable; that stays WORKSPACE_MANIFEST_NOT_FOUND.
-        fixture_parent = REPOSITORY_ROOT / "tmp" / "idev-std-binary-tests"
-        fixture_parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.TemporaryDirectory(prefix="bad-manifest-", dir=fixture_parent) as directory:
-            workspace = Path(directory)
-            (workspace / "standards.json").write_text("{not json", encoding="utf-8")
-            completed = self._binary(["probe", "--workspace", str(workspace)], cwd=REPOSITORY_ROOT)
-            self.assertEqual(3, completed.returncode)
-            self.assertEqual("WORKSPACE_MANIFEST_NOT_FOUND", _json(completed)["error"])
+    def _ok(self, args: Sequence[object], *, env: dict[str, str], cwd: Path = REPOSITORY_ROOT) -> dict[str, object]:
+        completed = self._run(args, env=env, cwd=cwd)
+        self.assertEqual(
+            0,
+            completed.returncode,
+            f"idevstd {' '.join(str(a) for a in args)} failed\n"
+            f"stdout={completed.stdout.decode('utf-8', 'replace')}\n"
+            f"stderr={completed.stderr.decode('utf-8', 'replace')}",
+        )
+        text = completed.stdout.decode("utf-8").strip()
+        return json.loads(text) if text else {}
 
-    def test_pin_change_moves_which_release_dir(self) -> None:
-        second_release = _another_release(self.releases_root, PINNED_RELEASE)
-        if second_release is None:
-            self.skipTest("no second release under the releases root")
-        second_release_dir = self.releases_root / second_release
-        if not second_release_dir.is_dir():
-            self.skipTest(f"{second_release_dir} is missing")
+    def test_single_version_end_to_end_flow(self) -> None:
+        with temp_dir("flow-") as root:
+            userhome = root / "userhome"
+            home = root / "idevstd-home"
+            userhome.mkdir()
+            env = self._env(home, userhome)
 
-        fixture_parent = REPOSITORY_ROOT / "tmp" / "idev-std-binary-tests"
-        fixture_parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.TemporaryDirectory(prefix="pin-change-", dir=fixture_parent) as directory:
-            workspace = Path(directory)
-            manifest = {
-                "$schema": "inhere-dev-standards://workspace-manifest/v1",
-                "standards_release": second_release,
-                "standards_revision": "0" * 40,
-                "exceptions": [],
-                "local_context": [],
-                "profiles": ["ai-workspace"],
-            }
-            (workspace / "standards.json").write_text(json.dumps(manifest), encoding="utf-8")
+            # Pre-seed a 1.x shim in ~/.claude/skills and a user-owned skill.
+            claude_skills = userhome / ".claude" / "skills"
+            legacy_skill = claude_skills / "inhere-load-standards"
+            legacy_skill.mkdir(parents=True)
+            (legacy_skill / "SKILL.md").write_text("old shim\n", encoding="utf-8")
+            legacy_manifest = claude_skills / ".inhere-dev-standards-loader.json"
+            legacy_manifest.write_text(json.dumps({
+                "schema_version": 1,
+                "target": str(claude_skills),
+                "owned_files": [
+                    {"path": "inhere-load-standards/SKILL.md", "sha256": "sha256:legacy"}
+                ],
+            }), encoding="utf-8")
+            custom_skill = userhome / ".agents" / "skills" / "my-custom" / "SKILL.md"
+            custom_skill.parent.mkdir(parents=True)
+            custom_skill.write_text("user skill\n", encoding="utf-8")
 
-            completed = self._binary(["which", "--workspace", str(workspace)])
-            self.assertEqual(0, completed.returncode, completed.stdout + completed.stderr)
-            payload = _json(completed)
-            self.assertEqual(second_release, payload["workspace_pin"])
-            self.assertEqual(str(second_release_dir), payload["release_dir"])
+            installed = self._ok(["install", "--from", REPOSITORY_ROOT], env=env)
+            self.assertEqual("INSTALLED", installed["status"])
+            runtime_root = home / "runtime"
+            self.assertTrue((runtime_root / "plugins" / "inhere-dev-standards" / "standards-catalog.json").is_file())
+
+            synced = self._ok(["skills", "sync"], env=env)
+            self.assertIn(synced["status"], {"INSTALLED", "UPDATED"})
+            verified = self._ok(["skills", "verify"], env=env)
+            self.assertEqual("OK", verified["status"])
+            self.assertFalse(legacy_manifest.exists())
+
+            for agent_dir in (".agents", ".claude", ".codex"):
+                skills_dir = userhome / agent_dir / "skills"
+                manifest = json.loads((skills_dir / ".idevstd-skills.json").read_text(encoding="utf-8"))
+                self.assertEqual(4, len(manifest["skills"]), agent_dir)
+                for skill in SKILL_NAMES:
+                    skill_dir = skills_dir / skill
+                    self.assertTrue((skill_dir / "SKILL.md").is_file(), f"{agent_dir}/{skill}/SKILL.md")
+                    self.assertFalse((skill_dir / "scripts").exists(), f"{agent_dir}/{skill}/scripts must not be copied")
+                    self.assertIn(skill, manifest["skills"])
+            self.assertEqual("user skill\n", custom_skill.read_text(encoding="utf-8"))
+
+            ws = root / "workspace"
+            ws.mkdir()
+            initialized = self._ok(
+                ["init", "--profile", "ai-workspace", "--workspace", ws, "--yes"], env=env
+            )
+            self.assertEqual("APPLIED", initialized["status"])
+            manifest = json.loads((ws / "standards.json").read_text(encoding="utf-8"))
+            self.assertEqual(["ai-workspace"], manifest["profiles"])
+            self.assertNotIn("standards_release", manifest)
+            self.assertNotIn("standards_revision", manifest)
+
+            loaded = self._ok(
+                [
+                    "load", "--workspace", ws, "--task", "explain", "--agent", "claude",
+                    "--consumer-mode", "--delivery", "semantic",
+                ],
+                env=env,
+                cwd=ws,
+            )
+            for key in ("payload_sha256", "session_fingerprint", "delivery_id"):
+                self.assertIn(key, loaded)
+            init_git_repo(ws)
+            linted = self._ok(["lint", "--workspace", ws, "--all", "--json"], env=env, cwd=ws)
+            self.assertTrue(linted.get("ok", False))
+
+            drift = userhome / ".agents" / "skills" / "inhere-load-standards" / "SKILL.md"
+            drift.write_text("drifted content\n", encoding="utf-8")
+            updated = self._ok(["update", "--skills-only"], env=env)
+            self.assertEqual("SKIPPED", updated["core"])
+            self.assertEqual("SKIPPED", updated["packs"])
+            self.assertEqual("UPDATED", updated["status"])
+            self.assertNotEqual("drifted content\n", drift.read_text(encoding="utf-8"))
+
+            checked = self._ok(["check", "--workspace", ws], env=env)
+            self.assertEqual("OK", checked["status"])
+            items = {item["name"]: item for item in checked["items"]}
+            for name in ("idevstd", "git", "config", "python", "global_dir", "runtime", "workspace"):
+                self.assertEqual("OK", items[name]["status"], items.get(name))
+            for label in ("agents", "claude", "codex"):
+                self.assertEqual("OK", items[f"skill:{label}"]["status"], items.get(f"skill:{label}"))
+
+            # Legacy workspace manifest: old pin fields + object rule_pack must work unchanged.
+            pack_source = init_pack_repo(root / "demo-pack", RULE_PACK_FIXTURE)
+            self._ok(["pack", "add", pack_source], env=env)
+            self._ok(["pack", "install", "demo"], env=env)
+            legacy_ws = root / "legacy-workspace"
+            legacy_ws.mkdir()
+            (legacy_ws / "standards.json").write_text(
+                json.dumps({
+                    "$schema": "inhere-dev-standards://workspace-manifest/v1",
+                    "standards_release": "1.6.0",
+                    "standards_revision": "a" * 40,
+                    "profiles": ["ai-workspace", "demo:demo-backend"],
+                    "rule_pack": {
+                        "name": "demo",
+                        "release": "1.0.0",
+                        "revision": "b" * 40,
+                    },
+                    "local_context": ["workspace.md"],
+                    "exceptions": [],
+                }, indent=2) + "\n",
+                encoding="utf-8",
+            )
+            (legacy_ws / "workspace.md").write_text("# Legacy workspace\n", encoding="utf-8")
+            init_git_repo(legacy_ws)
+
+            legacy_loaded = self._ok(
+                [
+                    "load", "--workspace", legacy_ws, "--task", "explain", "--agent", "claude",
+                    "--consumer-mode", "--delivery", "semantic",
+                ],
+                env=env,
+                cwd=legacy_ws,
+            )
+            self.assertIn("payload_sha256", legacy_loaded)
+            legacy_linted = self._ok(["lint", "--workspace", legacy_ws, "--all", "--json"], env=env, cwd=legacy_ws)
+            self.assertTrue(legacy_linted.get("ok", False))
+            legacy_checked = self._ok(["check", "--workspace", legacy_ws], env=env)
+            legacy_items = {item["name"]: item for item in legacy_checked["items"]}
+            self.assertEqual("OK", legacy_items["workspace"]["status"])
 
 
 if __name__ == "__main__":

@@ -173,14 +173,6 @@ func (a *App) dispatch(cmd string, o options) (int, error) {
 	}
 }
 
-// Stub: replaced by C4 internal/cli/update.go.
-func (a *App) update(o options) (int, error) {
-	return 0, &route.Error{
-		Code:    route.Code("NOT_IMPLEMENTED"),
-		Message: "update command is not implemented in this build",
-	}
-}
-
 // plan resolves the single runtime, packs root, Python interpreter, and child
 // environment without starting any subprocess. Shared by direct dispatch and `which`.
 type plan struct {

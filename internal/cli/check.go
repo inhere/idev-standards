@@ -1,10 +1,12 @@
 package cli
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -43,15 +45,18 @@ func (r *checkReport) add(name, status, detail, fix string) {
 	}
 }
 
-// check implements minimal single-runtime diagnostics for C2.
-// C4 will rewrite check.go to include Agent skills verification and workspace checks.
+// check implements `idevstd check [--workspace <dir>] [--runtime-root <dir>]`.
 func (a *App) check(o options) (int, error) {
 	f, ok := parseFlagArgs(o.rest, []string{"--workspace", "--runtime-root"}, nil)
 	if !ok || len(f.pos) != 0 {
 		a.usage()
 		return 2, nil
 	}
-	report := a.runCheck(f.value("--runtime-root"))
+	workspace := f.value("--workspace")
+	if workspace == "" {
+		workspace = o.workspace
+	}
+	report := a.runCheck(workspace, f.value("--runtime-root"))
 	a.printCheck(report)
 	if err := writeJSON(a.Stdout, report); err != nil {
 		return 0, err
@@ -86,7 +91,7 @@ func (a *App) checkTimeout() time.Duration {
 	return defaultCheckTimeout
 }
 
-func (a *App) runCheck(runtimeRootFlag string) checkReport {
+func (a *App) runCheck(workspaceFlag, runtimeRootFlag string) checkReport {
 	r := checkReport{Status: checkOK, Items: []checkItem{}}
 	r.add("idevstd", checkOK, fmt.Sprintf("idevstd %s (%s) embedded=%s", a.Version, a.Commit, a.embeddedLabel()), "")
 
@@ -97,10 +102,16 @@ func (a *App) runCheck(runtimeRootFlag string) checkReport {
 		r.add("git", checkOK, "git is on PATH", "")
 	}
 
-	_, config, cfgErr := a.loadConfig()
+	configPath, config, cfgErr := a.loadConfig()
 	if cfgErr != nil {
 		r.add("config", checkFail, cfgErr.Error(), errFix(cfgErr))
 		config = map[string]string{}
+	} else {
+		r.add("config", checkOK, configPath, "")
+		a.checkLegacyConfigKeys(&r, configPath)
+	}
+	if legacyEnv := a.Getenv(route.ReleasesRootEnv); legacyEnv != "" {
+		r.add("legacy_env", checkWarn, route.ReleasesRootEnv+" is still set ("+legacyEnv+"); remove it after migrating to the single runtime", "unset "+route.ReleasesRootEnv)
 	}
 
 	python, pyErr := route.FindPython(a.Getenv, a.LookPath, a.GOOS, config)
@@ -111,10 +122,38 @@ func (a *App) runCheck(runtimeRootFlag string) checkReport {
 	}
 
 	a.checkGlobalDir(&r)
-	a.checkRuntime(&r, runtimeRootFlag, config)
+
+	runtimeRoot := ""
+	if root, _, rootErr := a.runtimeRoot(runtimeRootFlag, config); rootErr != nil {
+		r.add("runtime", checkFail, rootErr.Error(), "idevstd setup")
+	} else {
+		runtimeRoot = root
+		a.checkRuntimeAt(&r, root)
+	}
+
 	a.checkPacks(&r, config, gitErr == nil)
-	a.checkLegacyConfig(&r)
+	if runtimeRoot != "" {
+		a.checkSkills(&r, runtimeRoot, config)
+	} else {
+		r.add("skills", checkWarn, "cannot check Agent skills without a runtime", "idevstd setup")
+	}
+	a.checkWorkspace(&r, workspaceFlag)
+	a.checkLegacyLocation(&r)
 	return r
+}
+
+func (a *App) checkLegacyConfigKeys(r *checkReport, configPath string) {
+	keys, err := route.LegacyConfigKeys(configPath)
+	if (err != nil || len(keys) == 0) && configPath != "" {
+		if loc, lErr := route.LocateConfig(a.Getenv, a.userHome()); lErr == nil && loc.ReadFrom != "" && loc.ReadFrom != configPath {
+			if more, mErr := route.LegacyConfigKeys(loc.ReadFrom); mErr == nil {
+				keys = more
+			}
+		}
+	}
+	if len(keys) > 0 {
+		r.add("legacy_config_keys", checkWarn, "removed pre-2.0 keys present: "+strings.Join(keys, ", "), "idevstd config unset "+keys[0])
+	}
 }
 
 var pythonVersionRe = regexp.MustCompile(`^(\d+)\.(\d+)`)
@@ -161,19 +200,17 @@ func (a *App) checkGlobalDir(r *checkReport) {
 	}
 }
 
-func (a *App) checkRuntime(r *checkReport, flag string, config map[string]string) {
-	root, source, err := a.runtimeRoot(flag, config)
-	if err != nil {
-		r.add("runtime", checkFail, err.Error(), errFix(err))
-		return
+func (a *App) checkRuntimeAt(r *checkReport, root string) {
+	pluginRoot := route.PluginRoot(root)
+	resolver := route.ResolverPath(pluginRoot)
+	catalog := filepath.Join(pluginRoot, "standards-catalog.json")
+	for _, p := range []string{resolver, catalog} {
+		if info, err := os.Stat(p); err != nil || info.IsDir() {
+			r.add("runtime", checkFail, root+" is missing "+p, "idevstd setup")
+			return
+		}
 	}
-	resolver := route.ResolverPath(route.PluginRoot(root))
-	detail := fmt.Sprintf("%s (from %s)", root, source)
-	if info, sErr := os.Stat(resolver); sErr != nil || info.IsDir() {
-		r.add("runtime", checkWarn, detail+"; runtime is not installed yet", "idevstd setup")
-		return
-	}
-	r.add("runtime", checkOK, detail, "")
+	r.add("runtime", checkOK, root, "")
 }
 
 func (a *App) checkPacks(r *checkReport, config map[string]string, haveGit bool) {
@@ -216,18 +253,108 @@ func (a *App) checkPacks(r *checkReport, config map[string]string, haveGit bool)
 	}
 }
 
-func (a *App) checkLegacyConfig(r *checkReport) {
-	loc, err := route.LocateConfig(a.Getenv, a.userHome())
+func (a *App) checkSkills(r *checkReport, runtimeRoot string, config map[string]string) {
+	home, err := a.userHome()()
+	if err != nil || home == "" {
+		r.add("skills", checkWarn, fmt.Sprintf("cannot determine the home directory: %v", err), "idevstd skills sync")
+		return
+	}
+	goos := a.GOOS
+	if goos == "" {
+		goos = runtime.GOOS
+	}
+	targets, err := resolveSkillTargetsWithHome(home, goos, config, nil, nil)
+	if err != nil {
+		r.add("skills", checkWarn, err.Error(), "idevstd skills sync")
+		return
+	}
+	rep, verifyErr := verifySkillsWithOptions(runtimeRoot, home, goos, targets)
+	if len(rep.Targets) == 0 {
+		if verifyErr != nil {
+			r.add("skills", checkWarn, verifyErr.Error(), "idevstd skills sync")
+		} else {
+			r.add("skills", checkOK, "no Agent skill targets", "")
+		}
+		return
+	}
+	for _, tgt := range rep.Targets {
+		item := "skill:" + tgt.Label
+		if tgt.Status == "OK" {
+			r.add(item, checkOK, tgt.Target, "")
+			continue
+		}
+		detail := tgt.Target
+		if len(tgt.Issues) > 0 {
+			detail += ": " + strings.Join(tgt.Issues, "; ")
+		}
+		r.add(item, checkWarn, detail, "idevstd skills sync")
+	}
+}
+
+func (a *App) checkWorkspace(r *checkReport, workspaceFlag string) {
+	ws := workspaceFlag
+	if ws == "" {
+		wd, err := a.Getwd()
+		if err != nil {
+			return
+		}
+		ws = wd
+	}
+	manifestPath, err := route.FindManifest(ws)
 	if err != nil {
 		return
 	}
-	if legacyKeys, err := route.LegacyConfigKeys(loc.ReadFrom); err == nil && len(legacyKeys) > 0 {
-		r.add("legacy_config_keys", checkWarn, "removed pre-2.0 keys present: "+strings.Join(legacyKeys, ", "), "idevstd config unset "+legacyKeys[0])
+	raw, err := os.ReadFile(manifestPath)
+	if err != nil {
+		r.add("workspace", checkFail, "cannot read "+manifestPath+": "+err.Error(), "idevstd init")
+		return
 	}
-	if legacyEnv := a.Getenv(route.ReleasesRootEnv); legacyEnv != "" {
-		r.add("legacy_env", checkWarn, route.ReleasesRootEnv+" is still set ("+legacyEnv+")", "unset "+route.ReleasesRootEnv)
+	var doc map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		r.add("workspace", checkFail, manifestPath+" is not valid JSON: "+err.Error(), "idevstd init")
+		return
 	}
-	if loc.Legacy == "" || a.Getenv(route.ConfigEnv) != "" {
+	packName := manifestRulePackName(doc)
+	if packName == "" {
+		r.add("workspace", checkOK, manifestPath+" (no rule_pack)", "")
+		return
+	}
+	packsRoot, _, err := route.PacksRoot(a.Getenv, a.globalDir())
+	if err != nil {
+		r.add("workspace", checkFail, "rule_pack "+packName+": "+err.Error(), "idevstd pack update "+packName)
+		return
+	}
+	packDir := filepath.Join(packsRoot, packName)
+	if info, err := os.Stat(packDir); err != nil || !info.IsDir() {
+		r.add("workspace", checkFail, "rule pack "+packName+" is not installed at "+packDir, "idevstd pack update "+packName)
+		return
+	}
+	r.add("workspace", checkOK, manifestPath+" (rule_pack="+packName+")", "")
+}
+
+// manifestRulePackName extracts the pack name from either the current string
+// form or the legacy {name, release?, revision?} object form.
+func manifestRulePackName(doc map[string]json.RawMessage) string {
+	raw, ok := doc["rule_pack"]
+	if !ok || len(raw) == 0 {
+		return ""
+	}
+	var name string
+	if json.Unmarshal(raw, &name) == nil {
+		return strings.TrimSpace(name)
+	}
+	var obj struct {
+		Name string `json:"name"`
+	}
+	if json.Unmarshal(raw, &obj) == nil {
+		return strings.TrimSpace(obj.Name)
+	}
+	return ""
+}
+
+func (a *App) checkLegacyLocation(r *checkReport) {
+	loc, err := route.LocateConfig(a.Getenv, a.userHome())
+	if err != nil || loc.Legacy == "" || a.Getenv(route.ConfigEnv) != "" {
 		return
 	}
 	if info, statErr := os.Stat(loc.Legacy); statErr != nil || info.IsDir() {

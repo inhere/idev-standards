@@ -377,13 +377,6 @@ func TestConfigSkillsTargetsAndUnset(t *testing.T) {
 	}
 }
 
-func TestStubForUpdateCompilesAndReturnsError(t *testing.T) {
-	h := newHarness(t)
-	if code := h.app.Main([]string{"update"}); code != route.ExitError || h.errorCode(t) != "NOT_IMPLEMENTED" {
-		t.Fatalf("update stub: %d %s", code, h.stdout.String())
-	}
-}
-
 func TestScriptPathMappingIncludesPreflightAndHandoff(t *testing.T) {
 	root := filepath.Join("p", "root")
 	cases := map[string]string{
