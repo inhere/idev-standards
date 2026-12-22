@@ -74,18 +74,23 @@ class CodexWrapperTests(unittest.TestCase):
         assert evaluate(state, marker, cooldown_seconds=0, max_runs=2)["reason_code"] == "MAX_CONTINUATIONS"
 
 
-    def test_default_paths_and_legacy_fallback(self):
+    def test_default_paths_ignore_legacy(self):
         tmp_path = self.tmp_path
         os.chdir(tmp_path)
         for k in ("IDEV_SUPMODE_STATE_FILE", "IDEV_SUPMODE_COOLDOWN_FILE"):
             os.environ.pop(k, None)
-        legacy = tmp_path / ".codex/supmode/state.json"; legacy.parent.mkdir(parents=True)
-        legacy.write_text(json.dumps(running_state()))
+        for rel in (".codex/supmode/state.json", ".claude/supmode/state.json"):
+            legacy = tmp_path / rel; legacy.parent.mkdir(parents=True)
+            legacy.write_text(json.dumps(running_state()))
+        assert evaluate(cooldown_seconds=0)["reason_code"] == "INVALID_STATE"
+        new = tmp_path / ".idevstd/supmode/state.json"; new.parent.mkdir(parents=True)
+        new.write_text(json.dumps(running_state()))
         r = evaluate(cooldown_seconds=0)
-        assert r["state_source"] == "legacy" and r["state_file"].endswith(".codex/supmode/state.json")
+        assert r["state_source"] == "default"
+        assert Path(r["state_file"]).as_posix().endswith(".idevstd/supmode/state.json")
         rec = json.loads((tmp_path / ".idevstd/supmode/continuation.json").read_text())
         assert rec["count"] == 1 and rec["agent"] == "codex" and rec["schema_version"] == "1"
-        new = tmp_path / ".idevstd/supmode/state.json"; new.write_text(json.dumps(running_state("T9")))
+        new.write_text(json.dumps(running_state("T9")))
         r = evaluate(cooldown_seconds=0)
         assert r["state_source"] == "default" and r["next_task"]["id"] == "T9"
         assert json.loads((tmp_path / ".idevstd/supmode/continuation.json").read_text())["count"] == 2  # accumulates across a fingerprint change
@@ -101,13 +106,16 @@ class CodexWrapperTests(unittest.TestCase):
         assert r["state_source"] == "override" and cd.exists()
 
 
-    def test_camel_state_flags_deprecated_casing(self):
+    def test_camel_state_fails_closed(self):
         tmp_path = self.tmp_path
         s = {"schemaVersion": "1", "active": True, "status": "running", "executionRequest": "CONTINUE",
              "executionMode": "DIRECT_CONTINUOUS", "nextTaskId": "T1", "completedTasks": [],
              "inFlightTasks": [], "blocked": False, "waitingForUser": False, "allTasksComplete": False}
         state = tmp_path / "s.json"; state.write_text(json.dumps(s))
-        assert evaluate(state, tmp_path / "m.json", cooldown_seconds=0)["deprecated_casing"] is True
+        result = evaluate(state, tmp_path / "m.json", cooldown_seconds=0)
+        assert result["decision"] == "STOP"
+        assert result["reason_code"] == "INVALID_STATE"
+        assert "deprecated_casing" not in result
 
 
 if __name__ == "__main__":

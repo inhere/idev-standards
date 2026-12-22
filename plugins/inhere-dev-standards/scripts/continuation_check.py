@@ -10,31 +10,24 @@ import argparse, hashlib, json, os, pathlib, sys, tempfile, time
 MODES = {"SUPERVISED_DELEGATION", "DIRECT_CONTINUOUS"}
 STATUSES = {"running", "blocked", "complete", "failed_terminal"}
 CONTINUOUS_REQUESTS = {"CONTINUE_UNTIL_PLAN_COMPLETE", "CONTINUE_UNTIL_COMPLETE", "CONTINUE"}
-# (snake_case, camelCase alias, accepted types); order is the contract's field order.
+# (field, accepted types); order is the contract's field order.
 REQUIRED = (
-    ("schema_version", "schemaVersion", (str,)),
-    ("active", None, (bool,)),
-    ("status", None, (str,)),
-    ("execution_request", "executionRequest", (str,)),
-    ("execution_mode", "executionMode", (str,)),
-    ("next_task_id", "nextTaskId", (str, type(None))),
-    ("completed_tasks", "completedTasks", (list,)),
-    ("in_flight_tasks", "inFlightTasks", (list,)),
-    ("blocked", None, (bool,)),
-    ("waiting_for_user", "waitingForUser", (bool,)),
-    ("all_tasks_complete", "allTasksComplete", (bool,)),
+    ("schema_version", (str,)),
+    ("active", (bool,)),
+    ("status", (str,)),
+    ("execution_request", (str,)),
+    ("execution_mode", (str,)),
+    ("next_task_id", (str, type(None))),
+    ("completed_tasks", (list,)),
+    ("in_flight_tasks", (list,)),
+    ("blocked", (bool,)),
+    ("waiting_for_user", (bool,)),
+    ("all_tasks_complete", (bool,)),
 )
-_MISSING = object()
 
 DEFAULT_STATE = ".idevstd/supmode/state.json"
-LEGACY_STATES = (".claude/supmode/state.json", ".codex/supmode/state.json")
 DEFAULT_COOLDOWN = ".idevstd/supmode/continuation.json"
 COOLDOWN_SCHEMA_VERSION = "1"
-
-def _get(s, snake, camel=None, default=_MISSING):
-    if snake in s: return s[snake]
-    if camel and camel in s: return s[camel]
-    return default
 
 def _stop(code, message, mode=None):
     result = {"decision": "STOP", "reason_code": code, "next_task": None,
@@ -42,29 +35,17 @@ def _stop(code, message, mode=None):
     if mode is not None: result["execution_mode"] = mode
     return result
 
-def _uses_camel(state):
-    """True when any known field is supplied only through its deprecated camelCase alias."""
-    names = [(snake, camel) for snake, camel, _t in REQUIRED] + [
-        ("next_task_title", "nextTaskTitle"), ("last_task", "lastTask")]
-    return any(camel and snake not in state and camel in state for snake, camel in names)
-
 def check(state):
-    result = _decide(state)
-    if isinstance(state, dict) and _uses_camel(state):
-        result["deprecated_casing"] = True
-    return result
-
-def _decide(state):
     if not isinstance(state, dict):
         return _stop("INVALID_STATE", "State must be a JSON object")
     f = {}
-    for snake, camel, types in REQUIRED:
-        value = _get(state, snake, camel)
-        if value is _MISSING:
-            return _stop("INVALID_STATE", f"Required state field {snake} is missing")
+    for field, types in REQUIRED:
+        if field not in state:
+            return _stop("INVALID_STATE", f"Required state field {field} is missing")
+        value = state[field]
         if not isinstance(value, types):
-            return _stop("INVALID_STATE", f"State field {snake} has an invalid type")
-        f[snake] = value
+            return _stop("INVALID_STATE", f"State field {field} has an invalid type")
+        f[field] = value
     mode = f["execution_mode"].upper()
     if mode not in MODES:
         return _stop("INVALID_STATE", "execution_mode must be SUPERVISED_DELEGATION or DIRECT_CONTINUOUS")
@@ -85,14 +66,14 @@ def _decide(state):
         return _stop("ALL_TASKS_COMPLETE", "All tasks are complete", mode)
     if f["in_flight_tasks"]:
         return _stop("IN_FLIGHT_TASKS", "Worker tasks are still in flight", mode)
-    last = _get(state, "last_task", "lastTask", None)
+    last = state.get("last_task")
     if isinstance(last, dict) and last.get("status") in {"completed", "done"}:
         if not all(last.get(k) is True for k in ("accepted", "progress_written", "commit_recorded")):
             return _stop("LAST_TASK_NOT_CLOSED", "Last task closure evidence is incomplete", mode)
     tid = f["next_task_id"]
     if not tid:
         return _stop("ALL_TASKS_COMPLETE", "No next task is available", mode)
-    title = _get(state, "next_task_title", "nextTaskTitle", None)
+    title = state.get("next_task_title")
     action = ("READ_STATE_AND_DISPATCH_NEXT_TASK" if mode == "SUPERVISED_DELEGATION"
               else "READ_STATE_AND_EXECUTE_NEXT_TASK")
     return {"decision": "CONTINUE", "reason_code": "NEXT_TASK_AVAILABLE", "execution_mode": mode,
@@ -101,22 +82,15 @@ def _decide(state):
             "message": f"CONTINUE_REMINDER: next task {tid} is available"}
 
 def resolve_state_path(workspace=None, override=None):
-    """Return (path, source). source: "override" | "default" | "legacy".
+    """Return (path, source). source: "override" | "default".
 
-    ``override`` (or IDEV_SUPMODE_STATE_FILE) wins. Otherwise the default
-    ``<workspace>/.idevstd/supmode/state.json`` is used; if it does not exist the
-    legacy locations are tried read-only. When nothing exists the default is returned.
+    ``override`` (or IDEV_SUPMODE_STATE_FILE) wins. Otherwise the canonical
+    ``<workspace>/.idevstd/supmode/state.json`` is returned.
     """
     chosen = override or os.environ.get("IDEV_SUPMODE_STATE_FILE")
     if chosen:
         return pathlib.Path(chosen), "override"
-    ws = pathlib.Path(workspace or ".")
-    default = ws / DEFAULT_STATE
-    if not default.exists():
-        for legacy in LEGACY_STATES:
-            if (ws / legacy).exists():
-                return ws / legacy, "legacy"
-    return default, "default"
+    return pathlib.Path(workspace or ".") / DEFAULT_STATE, "default"
 
 def cooldown_path(workspace=None):
     """Unified cooldown/count record path; IDEV_SUPMODE_COOLDOWN_FILE wins."""
@@ -151,11 +125,11 @@ def carried_count(previous, now, window=None):
     return count if now - last <= window else 0
 
 def state_fingerprint(state):
-    """Stable sha256 over next_task_id, completed_tasks and last_task (either casing)."""
+    """Stable sha256 over next_task_id, completed_tasks and last_task."""
     s = state if isinstance(state, dict) else {}
-    norm = {"next_task_id": _get(s, "next_task_id", "nextTaskId", None),
-            "completed_tasks": _get(s, "completed_tasks", "completedTasks", None),
-            "last_task": _get(s, "last_task", "lastTask", None)}
+    norm = {"next_task_id": s.get("next_task_id"),
+            "completed_tasks": s.get("completed_tasks"),
+            "last_task": s.get("last_task")}
     raw = json.dumps(norm, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 

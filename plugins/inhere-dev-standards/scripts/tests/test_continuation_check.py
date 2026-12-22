@@ -17,11 +17,14 @@ class ContinuationCheckTests(unittest.TestCase):
     def test_next_task_continue(self):
         r = check(base()); assert r["decision"] == "CONTINUE"; assert r["reason_code"] == "NEXT_TASK_AVAILABLE"
 
-    def test_camel_case_compatibility(self):
+    def test_camel_case_fails_closed(self):
         s = {"schemaVersion": "1", "active": True, "status": "running", "executionRequest": "continue",
              "executionMode": "DIRECT_CONTINUOUS", "nextTaskId": "T1", "nextTaskTitle": "x", "completedTasks": [],
              "inFlightTasks": [], "blocked": False, "waitingForUser": False, "allTasksComplete": False}
-        assert check(s)["decision"] == "CONTINUE"
+        result = check(s)
+        assert result["decision"] == "STOP"
+        assert result["reason_code"] == "INVALID_STATE"
+        assert "deprecated_casing" not in result
 
     def test_execution_mode_is_returned_and_changes_action(self):
         assert check(base())["execution_mode"] == "SUPERVISED_DELEGATION"
@@ -35,9 +38,9 @@ class ContinuationCheckTests(unittest.TestCase):
         assert check(s)["reason_code"] == "INVALID_STATE"
 
     def test_every_required_field_missing_fails_closed(self):
-        for snake, _camel, _types in REQUIRED:
-            s = base(); del s[snake]
-            assert check(s)["reason_code"] == "INVALID_STATE", snake
+        for field, _types in REQUIRED:
+            s = base(); del s[field]
+            assert check(s)["reason_code"] == "INVALID_STATE", field
 
     def test_wrong_type_fails_closed(self):
         s = base(); s["blocked"] = "false"
@@ -71,7 +74,7 @@ class ContinuationCheckTests(unittest.TestCase):
         import json
         path.parent.mkdir(parents=True, exist_ok=True); path.write_text(json.dumps(data))
 
-    def test_state_path_default_legacy_and_override(self):
+    def test_state_path_default_and_override(self):
         from continuation_check import resolve_state_path
         with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ):
             os.environ.pop("IDEV_SUPMODE_STATE_FILE", None)
@@ -80,29 +83,20 @@ class ContinuationCheckTests(unittest.TestCase):
     def _state_path_checks(self, tmp_path, resolve_state_path):
         assert resolve_state_path(tmp_path) == (tmp_path / ".idevstd/supmode/state.json", "default")
         self._write(tmp_path / ".codex/supmode/state.json", base())
-        assert resolve_state_path(tmp_path) == (tmp_path / ".codex/supmode/state.json", "legacy")
         self._write(tmp_path / ".claude/supmode/state.json", base())
-        assert resolve_state_path(tmp_path)[0] == tmp_path / ".claude/supmode/state.json"
+        assert resolve_state_path(tmp_path) == (tmp_path / ".idevstd/supmode/state.json", "default")
         self._write(tmp_path / ".idevstd/supmode/state.json", base())
         assert resolve_state_path(tmp_path) == (tmp_path / ".idevstd/supmode/state.json", "default")
         os.environ["IDEV_SUPMODE_STATE_FILE"] = str(tmp_path / "x.json")
         assert resolve_state_path(tmp_path) == (tmp_path / "x.json", "override")
-        assert resolve_state_path(tmp_path, "/y.json")[0] == Path("/y.json")
-
-    def test_deprecated_casing_flag(self):
-        s = {"schemaVersion": "1", "active": True, "status": "running", "executionRequest": "continue",
-             "executionMode": "DIRECT_CONTINUOUS", "nextTaskId": "T1", "completedTasks": [],
-             "inFlightTasks": [], "blocked": False, "waitingForUser": False, "allTasksComplete": False}
-        assert check(s)["deprecated_casing"] is True
-        assert "deprecated_casing" not in check(base())
+        assert resolve_state_path(tmp_path, "/y.json") == (Path("/y.json"), "override")
 
     def test_cooldown_record_round_trip_and_fingerprint(self):
-        import json, tempfile
         from continuation_check import read_cooldown, write_cooldown, state_fingerprint
         a, b = base(), base()
         assert state_fingerprint(a) == state_fingerprint(b)
         camel = {"nextTaskId": "T2", "completedTasks": ["T1"]}
-        assert state_fingerprint(camel) == state_fingerprint(a)
+        assert state_fingerprint(camel) != state_fingerprint(a)
         b["next_task_id"] = "T3"
         assert state_fingerprint(a) != state_fingerprint(b)
         b = base(); b["next_task_title"] = "other"

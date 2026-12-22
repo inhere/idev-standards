@@ -446,6 +446,34 @@ def _validate_validation_receipt_v2(artifact: dict[str, object], now: str | None
     return errors
 
 
+def _same_plan_candidate(actual: object, expected: object) -> bool:
+    if not isinstance(actual, dict) or not isinstance(expected, dict):
+        return actual == expected
+    if set(actual) != set(expected):
+        return False
+    for key in actual:
+        if key == "git_root":
+            left, right = actual[key], expected[key]
+            if not isinstance(left, str) or not isinstance(right, str):
+                return False
+            left_path, right_path = Path(left), Path(right)
+            if (
+                left.startswith("<")
+                or right.startswith("<")
+                or not left_path.is_absolute()
+                or not right_path.is_absolute()
+            ):
+                if left != right:
+                    return False
+            elif not git_candidate_revision._same_path(
+                left_path.resolve(strict=False), right_path.resolve(strict=False)
+            ):
+                return False
+        elif actual[key] != expected[key]:
+            return False
+    return True
+
+
 def _validate_reliability_artifact_v2(
     artifact: dict[str, object],
     *,
@@ -465,7 +493,7 @@ def _validate_reliability_artifact_v2(
     errors.extend(candidate_errors)
     if expected_plan_candidate is None:
         errors.append("EXPECTED_PLAN_CANDIDATE_REQUIRED")
-    elif artifact.get("plan_candidate") != expected_plan_candidate:
+    elif not _same_plan_candidate(artifact.get("plan_candidate"), expected_plan_candidate):
         errors.append("PLAN_CANDIDATE_DRIFT")
     if expected_run_id is None:
         errors.append("EXPECTED_RUN_ID_REQUIRED")

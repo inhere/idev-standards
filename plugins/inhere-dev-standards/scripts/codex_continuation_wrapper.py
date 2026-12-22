@@ -21,7 +21,7 @@ from continuation_check import (carried_count, check, read_cooldown, resolve_coo
 
 
 def state_path(value=None):
-    """Explicit value, IDEV_SUPMODE_STATE_FILE, then .idevstd default with legacy fallback."""
+    """Explicit value, IDEV_SUPMODE_STATE_FILE, or .idevstd default."""
     return resolve_state_path(override=value)[0]
 
 

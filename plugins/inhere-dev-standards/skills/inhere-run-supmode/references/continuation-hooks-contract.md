@@ -59,11 +59,11 @@ Supervisor 在每个 task 完成后按固定顺序操作：
 3. 先写临时文件，再 rename 覆盖 state，一次性更新 `completed_tasks`、`next_task_id`、`last_task`；
 4. 结束本轮。
 
-hook 对 `next_task_id`、`completed_tasks`、`last_task` 三个字段（snake_case 与旧 camelCase 均识别）求 sha256 作为指纹，与上次提醒相同即 `NO_PROGRESS`；三者任一变化即算推进。先结束本轮、后写 state，hook 读到的仍是旧指纹，会被判 `NO_PROGRESS` 而停止。分多次写入三字段会让 hook 读到中间状态，因此用 rename 一次替换。
+hook 对 `next_task_id`、`completed_tasks`、`last_task` 三个字段求 sha256 作为指纹，与上次提醒相同即 `NO_PROGRESS`；三者任一变化即算推进。先结束本轮、后写 state，hook 读到的仍是旧指纹，会被判 `NO_PROGRESS` 而停止。分多次写入三字段会让 hook 读到中间状态，因此用 rename 一次替换。
 
 ## 兼容性
 
-状态文件默认 `<ws>/.idevstd/supmode/state.json`，Supervisor 只写该文件；`.claude/supmode/state.json` 与 `.codex/supmode/state.json` 仅作只读回退，保留到 1.4.0；`IDEV_SUPMODE_STATE_FILE` 可覆盖。续跑记录默认 `<ws>/.idevstd/supmode/continuation.json`（给定显式 state 文件时在其同目录），`IDEV_SUPMODE_COOLDOWN_FILE` 可覆盖。字段统一 snake_case；旧 camelCase 仍可读取，但检查结果带 `deprecated_casing: true`，2.0 移除。可选 state 字段 `max_continuations`（默认 8）。适配器不再因 `stop_hook_active=true` 直接放行，改由 `NO_PROGRESS` 与 `MAX_CONTINUATIONS` 约束同轮重复提醒。输出 `block` 且退出 0 才会让 Codex 续跑，退出 2 不续跑；`codex exec` 非交互模式不运行任何 hook，续跑只在交互会话生效。旧状态只要缺少新字段，必须 fail closed 或由显式迁移步骤补齐，不得静默推断“可继续”。两种模式都必须逐 task 验收、回写状态/进度并记录 commit；仅 SUPERVISED_DELEGATION 强制要求派发子 Agent。
+状态文件仅认 `<ws>/.idevstd/supmode/state.json`（`IDEV_SUPMODE_STATE_FILE` 或显式 override 可覆盖）；旧路径 `.claude/supmode/state.json` 与 `.codex/supmode/state.json` 回退已移除。续跑记录默认 `<ws>/.idevstd/supmode/continuation.json`（给定显式 state 文件时在其同目录），`IDEV_SUPMODE_COOLDOWN_FILE` 可覆盖。字段仅认规范 `snake_case`；旧 `camelCase` 别名与 `deprecated_casing` 标记已移除，缺少必需 `snake_case` 字段一律 fail closed 返回 `INVALID_STATE`。可选 state 字段 `max_continuations`（默认 8）。适配器不再因 `stop_hook_active=true` 直接放行，改由 `NO_PROGRESS` 与 `MAX_CONTINUATIONS` 约束同轮重复提醒。输出 `block` 且退出 0 才会让 Codex 续跑，退出 2 不续跑；`codex exec` 非交互模式不运行任何 hook，续跑只在交互会话生效。旧状态只要缺少新字段，必须 fail closed 或由显式迁移步骤补齐，不得静默推断“可继续”。两种模式都必须逐 task 验收、回写状态/进度并记录 commit；仅 SUPERVISED_DELEGATION 强制要求派发子 Agent。
 
 ## 验收矩阵
 

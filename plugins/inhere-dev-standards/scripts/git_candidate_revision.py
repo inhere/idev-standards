@@ -384,10 +384,20 @@ def _worktree_dirty(candidate: dict) -> bool:
         root = Path(git_root).resolve(strict=True)
     except (OSError, ValueError):
         return False
-    done = authority._run_raw(root, "status", "--porcelain", "--", subject_path)
-    if done is None:
+    done = authority._run_raw(root, "status", "--porcelain", "-z", "--", subject_path)
+    if done is None or done.returncode != 0:
         return False
-    return done.returncode == 0 and bool(done.stdout.strip())
+    entries = [entry for entry in done.stdout.split("\0") if entry]
+    if not entries:
+        return False
+    # The hermetic proof environment drops user/system gitconfig (including
+    # core.autocrlf on Windows). Confirm an unstaged-only modification is not
+    # solely a CRLF/LF conversion artifact before flagging the worktree dirty.
+    if os.name == "nt" and len(entries) == 1 and entries[0][:3] == " M ":
+        diff = authority._run_raw(root, "diff", "--quiet", "--ignore-cr-at-eol", "--", subject_path)
+        if diff is not None and diff.returncode == 0:
+            return False
+    return True
 
 
 def candidate_diagnostic(candidate: object, kinds: Iterable[str], plugin_root: str | Path) -> dict[str, object]:
