@@ -273,7 +273,8 @@ idevstd hooks uninstall --agent <a> [--yes] [--project]
 - 全局目录 `~/.idevstd`（`IDEV_STD_HOME` 覆盖；Windows 为 `%USERPROFILE%\.idevstd`）：`config.json`、`runtime/`、`packs/<name>/`、`cache/core.git`、`cache/packs/<name>.git`、`locks/`。
 - Runtime 根优先级：`--runtime-root` > `IDEV_STD_RUNTIME_ROOT` > 配置 `runtime_root` > `$IDEV_STD_HOME/runtime`；`which` 的 `runtime_root_source` 显示来源。二进制把解析结果以 `IDEV_STD_RUNTIME_ROOT` 与 `IDEV_STD_PACKS_ROOT` 注入它启动的子进程。
 - Packs 根优先级：`IDEV_STD_PACKS_ROOT` > `$IDEV_STD_HOME/packs`。
-- 配置文件位置：`IDEV_STD_CONFIG` > `$IDEV_STD_HOME/config.json`。允许的键：`runtime_root`、`python`、`core.source`、`packs.<name>.source`、`skills.targets`；未知键或类型错误报 `IDEV_STD_CONFIG_INVALID`。
+- 配置文件位置：`IDEV_STD_CONFIG` > `$IDEV_STD_HOME/config.json`。允许的键：`runtime_root`、`python`、`core.source`、`packs.<name>.source`、`skills.targets`、`skip_env_vars`；未知键或类型错误报 `IDEV_STD_CONFIG_INVALID`。
+- 委派子任务跳过加载：`IDEV_STD_SKIP=1`（或 `true`）或全局配置 `skip_env_vars` 中任一环境变量非空（如 `idevstd config set skip_env_vars=WORKER_JOB_ID`）时，`load` / `resolve` / `probe` 在 Go 层直接返回单行 JSON（`status: "SKIPPED"`）并退出 0，不启动 Python；`IDEV_STD_SKIP=0`（或 `false`）可覆盖 `skip_env_vars` 强制加载。`lint`、`check`、`script`、`validate`、`doctor` 等校验与管理命令不受影响。
 - `--workspace <path>`：默认当前目录；向上查找 `standards.json`。
 - `--standards-root <path>`：exact Plugin root，仅用于中央维护/诊断，原样透传给 runtime 脚本。
 - `IDEV_STD_PYTHON`（或配置键 `python`，环境变量优先）：显式指定解释器。

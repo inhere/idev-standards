@@ -132,7 +132,8 @@ idevstd (fixed PATH entrypoint, Go stdlib only)
 - **Path precedence**:
   - Runtime root: `--runtime-root` > `IDEV_STD_RUNTIME_ROOT` > `config.json` `runtime_root` > `$IDEV_STD_HOME/runtime`
   - Packs root: `IDEV_STD_PACKS_ROOT` > `$IDEV_STD_HOME/packs`
-  - Allowed config keys (strictly validated): `runtime_root`, `python`, `core.source`, `packs.<name>.source`, `skills.targets`
+  - Allowed config keys (strictly validated): `runtime_root`, `python`, `core.source`, `packs.<name>.source`, `skills.targets`, `skip_env_vars`
+  - Delegated-worker skip: when `IDEV_STD_SKIP=1` is set or any env var listed in `skip_env_vars` (e.g. `idevstd config set skip_env_vars=WORKER_JOB_ID`) is non-empty, `load` / `resolve` / `probe` short-circuit with `status: "SKIPPED"` (exit 0); `IDEV_STD_SKIP=0` overrides `skip_env_vars`, while `lint` / `check` / `script` always run.
 - **Intent-only workspaces**: `init` creates or updates `standards.json`, `workspace.md`, and exact managed blocks in `AGENTS.md` / `CLAUDE.md` while leaving bytes outside those blocks untouched.
 
 ### The 4 Scenario Skills

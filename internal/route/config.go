@@ -37,7 +37,19 @@ const CoreSourceKey = "core.source"
 // targets; in config.json it is stored as the array `skills.targets`.
 const SkillsTargetsKey = "skills.targets"
 
-var packSourceKeyRe = regexp.MustCompile(`^packs\.([a-z][a-z0-9-]*)\.source$`)
+// SkipEnv toggles skipping loader commands (`load`, `resolve`, `probe`).
+// `1`/`true` forces skip; `0`/`false` forces loading even when `skip_env_vars` matches.
+const SkipEnv = "IDEV_STD_SKIP"
+
+// SkipEnvVarsKey names the optional list of environment variable names whose
+// presence (non-empty value) skips loader commands (`load`, `resolve`, `probe`).
+// In config.json it is stored as the top-level string array `skip_env_vars`.
+const SkipEnvVarsKey = "skip_env_vars"
+
+var (
+	packSourceKeyRe = regexp.MustCompile(`^packs\.([a-z][a-z0-9-]*)\.source$`)
+	envVarNameRe    = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+)
 
 // PackSourceKey returns the flattened config key for a rule pack's Git URL.
 func PackSourceKey(name string) string { return "packs." + name + ".source" }
@@ -47,7 +59,7 @@ func IsConfigKey(key string) bool {
 	if _, ok := ConfigKeys[key]; ok {
 		return true
 	}
-	return key == CoreSourceKey || key == SkillsTargetsKey || packSourceKeyRe.MatchString(key)
+	return key == CoreSourceKey || key == SkillsTargetsKey || key == SkipEnvVarsKey || packSourceKeyRe.MatchString(key)
 }
 
 // Home returns the global idevstd directory: IDEV_STD_HOME, else ~/.idevstd.
@@ -170,6 +182,23 @@ func LoadConfig(path string) (map[string]string, error) {
 				}
 				values[SkillsTargetsKey] = strings.Join(clean, ",")
 			}
+		case SkipEnvVarsKey:
+			var names []string
+			if err := json.Unmarshal(value, &names); err != nil {
+				return nil, invalid("skip_env_vars must be an array of strings: %v", err)
+			}
+			if len(names) == 0 {
+				return nil, invalid("skip_env_vars must not be empty")
+			}
+			clean := make([]string, 0, len(names))
+			for _, name := range names {
+				name = strings.TrimSpace(name)
+				if !envVarNameRe.MatchString(name) {
+					return nil, invalid("skip_env_vars contains invalid env var name %q", name)
+				}
+				clean = append(clean, name)
+			}
+			values[SkipEnvVarsKey] = strings.Join(clean, ",")
 		default:
 			if _, ok := ConfigKeys[key]; !ok {
 				return nil, invalid("unknown key %q", key)
@@ -204,8 +233,12 @@ func SaveConfig(path string, values map[string]string) error {
 		case k == CoreSourceKey:
 			doc["core"] = map[string]string{"source": v}
 		case k == SkillsTargetsKey:
-			if targets := splitSkillTargets(v); len(targets) > 0 {
+			if targets := splitList(v); len(targets) > 0 {
 				doc["skills"] = map[string][]string{"targets": targets}
+			}
+		case k == SkipEnvVarsKey:
+			if vars := splitList(v); len(vars) > 0 {
+				doc[SkipEnvVarsKey] = vars
 			}
 		case packSourceKeyRe.MatchString(k):
 			name := packSourceKeyRe.FindStringSubmatch(k)[1]
@@ -230,21 +263,64 @@ func SaveConfig(path string, values map[string]string) error {
 // SkillTargets returns the configured Agent skill targets ordered as written,
 // without empty entries or duplicates.
 func SkillTargets(values map[string]string) []string {
-	return splitSkillTargets(values[SkillsTargetsKey])
+	return splitList(values[SkillsTargetsKey])
 }
 
-func splitSkillTargets(raw string) []string {
-	var targets []string
+// SkipEnvVars returns the configured environment variable names that trigger
+// skipping loader commands, ordered as written without empty entries or duplicates.
+func SkipEnvVars(values map[string]string) []string {
+	return splitList(values[SkipEnvVarsKey])
+}
+
+// EvaluateSkipEnv checks only IDEV_STD_SKIP without consulting config.
+// decided is true when IDEV_STD_SKIP explicitly forces skip (skip=true) or
+// explicitly forces loading (skip=false).
+func EvaluateSkipEnv(getenv func(string) string) (decided bool, skip bool, reason string) {
+	if getenv == nil {
+		return false, false, ""
+	}
+	raw := strings.TrimSpace(getenv(SkipEnv))
+	switch strings.ToLower(raw) {
+	case "0", "false", "no", "off":
+		return true, false, ""
+	case "1", "true", "yes", "on":
+		return true, true, SkipEnv + "=" + raw
+	default:
+		return false, false, ""
+	}
+}
+
+// EvaluateSkip reports whether loader commands (`load`, `resolve`, `probe`)
+// should be skipped for the current process environment and global config.
+// Precedence: IDEV_STD_SKIP=0/false (force load) > IDEV_STD_SKIP=1/true (skip) >
+// any non-empty env var listed in config `skip_env_vars`.
+func EvaluateSkip(getenv func(string) string, config map[string]string) (bool, string) {
+	if decided, skip, reason := EvaluateSkipEnv(getenv); decided {
+		return skip, reason
+	}
+	if getenv == nil {
+		return false, ""
+	}
+	for _, name := range SkipEnvVars(config) {
+		if strings.TrimSpace(getenv(name)) != "" {
+			return true, "env:" + name
+		}
+	}
+	return false, ""
+}
+
+func splitList(raw string) []string {
+	var items []string
 	seen := map[string]bool{}
 	for _, part := range strings.Split(raw, ",") {
-		target := strings.TrimSpace(part)
-		if target == "" || seen[target] {
+		item := strings.TrimSpace(part)
+		if item == "" || seen[item] {
 			continue
 		}
-		seen[target] = true
-		targets = append(targets, target)
+		seen[item] = true
+		items = append(items, item)
 	}
-	return targets
+	return items
 }
 
 // PackNames lists the pack names registered in the config, sorted.
@@ -263,7 +339,7 @@ func PackNames(values map[string]string) []string {
 func ValidateConfigValue(key, value string) error {
 	if !IsConfigKey(key) {
 		return newError(CodeConfigInvalid,
-			"unknown config key %q (allowed: runtime_root, python, core.source, packs.<name>.source, skills.targets)", key)
+			"unknown config key %q (allowed: runtime_root, python, core.source, packs.<name>.source, skills.targets, skip_env_vars)", key)
 	}
 	if value == "" {
 		return newError(CodeConfigInvalid, "config value for %s must not be empty", key)
@@ -278,6 +354,14 @@ func ValidateConfigValue(key, value string) error {
 			if strings.TrimSpace(part) == "" {
 				return newError(CodeConfigInvalid,
 					"skills.targets must be a comma-separated list of non-empty targets: %q", value)
+			}
+		}
+	case SkipEnvVarsKey:
+		for _, part := range strings.Split(value, ",") {
+			name := strings.TrimSpace(part)
+			if !envVarNameRe.MatchString(name) {
+				return newError(CodeConfigInvalid,
+					"skip_env_vars must be a comma-separated list of valid env var names: %q", value)
 			}
 		}
 	}

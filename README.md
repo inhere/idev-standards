@@ -132,7 +132,8 @@ idevstd（PATH 固定入口，Go，零外部依赖）
 - **路径优先级**：
   - Runtime 根：`--runtime-root` > `IDEV_STD_RUNTIME_ROOT` > `config.json` 的 `runtime_root` > `$IDEV_STD_HOME/runtime`
   - Packs 根：`IDEV_STD_PACKS_ROOT` > `$IDEV_STD_HOME/packs`
-  - 配置键（严格校验未知键）：`runtime_root`、`python`、`core.source`、`packs.<name>.source`、`skills.targets`
+  - 配置键（严格校验未知键）：`runtime_root`、`python`、`core.source`、`packs.<name>.source`、`skills.targets`、`skip_env_vars`
+  - 委派任务跳过加载：设置 `IDEV_STD_SKIP=1` 或在全局配置登记 `skip_env_vars`（如 `idevstd config set skip_env_vars=WORKER_JOB_ID`）时，`load` / `resolve` / `probe` 直接返回 `status: "SKIPPED"`（退出 0）；`IDEV_STD_SKIP=0` 可覆盖强制加载，`lint` / `check` / `script` 不受影响。
 - **工作区只声明意图**：`init` 创建或更新 `standards.json`、`workspace.md` 以及 `AGENTS.md` / `CLAUDE.md` 中精确的 IDEV-STD 受管块，受管块外字节保持不变。
 
 ### 4 个场景化 Skills

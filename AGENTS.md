@@ -109,7 +109,7 @@ source checkout
 <!-- BEGIN INHERE DEV STANDARDS v:1 -->
 ## Central Development Standards
 
-Before workspace work (local read-only lookups excepted), load the canonical `inhere-load-standards` Skill and follow it. It gives the exact semantic delivery command, task choice, and when to read more.
+Before workspace work (read-only lookups or `IDEV_STD_SKIP=1` / `SKIPPED` excepted), load the canonical `inhere-load-standards` Skill and follow it for semantic delivery and task choice.
 
 1. Workspace rules need `BOUND`. Unbound gives the baseline. Broken must fail closed.
 2. Verify the payload hash. After a partial read, keep no resident id (no downgrade).

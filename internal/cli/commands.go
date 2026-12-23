@@ -23,6 +23,12 @@ var loaderCommands = map[string]bool{
 	"validate": true, "render": true, "audit": true, "doctor": true,
 }
 
+// Only read-side standards loading commands are skippable via IDEV_STD_SKIP or
+// config `skip_env_vars`; validation/lint/doctor/management commands still run.
+var skippableLoaderCommands = map[string]bool{
+	"probe": true, "resolve": true, "load": true,
+}
+
 // Tracked Plugin scripts reachable through `script <name>`; the
 // name -> Plugin-root-relative path mapping lives in route.ScriptPaths.
 var scriptWhitelist = route.ScriptPaths
@@ -263,11 +269,37 @@ func (a *App) execTarget(p *plan, script string, args []string) int {
 }
 
 func (a *App) loader(cmd string, o options) (int, error) {
+	if skippableLoaderCommands[cmd] {
+		skip, reason, err := a.shouldSkipLoader()
+		if err != nil {
+			return 0, err
+		}
+		if skip {
+			return 0, writeJSON(a.Stdout, map[string]any{
+				"command": cmd,
+				"status":  "SKIPPED",
+				"reason":  reason,
+				"message": "Standards loading skipped; follow the delegated task instructions directly.",
+			})
+		}
+	}
 	p, err := a.plan(cmd, o)
 	if err != nil {
 		return 0, err
 	}
 	return a.execTarget(p, route.ResolverPath(p.pluginRoot), append([]string{cmd}, stripRuntimeFlags(o.rest)...)), nil
+}
+
+func (a *App) shouldSkipLoader() (bool, string, error) {
+	if decided, skip, reason := route.EvaluateSkipEnv(a.Getenv); decided {
+		return skip, reason, nil
+	}
+	_, config, err := a.loadConfig()
+	if err != nil {
+		return false, "", err
+	}
+	skip, reason := route.EvaluateSkip(a.Getenv, config)
+	return skip, reason, nil
 }
 
 // script runs one whitelisted tracked Plugin script. Routing flags are only
@@ -375,6 +407,13 @@ func (a *App) which(o options) (int, error) {
 		"python":              p.python,
 		"resolver":            route.ResolverPath(p.pluginRoot),
 		"embedded_release":    embeddedRelease(a),
+	}
+	if vars := route.SkipEnvVars(p.config); len(vars) > 0 {
+		report["skip_env_vars"] = vars
+	}
+	if skip, reason := route.EvaluateSkip(a.Getenv, p.config); skip {
+		report["skip_active"] = true
+		report["skip_reason"] = reason
 	}
 	return 0, writeJSON(a.Stdout, report)
 }
@@ -561,11 +600,11 @@ Other subcommands:
                                  manage git pre-commit and commit-msg hooks running idevstd lint
   config set KEY=VALUE | get KEY | unset KEY | list | path
                                  global config at ~/.idevstd/config.json (keys: runtime_root, python,
-                                 core.source, packs.<name>.source, skills.targets)
+                                 core.source, packs.<name>.source, skills.targets, skip_env_vars)
 
 Routing flags may appear anywhere: --workspace <dir>  --runtime-root <dir>  --standards-root <plugin-root>
 Runtime root: --runtime-root > IDEV_STD_RUNTIME_ROOT > config runtime_root > ~/.idevstd/runtime
 Packs root: IDEV_STD_PACKS_ROOT > ~/.idevstd/packs
-Environment: IDEV_STD_HOME (default ~/.idevstd), IDEV_STD_RUNTIME_ROOT, IDEV_STD_PACKS_ROOT, IDEV_STD_PYTHON, IDEV_STD_CONFIG, IDEV_STD_TRACE=1
+Environment: IDEV_STD_HOME (default ~/.idevstd), IDEV_STD_RUNTIME_ROOT, IDEV_STD_PACKS_ROOT, IDEV_STD_PYTHON, IDEV_STD_CONFIG, IDEV_STD_SKIP, IDEV_STD_TRACE=1
 `)
 }

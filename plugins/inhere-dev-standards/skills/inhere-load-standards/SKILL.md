@@ -9,7 +9,7 @@ description: 强制：工作区可见 standards.json 时，本 Skill 须在回�
 
 ## 强制首次加载
 
-免加载：本机离线、不涉秘密的只读命令或读文件；需分析/建议/判断、涉秘密/远程或改动前须加载。
+免加载：本机离线、不涉秘密的只读命令或读文件；或已设 `IDEV_STD_SKIP=1` / `idevstd load` 返回 `status=SKIPPED`（如委派子任务命中全局 `skip_env_vars`）时直接跳过并遵循当前任务指令，不重试。其余需分析/建议/判断、涉秘密/远程或改动前须加载。
 
 1. 直接运行 `idevstd load --delivery semantic --agent <universal|claude> --consumer-mode --thinking-mode rigorous --accept-delta --task <class>`（可重复；改动前加 `--mutating`），receipt `binding_status` 即绑定结论（probe 仅 init/诊断/supmode）；各最多一次，`--help` 只用于参数报错；未绑定交付基线并标注，broken 或 strict 错误即停。
 2. task 取最少：讨论/问答 `explain`；按实际工作选 `diagnose`/`bugfix`/`implement`/`test`/`git`；只有写设计/计划/评审文档才选 `design`/`plan`/`review`；拒绝自然语言 task 和伪装只读的 mutation。

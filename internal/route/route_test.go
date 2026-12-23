@@ -171,6 +171,7 @@ func TestConfigFile(t *testing.T) {
 		CoreSourceKey:            "https://example.invalid/core.git",
 		PackSourceKey("company"): "git@example.invalid:g/rules.git",
 		SkillsTargetsKey:         "agents,claude,codex",
+		SkipEnvVarsKey:           "WORKER_JOB_ID,CI_SUBAGENT",
 	}
 	if err := SaveConfig(path, want); err != nil {
 		t.Fatal(err)
@@ -182,13 +183,17 @@ func TestConfigFile(t *testing.T) {
 		Skills struct {
 			Targets []string `json:"targets"`
 		} `json:"skills"`
-		RuntimeRoot string `json:"runtime_root"`
+		SkipEnvVars []string `json:"skip_env_vars"`
+		RuntimeRoot string   `json:"runtime_root"`
 	}
 	if err := json.Unmarshal(raw, &doc); err != nil || doc.Packs == nil || doc.Core == nil || doc.RuntimeRoot != "/r" {
 		t.Fatalf("config must be nested JSON: %v %s", err, raw)
 	}
 	if strings.Join(doc.Skills.Targets, ",") != "agents,claude,codex" {
 		t.Fatalf("skills.targets must be a JSON array: %s", raw)
+	}
+	if strings.Join(doc.SkipEnvVars, ",") != "WORKER_JOB_ID,CI_SUBAGENT" {
+		t.Fatalf("skip_env_vars must be a JSON array: %s", raw)
 	}
 	values, err = LoadConfig(path)
 	if err != nil || len(values) != len(want) {
@@ -230,6 +235,11 @@ func TestConfigFile(t *testing.T) {
 		"skills targets empty":    `{"skills": {"targets": []}}`,
 		"skills targets blank":    `{"skills": {"targets": ["agents", " "]}}`,
 		"skills non-string entry": `{"skills": {"targets": ["agents", 1]}}`,
+		"skip_env_vars not list":  `{"skip_env_vars": "WORKER_JOB_ID"}`,
+		"skip_env_vars empty":     `{"skip_env_vars": []}`,
+		"skip_env_vars blank":     `{"skip_env_vars": ["WORKER_JOB_ID", " "]}`,
+		"skip_env_vars bad name":  `{"skip_env_vars": ["BAD-NAME"]}`,
+		"skip_env_vars digits":    `{"skip_env_vars": ["1JOB"]}`,
 	} {
 		os.WriteFile(path, []byte(body), 0o644)
 		if _, err := LoadConfig(path); codeOf(t, err) != CodeConfigInvalid {
@@ -250,6 +260,15 @@ func TestConfigFile(t *testing.T) {
 	}
 	if err := ValidateConfigValue(SkillsTargetsKey, " agents , claude "); err != nil {
 		t.Fatalf("skills.targets list must be accepted: %v", err)
+	}
+	if err := ValidateConfigValue(SkipEnvVarsKey, "WORKER_JOB_ID,,OTHER"); codeOf(t, err) != CodeConfigInvalid {
+		t.Fatal("skip_env_vars with an empty entry must be rejected")
+	}
+	if err := ValidateConfigValue(SkipEnvVarsKey, "BAD-VAR"); codeOf(t, err) != CodeConfigInvalid {
+		t.Fatal("skip_env_vars with an invalid env var name must be rejected")
+	}
+	if err := ValidateConfigValue(SkipEnvVarsKey, " WORKER_JOB_ID , _JOB_2 "); err != nil {
+		t.Fatalf("skip_env_vars list must be accepted: %v", err)
 	}
 	if err := ValidateConfigValue("nope", "/x"); codeOf(t, err) != CodeConfigInvalid {
 		t.Fatal("unknown key must be rejected")
@@ -295,6 +314,32 @@ func TestScriptPaths(t *testing.T) {
 	}
 	if got := PluginScriptPath(pluginRoot, "custom"); got != filepath.Join(pluginRoot, PluginScriptsRel, "custom.py") {
 		t.Fatalf("fallback script path: %s", got)
+	}
+}
+
+func TestEvaluateSkipPrecedence(t *testing.T) {
+	cfg := map[string]string{SkipEnvVarsKey: "JOB_A,JOB_B"}
+
+	if skip, reason := EvaluateSkip(env(nil), cfg); skip || reason != "" {
+		t.Fatalf("unset env must not skip: %v %q", skip, reason)
+	}
+	if skip, reason := EvaluateSkip(env(map[string]string{"JOB_B": "42"}), cfg); !skip || reason != "env:JOB_B" {
+		t.Fatalf("matching skip_env_vars must skip: %v %q", skip, reason)
+	}
+	if skip, reason := EvaluateSkip(env(map[string]string{"JOB_B": "   "}), cfg); skip || reason != "" {
+		t.Fatalf("whitespace-only env var must not skip: %v %q", skip, reason)
+	}
+	if skip, reason := EvaluateSkip(env(map[string]string{SkipEnv: "1"}), nil); !skip || reason != "IDEV_STD_SKIP=1" {
+		t.Fatalf("IDEV_STD_SKIP=1 must skip: %v %q", skip, reason)
+	}
+	if skip, reason := EvaluateSkip(env(map[string]string{SkipEnv: "true"}), nil); !skip || reason != "IDEV_STD_SKIP=true" {
+		t.Fatalf("IDEV_STD_SKIP=true must skip: %v %q", skip, reason)
+	}
+	if skip, reason := EvaluateSkip(env(map[string]string{SkipEnv: "0", "JOB_A": "1"}), cfg); skip || reason != "" {
+		t.Fatalf("IDEV_STD_SKIP=0 must override skip_env_vars: %v %q", skip, reason)
+	}
+	if skip, reason := EvaluateSkip(env(map[string]string{SkipEnv: "false", "JOB_A": "1"}), cfg); skip || reason != "" {
+		t.Fatalf("IDEV_STD_SKIP=false must override skip_env_vars: %v %q", skip, reason)
 	}
 }
 

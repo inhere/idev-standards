@@ -391,3 +391,99 @@ func TestScriptPathMappingIncludesPreflightAndHandoff(t *testing.T) {
 		}
 	}
 }
+
+func TestConfigSkipEnvVarsAndLoaderSkip(t *testing.T) {
+	h := newHarness(t)
+	if code := h.app.Main([]string{"config", "set", "skip_env_vars=WORKER_JOB_ID,EXTRA_JOB_ID"}); code != 0 {
+		t.Fatalf("config set skip_env_vars: %d %s", code, h.stdout.String())
+	}
+	h.stdout.Reset()
+	if code := h.app.Main([]string{"config", "get", "skip_env_vars"}); code != 0 || strings.TrimSpace(h.stdout.String()) != "WORKER_JOB_ID,EXTRA_JOB_ID" {
+		t.Fatalf("config get skip_env_vars: %d %q", code, h.stdout.String())
+	}
+
+	envMap := map[string]string{
+		route.RuntimeRootEnv: h.runtimeRoot,
+		route.PacksRootEnv:   h.packsRoot,
+		"WORKER_JOB_ID":      "job-123",
+	}
+	h.app.Getenv = func(k string) string { return envMap[k] }
+
+	// load, resolve, and probe short-circuit without spawning Python.
+	for _, cmd := range []string{"load", "resolve", "probe"} {
+		h.stdout.Reset()
+		h.execs = nil
+		if code := h.app.Main([]string{cmd, "--workspace", h.ws}); code != 0 {
+			t.Fatalf("%s must exit 0 when skipped, got %d %s", cmd, code, h.stdout.String())
+		}
+		if len(h.execs) != 0 {
+			t.Fatalf("%s must not exec Python when skipped: %v", cmd, h.execs)
+		}
+		var receipt map[string]any
+		if err := json.Unmarshal(h.stdout.Bytes(), &receipt); err != nil {
+			t.Fatalf("%s skipped output must be JSON: %v %q", cmd, err, h.stdout.String())
+		}
+		if receipt["command"] != cmd || receipt["status"] != "SKIPPED" || receipt["reason"] != "env:WORKER_JOB_ID" {
+			t.Fatalf("%s unexpected skip receipt: %v", cmd, receipt)
+		}
+	}
+
+	// which surfaces skip_env_vars and active skip status without skipping itself.
+	h.stdout.Reset()
+	if code := h.app.Main([]string{"which"}); code != 0 {
+		t.Fatalf("which exit %d %s", code, h.stdout.String())
+	}
+	var whichReport map[string]any
+	if err := json.Unmarshal(h.stdout.Bytes(), &whichReport); err != nil {
+		t.Fatalf("which json: %v", err)
+	}
+	if whichReport["skip_active"] != true || whichReport["skip_reason"] != "env:WORKER_JOB_ID" {
+		t.Fatalf("which must report active skip: %v", whichReport)
+	}
+
+	// Non-skippable loader/validation/lint commands must still execute normally.
+	script := route.PluginScriptPath(h.pluginRoot(), "rule_lint")
+	os.WriteFile(script, []byte("#"), 0o644)
+	for _, args := range [][]string{
+		{"validate", "--workspace", h.ws},
+		{"render", "--workspace", h.ws},
+		{"audit", "--workspace", h.ws},
+		{"doctor", "--workspace", h.ws},
+		{"lint", "--staged"},
+		{"script", "validate_document", "--help"},
+	} {
+		h.stdout.Reset()
+		h.execs = nil
+		if code := h.app.Main(args); code != 0 {
+			t.Fatalf("%v must not be skipped, exit %d %s", args, code, h.stdout.String())
+		}
+		if len(h.execs) != 1 {
+			t.Fatalf("%v must exec target script even when skip_env_vars matches", args)
+		}
+	}
+
+	// IDEV_STD_SKIP=0 overrides skip_env_vars and forces normal execution.
+	envMap[route.SkipEnv] = "0"
+	h.stdout.Reset()
+	h.execs = nil
+	if code := h.app.Main([]string{"load", "--task", "implement", "--workspace", h.ws}); code != 0 {
+		t.Fatalf("IDEV_STD_SKIP=0 load exit %d %s", code, h.stdout.String())
+	}
+	if len(h.execs) != 1 {
+		t.Fatalf("IDEV_STD_SKIP=0 must override skip_env_vars and exec resolver")
+	}
+
+	// IDEV_STD_SKIP=1 skips immediately even without a runtime or Python installed.
+	delete(envMap, "WORKER_JOB_ID")
+	envMap[route.SkipEnv] = "1"
+	h.app.LookPath = func(string) (string, error) { return "", errors.New("nf") }
+	os.Remove(route.ResolverPath(h.pluginRoot()))
+	h.stdout.Reset()
+	h.execs = nil
+	if code := h.app.Main([]string{"load", "--workspace", h.ws}); code != 0 {
+		t.Fatalf("IDEV_STD_SKIP=1 must exit 0 without runtime/python: %d %s", code, h.stdout.String())
+	}
+	if len(h.execs) != 0 || !strings.Contains(h.stdout.String(), `"reason":"IDEV_STD_SKIP=1"`) {
+		t.Fatalf("unexpected IDEV_STD_SKIP=1 output: %s", h.stdout.String())
+	}
+}

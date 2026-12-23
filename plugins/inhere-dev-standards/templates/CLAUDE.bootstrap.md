@@ -7,4 +7,5 @@
 4. Before every mutating stage, call `idevstd resolve --response verify` with the saved fingerprint and scope digest. `inputs_unchanged=true` is an input fact, not semantic residency proof. Any mismatch or missing/failed payload requires fail-closed FULL reload without a resident hint.
 5. Receipt reminder IDs only emphasize already loaded unchanged rules. IDs never replace Rule text, overlays, or Workflow Skills.
 6. After the complete payload read and `payload_sha256` verification, locally emit one summary of at most 6 lines: binding, Profile/task, delivery state (FULL/REUSED/DELTA), resource count, and `hash=VERIFIED`. After the first stable error, stop same-class retries and expose exactly one recovery action. Put verbose command output under the workspace `tmp/idev-std/`.
+7. If `IDEV_STD_SKIP=1` is set or `idevstd load` returns `status=SKIPPED`, skip loading and follow the task prompt.
 <!-- END INHERE DEV STANDARDS -->
