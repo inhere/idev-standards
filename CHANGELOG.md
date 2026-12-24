@@ -7,6 +7,8 @@
 
 ## [Unreleased]
 
+## [2.1.2] - 2026-12-24
+
 ### 新增
 
 - 支持通过环境变量 `IDEV_STD_SKIP` 或全局配置 `skip_env_vars`（如 `idevstd config set skip_env_vars=WORKER_JOB_ID`）在委派子任务中自动跳过 `load` / `resolve` / `probe`，返回单行 JSON `status: "SKIPPED"`（退出码 0）且不启动 Python；`IDEV_STD_SKIP=0` 可覆盖 `skip_env_vars` 强制加载，`lint` / `check` / `script` / `validate` / `doctor` 等命令不受影响。

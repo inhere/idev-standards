@@ -184,8 +184,8 @@ idevstd pack use <pack>:<profile> --yes
 
 | Component | Version |
 |---|---|
-| Plugin | `2.1.1` |
-| Standards | `2.1.0` |
+| Plugin | `2.1.2` |
+| Standards | `2.1.2` |
 | Catalog schema | `1` |
 
 ## Command Reference
